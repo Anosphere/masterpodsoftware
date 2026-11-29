@@ -18,6 +18,10 @@ Everything a pod keeps private reaches the server as ciphertext;
 the server checks shapes, lengths, signatures and who may do what, and stores
 bytes. The specification is `docs/schemas.md`; `docs/build-plan.md` is how it
 was built.
+Since 2026-11-28 one upload is not stored as it came when the image
+scanner is on: a public room's picture, which is public, is first drawn
+again and judged on two servers of their own, and the redrawn JPEG is
+what is stored (`docs/schemas.md`, section 38).
 
 ## Requirements
 
@@ -332,6 +336,9 @@ value as its `seq`. No route reads a counter itself.
 One env file, `.env`, holds everything the process needs. `npm start` loads
 it with `node --env-file`, and `src/config/env.js` reads the variables once
 at boot. Everything after `PGPASSWORD` has a default.
+Since 2026-11-28 the table below has two more without one,
+`PICTURE_REDRAW_URL` and `PICTURE_CHECK_URL`: with neither, the image
+scanner is off.
 
 | Variable                   | Default                 | Description                                                      |
 | -------------------------- | ----------------------- | ---------------------------------------------------------------- |
