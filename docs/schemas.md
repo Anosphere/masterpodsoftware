@@ -53,6 +53,13 @@ backup code, backup code rotation, several passkeys, several sessions).
   same way, with a limit of its own, at most 1,568 pixels wide and high,
   and it is stored nowhere: this server hands it on to the company that
   answers.
+  (Since 2026-11-28, section 38, with the image scanner on what is
+  stored for a public room is not the upload: the picture is first
+  drawn again as a JPEG by the redraw server and judged by the AI
+  server, and on a pass that JPEG is stored. The `contentType` and the
+  `image` of such an upload are then those of the bytes as sent, and
+  the picture that `/get-chat-room-picture` hands out for it is
+  `image/jpeg`.)
 - Every table has `created_at`, and `updated_at` with the `set_updated_at`
   trigger unless the rows never change (then `created_at` only). (Since
   2026-11-19, section 21, one table is an exception: a `chat_room_members`
@@ -70,6 +77,10 @@ backup code, backup code rotation, several passkeys, several sessions).
   can no longer be used (a code that ran out or is used up) and `429` for
   too many in a given time. Reasons are short lowercase
   phrases; the ones the phone shows to the user are quoted in section 5.
+  (Since 2026-11-28, section 38, a fourth status is in use beside those
+  three: `422`, for a picture that the image scanner stopped. And `503`
+  is also the answer when one of the scanner's two servers gives no
+  answer that can be used, `picture check unavailable`.)
 - Who is asking always comes from the verified signature, never from the
   body. Objects carry only the other party.
 - Public profile data is public by design: username, first and last name,
@@ -732,6 +743,10 @@ with /set-chat-room-picture and handed out by /get-chat-room-picture;
 `updated_at` is when the picture was last set, which the two room lists
 hand out as `pictureAt`. The table is the room picture block, the last
 thing in `db/schema.sql`, with its trigger and its comments.
+(Since 2026-11-28, section 38, with the image scanner on every row that
+is written holds the type `image/jpeg`, and `image` is the JPEG that the
+redraw server drew from the upload, not the uploaded bytes. The table
+is as it was: its check still takes the three types.)
 
 ### listings
 
@@ -1368,6 +1383,14 @@ does not exist); the room is `public` (`400 only a public room has a
 picture`); the picture is one of the three types, at most 100,000 bytes,
 begins as a picture of its type does and is at most 320 pixels wide and
 high (`400 invalid picture: <why>`).
+(Since 2026-11-28, section 38, with the image scanner on two calls
+follow these checks: the picture is drawn again by the redraw server
+and judged by the AI server, and on a pass the redrawn JPEG is what is
+written. Three answers are new, each with nothing written: `422 picture
+stopped: <rule>`, `400 invalid picture: image could not be read` and
+`503 picture check unavailable`. And the `400` for a picture of more
+than 100,000 bytes now also comes when the redrawn JPEG is that heavy.
+38.3.)
 
 Writes: `chat_room_pictures`, the room's one row: its first picture, or
 another in place of the one it has.
@@ -1869,6 +1892,11 @@ Keys live in RAM and die with the tab. Nothing secret is stored on the phone.
 All have defaults, so the existing `.env` keeps working. The JSON body
 limit is computed from `MAX_IMAGES_PER_REQUEST` and `MAX_IMAGE_BYTES`:
 `MAX_IMAGES_PER_REQUEST * MAX_IMAGE_BYTES * 1.4 + 1 MB`.
+(Since 2026-11-28, section 38, there are two more settings,
+`PICTURE_REDRAW_URL` and `PICTURE_CHECK_URL`: where the image scanner's
+two servers are called. They have no default: without them the scanner
+is off and this server runs as before, so the existing `.env` still
+keeps working. They stand in 38.4, not in the table above.)
 
 `WEB_ORIGIN` became a list and `RECOVERY_POD_URL_BASE` was added in section
 12.7 (2026-10-26).
@@ -1878,6 +1906,9 @@ four of them have no default. With both email lines set the emails are
 on, and with both phone lines set the notifications on the phone are on.
 With neither line of a pair that part is off, and one line of a pair
 without the other stops the boot (25.8).
+(Since 2026-11-28, section 38, the image scanner's two settings are a
+third pair of this kind: with both lines the scanner is on, with neither
+it is off, and one without the other stops the boot, 38.4.)
 
 The five after them are Joy's (section 30, 2026-11-24). The first has no
 default: without it Joy is off and this server runs as before (30.8).
@@ -2186,6 +2217,10 @@ wallet spec, section 11.
   (Since 2026-11-22, section 27, a public room's picture is a second
   one. It is checked the same way, with 320 pixels where the selfie has
   4096.)
+  (Since 2026-11-28, section 38, with the image scanner on a public
+  room's picture is also drawn again by the redraw server and judged by
+  the AI server before it is stored, and the same check then reads the
+  header of the redrawn JPEG.)
 - `imageSize(contentType, bytes)` reads the header only: nothing is
   decoded, no package is added, and no read goes past the end of the
   bytes. JPEG: `FF D8`, then the segments up to the first frame header
@@ -4882,6 +4917,11 @@ Let's Encrypt, so the fetch verifies them as any other. (Since 2026-11-21,
 section 25, it is the one outbound call to the validators and no longer
 the only one this server makes: the alert sender calls the email company
 and the phones' delivery services, 25.6.)
+(Since 2026-11-28, section 38, with the image scanner on this server
+makes two more outbound calls, from `/set-chat-room-picture`: one to the
+redraw server and one to the AI server. Neither follows a redirect:
+neither server is believed, and a redirect that is followed would let
+it pick another address for the call. 38.2.)
 
 The snapshot, `src/dao/snapshot.js` `takeSnapshot()`: the stakes (null
 passed through); `findPodsForAccounts` (15.8) maps the accounts to pods;
@@ -5637,6 +5677,9 @@ own row in `anopods`, the way the case tables lock their row first with
 `SELECT ... FOR UPDATE`. The refusal is a `403`: this server refuses with
 400, 401, 403, 404 and 409, and its HAProxy edge answers 429 for its own
 request rate, so 429 is left to the edge.
+(Since 2026-11-28, section 38, this server also refuses with `422`, for
+a picture that the image scanner stopped. The statuses in use are
+listed in section 1.)
 
 ### 17.3 What is left as it is
 
@@ -10057,6 +10100,11 @@ before the new code runs (27.7). One schema block with one new table, and
 two new routes. No env variable and no npm package. The validators, the
 doormen, the keyholders, the signing servers and the wallet's proxy are
 not touched. Nothing above this section changes except the items in 27.5.
+(Since 2026-11-28, section 38, `/set-chat-room-picture` depends on two
+env variables, which are read at the start. With both set the image
+scanner is on: the picture is drawn again by the redraw server and
+judged by the AI server before it is stored. There is still no npm
+package.)
 
 ### 27.1 The rule
 
@@ -10084,6 +10132,10 @@ not touched. Nothing above this section changes except the items in 27.5.
   (decision 22). The selfie's limits, 4096 pixels and 10 MB, are what
   let the selfies grow to hundreds of kilobytes (section 24); a room's
   picture starts with the small limits.
+  (Since 2026-11-28, section 38, with the image scanner on the picture
+  that this server stores is the JPEG that the redraw server drew from
+  the upload. It has to keep the same two limits, 320 pixels and
+  100,000 bytes.)
 - The picture is stored in a table of its own, `chat_room_pictures`, one
   row per room, in the clear like the room's name (decision 23). It is
   handed out by a read of its own, `/get-chat-room-picture`, to any pod
@@ -10122,6 +10174,10 @@ CREATE OR REPLACE TRIGGER chat_room_pictures_set_updated_at
 - `image`: the picture's bytes as uploaded, 1 to 100,000 of them. The
   route refuses a heavier picture before the table is asked; the check
   is the table's own last word.
+  (Since 2026-11-28, section 38, with the image scanner on `image` is
+  the JPEG that the redraw server drew from the upload, not the uploaded
+  bytes, and `content_type` is then `image/jpeg` in every row that is
+  written.)
 - `created_at`: when the room got its first picture. Never changed.
 - `updated_at`: when the picture was last set. The trigger moves it only
   when the row really changes: another picture moves it, and the same
@@ -10171,11 +10227,21 @@ Writes, one transaction of one statement: the room's row in
 one keeps its row and gets the new type and bytes (`INSERT ... ON
 CONFLICT (chat_room_id) DO UPDATE`). No notification, no event, nothing
 else.
+(Since 2026-11-28, section 38, with the image scanner on two calls
+stand between check 6 and this write: the picture is drawn again by the
+redraw server and judged by the AI server. What is written is then the
+redrawn JPEG and the type `image/jpeg`. Three refusals are new, each
+with nothing written: `422 picture stopped: <rule>`, `400 invalid
+picture: image could not be read` and `503 picture check unavailable`.
+38.3.)
 
 Answer: `200 { chatRoomId, pictureAt }`. `chatRoomId` is the room in hex.
 `pictureAt` is the row's `updated_at` after the write, an ISO 8601
 string: the value the two lists then carry for the room. The same picture
 sent again answers `200` with the `pictureAt` of before.
+(Since 2026-11-28, section 38, with the image scanner on this holds
+when the redraw server hands back the same bytes for the same upload:
+the row changes only when its type or its bytes do.)
 
 **POST /get-chat-room-picture** (setup), new.
 
@@ -10268,6 +10334,11 @@ Nothing else in existing code changes: `/create-chat-room` and every
 other chat route, `package.json` and `.example.env` are as they were, and
 `src/util/images.js` and `src/app.js` changed in comments alone. One new
 table and two new routes; no env variable, no npm package.
+(Since 2026-11-28, section 38, `setRoomPicture` in
+`src/chat/chat.service.js` calls the image scanner, the new file
+`src/pictures/scanner.js`, between its checks and its write, when the
+scanner's two env variables are set. The files of that change are in
+38.5.)
 
 ### 27.6 What is left as it is
 
@@ -10291,6 +10362,11 @@ table and two new routes; no env variable, no npm package.
   request made by hand can still send any picture inside those limits.
   The same gap is the after-production item "selfies redrawn on the
   server".
+  (Since 2026-11-28, section 38, with the image scanner on a room's
+  picture is drawn again, by the redraw server and not on this one, and
+  judged by the AI server, and the redrawn JPEG is what is stored. A
+  request made by hand goes the same way. With the scanner off this
+  point holds as written. The selfie's gap is as it was.)
 - Look-alike names stay possible, and a room can be dressed up as
   official with a picture.
 - A person on Find public rooms sees a new picture of a room only at the
@@ -18956,3 +19032,733 @@ out to another address than 127.0.0.1, by the rig of section 36's build
   step 2; nothing on a server, nothing on Linux, nothing through
   PgBouncer or the doormen; and Node 24.22.2, which the servers run,
   where this Mac has 24.22.0.
+
+## 38. The image scanner (2026-11-28)
+
+Design settled 2026-11-27 in the design talk of the business pods
+addition and 2026-11-28 in a planning chat, and written as a plan
+(`~/Desktop/Z-TestNet/forclaude/image-scanner-plan-1.md`, FINAL,
+2026-11-28, on the user's word "Yes, final"). The work note of the plan
+is `~/Desktop/Z-TestNet/forclaude/notes/project-image-scanner-plan.md`.
+It is plan 2 of that addition, whose design is
+`~/Desktop/Z-TestNet/forclaude/business-pods-proposal-1.md`: this plan
+builds its part 19 with one first caller. What it is: a picture that
+other people will see is drawn again as a fresh JPEG by a small program
+on a server of its own, then judged by a model on a second server, and
+only then stored by this server. The user, 2026-11-27: "The other thing,
+is we might as well make the image scanner part of this build as well."
+And: "Step 1 is gemma 4 will scan for bad photos. That will really be
+it's only job to start with." The first picture that goes this way is a
+public room's (section 27), and in this plan it is the only one. Five
+steps: the redraw program (step 1, a new repository `redrawsoftware`,
+for the new server `redraw1`), the AI server's program (step 2, a new
+repository `aiserversoftware`, for the new server `ai1`, where the model
+Gemma 4 26B runs on Ollama), this server (this section, step 3: one new
+file of code, two env variables, and three new answers of
+`/set-chat-room-picture`), the wallet (its spec, step 4: five
+sentences, for the `422` and for the `503`; the new `400` is shown as
+every refusal is) and the records outside the four programs (step 5).
+The four programs share no file, so steps 1 to 4 are built in any
+order, and step 5 after them. Only the deploys have an order (the
+plan's section 6). This server's code can go out at once (point 2
+there): with no new line in `.env` the scanner is off, and a room's
+picture is taken as before this section. The two lines are added when
+both new servers stand and the wallet has its sentences (38.4). Two env
+variables and one new file of code. No table, no column, no route and
+no npm package; two comments of `db/schema.sql` changed, and the deploy
+runs no schema line for them (38.6). The validators, the
+keyholders, the signing servers, the doormen and the wallet's own server
+program are not touched. Nothing above this section changes except the
+items in 38.5.
+
+### 38.1 The rule
+
+Decided by the user (the plan's decisions 1 to 17, as far as they are
+this server's):
+
+- A public room's picture goes through the scanner, and only that
+  picture (decision 5). Not the selfie of a new anoPod: nobody could
+  make an anoPod while one of the two servers is down, and a wrong stop
+  would turn a new person away. Not a picture that a member sends Joy
+  (section 37). The user: "I suppose if it's private we don't need to
+  check it". Asked with those reasons; the user: "agree."
+- A server of its own draws the picture again and hands it back to this
+  server, and this server asks the AI server itself (decision 3). The
+  user: "what if I get a new server, like a VM to stand between the
+  masterpod and the AI server. It redraws and checks and then sends to
+  the AI? That way it's a sandbox with 1 job?" And of the wiring: "I
+  like your way. I think the VM is just one more small step, and if
+  that's better, then let's just do that. THen we keep our AI server
+  safe." So the verdict never passes through the redraw server, and the
+  AI server is only ever sent what the redraw server handed back.
+- While the redraw server or the AI server does not answer, the upload
+  is refused with `503 picture check unavailable`, nothing is stored,
+  and a room keeps the picture it has (decision 6). The user: "agree."
+- Two lines in this server's settings file switch the scanner on
+  (decision 8). Both lines: on. Neither: a room's picture is taken as
+  before, unchecked. One without the other stops this server at its
+  start. The user: "agree."
+- Both new servers are on the private network of prod1, prod2 and prod3,
+  with no password, no certificate and no DNS name (decision 7). The
+  user: "agree." So on the servers the two calls are plain HTTP to a
+  private address and carry no login.
+- The names (decision 14): the settings `PICTURE_REDRAW_URL` and
+  `PICTURE_CHECK_URL`; `POST /redraw` and `POST /check-picture`; port
+  8443 on the private addresses 10.11.0.50 (`redraw1`) and 10.11.0.51
+  (`ai1`). The user: "I agree."
+- The rules are the AI server's, an ordinary list of four at the start:
+  `sexual`, `violence`, `hate` and `monarchy` (decision 9). This server
+  holds no list of them. It hands a rule's name on as the AI server sent
+  it (38.3).
+- No measuring script and no bar in numbers (decision 10). The user: "I
+  would say we'll manually test and measure the scanner." As the plan
+  read it, told and not objected to: the scanner is switched on and the
+  user tries pictures as a room's picture in the wallet.
+- Said for later plans (decision 17): a site's picture may be 720 pixels
+  a side. The scanner itself picks no size: each route names its own two
+  limits when it calls `scanPicture` (38.2).
+
+The plan's own readings (its readings 18 to 23, 36 and 46). The user was
+given them in the plan's draft twice and raised nothing against them:
+
+- The phone's request does not change. This server makes its two calls
+  after all of the route's own checks and before its write, so a caller
+  who may not set the picture never reaches either server (reading 18).
+- This server waits 5 seconds for the redraw server and 15 seconds for
+  the AI server, 20 at the most (reading 19). That is inside the 30
+  seconds that the doormen wait for this server, a number from the
+  production papers that was not seen on the live machines. Each call is
+  made once: the code has no second try.
+- This server believes neither server (reading 20). It reads an answer
+  only up to the length a right answer can have, and it reads the header
+  of the redrawn picture as it read the upload's. (For the redraw
+  server that length is the largest picture's that this server takes
+  anywhere, not a room's: 38.6.)
+- What the phone is told (readings 21 and 22): `422 picture stopped:
+  <rule>` for a stop; `400 invalid picture: image could not be read`
+  when the redraw server cannot open the picture; `400 invalid picture:
+  image must be at most 100000 bytes` when the redrawn JPEG is heavier
+  than the route allows; `503 picture check unavailable` for everything
+  else that is not a pass. The status 422 is new on this server.
+- Only an answer of the AI server that is exactly `{ "verdict": "pass"
+  }` is a pass (reading 23).
+- The log (reading 36): one line for a stop, with the rule and nothing
+  of who sent the picture; one line when a server gave nothing usable;
+  one line at the start that says whether the scanner is on. No log line
+  holds a picture.
+- The deploy (reading 46): this server's code can go live before either
+  new server exists, and the switch is the two lines and a restart on
+  each of prod1, prod2 and prod3.
+
+### 38.2 The two calls
+
+`src/pictures/scanner.js`, `scanPicture(picture, maxSide, maxBytes)`.
+`picture` is what `decodeImage` returns, `{ contentType, bytes }`, after
+it has passed the calling route's own checks. `maxSide` and `maxBytes`
+are that route's limits, which the redrawn picture must keep too: 320
+and 100,000 for a room's picture. It returns `{ picture: { contentType:
+'image/jpeg', bytes } }`, the redrawn picture, when the AI server passed
+it. Otherwise it returns `{ refusal }`, what the route answers: the
+result of `refuse(status, reason)` (`src/util/result.js`). A later
+plan's route calls it the same way, with its own two limits.
+
+Both calls are made with `fetch`, Node's own, as `src/alerts/email.js`
+makes its call. No package.
+
+- Each is one `POST` with a JSON body and the header `content-type:
+  application/json`. Nothing signs it and nothing logs in: it carries no
+  `authorization` header and no cookie.
+- A redirect is not followed (`redirect: 'manual'`): neither server is
+  believed, and a redirect that is followed would let it pick another
+  address for a call that this server then makes from inside its own
+  network. It counts as a status that is not 200.
+- One time limit covers the whole call, the reading of the answer
+  included (`AbortSignal.timeout`). When it runs out, this server closes
+  the connection.
+- The answer is read piece by piece, and the reading ends as soon as the
+  answer is longer than the call's limit, which is given with each call
+  below. Node's `fetch` unpacks an answer that a server sent packed with
+  gzip, and the length that counts is the unpacked one.
+- Each call is made once: this code has no second try. Node's `fetch`
+  itself sends a request once more when a server answers the status
+  421, inside the same time limit.
+
+**The first call**, to the redraw server, 5 seconds:
+
+```
+POST <PICTURE_REDRAW_URL>/redraw
+{ "contentType": "<the upload's type>", "image": "<base64>" }
+```
+
+`contentType` is the upload's type, one of the three of section 1.
+`image` is the upload's bytes, encoded anew in the standard alphabet
+with its padding, also when the phone sent the URL-safe one. At most
+`ceil(MAX_IMAGE_BYTES / 3) * 4 + 1024` bytes of the answer are read:
+the largest picture as base64 and 1,024 bytes around it, 13,982,040
+bytes with the default of `MAX_IMAGE_BYTES`. What the redraw program
+answers to this request, by its own record (`docs/schemas.md` in
+`redrawsoftware`):
+
+```
+200 { "contentType": "image/jpeg", "image": "<base64>" }
+422 { "error": "not a picture" }
+503 { "error": "busy" }
+500 { "error": "failed" }
+```
+
+Its record also has `400 bad request`, `404 not found` and `413 too
+large`, for a request of another form or to another path. Here each is
+point 3 below. By the two programs' code, an address that names the
+other server shows in the log as `status 404 not found`.
+
+What this server does with the answer, in this order:
+
+1. No answer: nothing listens at the address, the time ran out, the
+   answer is too long, or `fetch` failed in another way. `503 picture
+   check unavailable`, and one line in the log (38.3).
+2. The status 422: `400 invalid picture: image could not be read`. The
+   answer's body is not looked at.
+3. Any other status than 200: `503 picture check unavailable`, and the
+   log line.
+4. The status 200. The answer must be a JSON object whose `contentType`
+   is `image/jpeg`. Otherwise `503`, and the log line says `bad shape`.
+   Fields beside `contentType` and `image` are not looked at.
+5. Its `image` must be base64 of 1 to `MAX_IMAGE_BYTES` bytes, decoded
+   as an upload's is (`decodeBase64` in `src/util/images.js`). Otherwise
+   `503`, `bad shape`.
+6. The bytes must begin as a JPEG does, and the width and the height
+   that their own header names must each be 1 to `maxSide` pixels
+   (`pictureProblem`, the upload's own check). Otherwise `503`, and the
+   log line says `not a JPEG within the limits`.
+7. The bytes must be at most `maxBytes`. Otherwise `400 invalid picture:
+   image must be at most <maxBytes> bytes`, the route's own words for an
+   upload that is too heavy.
+
+**The second call**, to the AI server, 15 seconds, made only when the
+first one gave a picture that passed points 4 to 7:
+
+```
+POST <PICTURE_CHECK_URL>/check-picture
+{ "contentType": "image/jpeg", "image": "<base64>" }
+```
+
+`image` is the redrawn JPEG, the bytes that points 4 to 7 read. At most
+1,024 bytes of the answer are read. What the AI server's program
+answers to this request, by its own record (`docs/schemas.md` in
+`aiserversoftware`):
+
+```
+200 { "verdict": "pass" }
+200 { "verdict": "stop", "rule": "<the name of one of its rules>" }
+503 { "error": "busy" }
+503 { "error": "model unavailable" }
+```
+
+Its record also has `400 bad request`, `404 not found`, `413 too large`
+and `500 failed`. Here each is point 2 below.
+
+What this server does with the answer, in this order:
+
+1. No answer, as in the first call: `503 picture check unavailable`, and
+   the log line.
+2. Any other status than 200: `503`, and the log line.
+3. The answer must be a JSON object. Otherwise `503`, `bad shape`.
+4. A pass: `verdict` is `pass` and the object has no other field, as
+   `JSON.parse` reads the answer: a name that is written twice counts
+   once, with its last value. The redrawn picture is handed back to the
+   route.
+5. A stop: `verdict` is `stop`, `rule` is a word of 2 to 20 lowercase
+   letters, and the object has no third field. `422 picture stopped:
+   <rule>`.
+6. Anything else: `503`, `bad shape`. So a pass with a rule beside it, a
+   stop without a rule, a rule that is no plain word and a third field
+   are each no answer, not a pass and not a stop.
+
+### 38.3 What the route answers
+
+`/set-chat-room-picture` runs its six checks of 27.3 as before, in the
+same order. With the scanner on, `scanPicture(picture, 320, 100000)`
+follows them. A refusal of the scanner is the route's answer, and
+nothing is written. On a pass the route's one write stores the redrawn
+picture: the type `image/jpeg` and the redrawn bytes, in the place of
+the room's old picture. With the scanner off neither call is made, and
+the route stores the uploaded type and bytes, as before this section.
+
+| What happened | The answer to the phone | Stored |
+| --- | --- | --- |
+| a pass | `200 { chatRoomId, pictureAt }` | the redrawn JPEG |
+| a stop | `422 { "error": "picture stopped: <rule>" }` | nothing; the room keeps the picture it has |
+| the redraw server cannot open the picture (its `422`) | `400 { "error": "invalid picture: image could not be read" }` | nothing |
+| the redrawn JPEG is heavier than 100,000 bytes | `400 { "error": "invalid picture: image must be at most 100000 bytes" }` | nothing |
+| anything else: no answer in time, an address where nothing listens, `busy`, `failed`, `model unavailable`, another status, a redirect, an answer of another shape or one that is too long, a redrawn picture that is no JPEG of at most 320 pixels a side | `503 { "error": "picture check unavailable" }` | nothing |
+
+- `<rule>` is the word that the AI server sent, as it came. Any word of
+  2 to 20 lowercase letters is taken, so a new rule in the AI server's
+  rules file needs no change here. The wallet's step of the plan shows
+  a general sentence for a name that it has no sentence for.
+- The second `400` has the words of check 5 of 27.3, so a phone cannot
+  tell a redrawn picture that is too heavy from an upload that is.
+- The answer can take up to about 20 seconds, where the route took
+  milliseconds before.
+- No database connection is held while the two calls run. The route's
+  reads come before them, and its one write, a transaction of one
+  statement, after them.
+- `pictureAt` is as in 27.3, the row's `updated_at` after the write. The
+  trigger of 27.2 moves it only when the row's type or bytes change.
+- `/get-chat-room-picture` hands out what is stored. For a picture that
+  went through the scanner, `picture.contentType` is `image/jpeg`
+  whatever type was uploaded.
+
+The log. Every refusal of the route is one line `failed: <reason>`, as
+every refusal of this server is (`answer` in `src/util/result.js`). So a
+stop is `failed: picture stopped: <rule>`, with nothing of who sent the
+picture. Before the line of each `503`, the scanner writes one line of
+its own:
+
+```
+scanner: redraw failed: <why>
+scanner: check failed: <why>
+```
+
+`<why>` is one of these:
+
+- The error's own words when `fetch` threw, with the code of its cause
+  behind them when it has one. They are Node's words, not the server's.
+  `fetch failed ECONNREFUSED` is a port that nothing listens on, the one
+  case of a missing server that was tried. `The operation was aborted
+  due to timeout` is the time limit. A machine that is switched off or
+  cut from the private network was not tried: by the code the call then
+  ends at its time limit at the latest, with those words or with
+  another code.
+- `an answer that is too long`.
+- `status <n>` for a status that is not 200. The answer's own `error`
+  words follow when the answer is a JSON object whose `error` is a text
+  of 1 to 40 lowercase letters and spaces: `status 503 busy`, `status
+  500 failed`, `status 503 model unavailable`. Any other words stay out
+  of the log. A server that a picture has broken could otherwise put a
+  line break, a forged line or a piece of a picture there.
+- `bad shape`, or `not a JPEG within the limits`.
+
+The two `400`s and the `422` have no line of the scanner. No line holds
+a picture, an address of a caller or a pod's id.
+
+### 38.4 The two settings
+
+| Variable | Default | Description |
+| -------- | ------- | ----------- |
+| `PICTURE_REDRAW_URL` | none: the image scanner is off | Where the redraw server is called, such as `http://10.11.0.50:8443` |
+| `PICTURE_CHECK_URL` | none: the image scanner is off | Where the AI server is called, such as `http://10.11.0.51:8443` |
+
+`readScanner()` in `src/config/env.js` reads them once, when the server
+starts, as every setting is read.
+
+- They go together. With both the scanner is on, with neither it is off,
+  and one without the other stops the boot: `PICTURE_REDRAW_URL and
+  PICTURE_CHECK_URL go together: set both or neither`. A line that is
+  empty or holds only spaces counts as not there, and spaces around a
+  value are dropped.
+- Each is `http://` or `https://`, in small letters, then a host, then
+  maybe a colon and a port of 1 to 5 digits. The host is letters,
+  digits, dots and hyphens, and begins and ends with a letter or a
+  digit. Nothing may follow: no path, no question mark, no hash sign.
+  Nothing may stand in front of the host: no name and no password.
+  Slashes at the value's end are dropped first. The address must also be
+  one that Node's `URL` takes, and its port must not be 0. Otherwise the
+  boot stops: `<the variable> must be http:// or https://, a host and
+  maybe a port, with no path`. `URL` refuses a port above 65535, and a
+  host that ends in a number and is no IPv4 address, such as
+  10.11.0.999. It takes a host of three numbers and reads it as an
+  address with a 0 put in: 1.2.3 is 1.2.0.3.
+- An error names the variable and never its value: an address with a
+  name and a password in it would otherwise land in the log.
+- `env.scanner` is `{ redrawUrl, checkUrl }`: two texts, or two nulls.
+  `scannerIsOn()` in `src/pictures/scanner.js` is true when `redrawUrl`
+  is not null.
+- `src/server.js` writes one line at the start, after the line that says
+  who answers Joy: `image scanner: on, redraw at <address>, check at
+  <address>`, or `image scanner: off (PICTURE_REDRAW_URL and
+  PICTURE_CHECK_URL are not set)`.
+
+The switch is the plan's section 6, point 7: when both new servers
+stand and the wallet has its sentences, the two lines go into `.env` on
+prod1, prod2 and prod3, one at a time, the leader last, each after a
+look at both servers' `/health` and each with a restart. Taking the two
+lines out again, with a restart, switches the scanner off. While some
+of the three servers have the lines and others have not, a picture is
+checked or not by which server the doormen hand it to. An unchecked
+picture is what every picture was before.
+
+### 38.5 Files
+
+- `src/pictures/scanner.js`, new, in a new folder: `scannerIsOn`,
+  `whetherPicturesAreScanned` (the line at the start) and `scanPicture`,
+  with `post`, `told` and `unavailable` beside them, the two time
+  limits, the pattern of a rule's name, the pattern of the error words
+  that reach the log, and the two lengths up to which an answer is read.
+- `src/config/env.js`: `readScanner`, new, in front of `optionalChoice`,
+  and `scanner: readScanner()` as the last entry of `env`, with its
+  comment.
+- `src/server.js`: one import, and one line at the start with its
+  comment.
+- `src/chat/chat.service.js`: one import. In `setRoomPicture` the lines
+  between the header check and the write, and the write stores what
+  those lines hand it. One sentence more in the comment above
+  `setRoomPicture`.
+- `db/schema.sql`: the comments of `chat_room_pictures.content_type` and
+  `chat_room_pictures.image`. Comments alone: no table, no column and no
+  other statement changed.
+- `.example.env`: one line of words and the two settings, commented out.
+  The build does not write that file: its report hands the three lines,
+  and the user puts them in before the commit.
+- `README.md`: the row of `/set-chat-room-picture` in the Endpoints
+  table, two rows after `JOY_DAILY_UPLOADS` in "Configuration", and the
+  line `pictures/` in the Layout; and, on the user's word after the
+  build's report (38.7), one sentence more on errors under the table of
+  levels and a clause in the row of `/ask-joy`.
+- `src/util/images.js` and `src/joy/joy.service.js`: comments alone, on
+  the user's word after the build's report (38.7). In the first, the
+  file's opening comment and the comment of `pictureProblem`; in the
+  second, one comment in `prepareAsk`. No line of code in either.
+- Here: a dated clause in section 1 (the point on images and the point
+  on errors), in section 4 (`### chat_room_pictures`), in section 5
+  (`### POST /set-chat-room-picture`), in section 8 (two places), in the
+  pictures note of section 11, in 15.6, in 17.2, in the opening of
+  section 27, in 27.1, in 27.5 and in 27.6; and, on the user's word
+  after the build's report, in 27.2 and twice in 27.3; and this section.
+
+Nothing else changes: not `src/chat/chat.queries.js`,
+`chat.handlers.js` and `chat.router.js`, not `src/util/result.js`, no
+line of code in `src/util/images.js`, whose functions are used as they
+are, not `src/app.js`, and not `package.json` and `package-lock.json`.
+Two env variables and one new file of code; no table, no column, no
+route, no npm package.
+
+### 38.6 What is left as it is
+
+The plan's part "What it does not do", as far as it is this server's:
+
+- Only a public room's picture is scanned. A selfie and a picture that a
+  member sends Joy are not. A room's picture that was stored before the
+  switch stays as it is, unchecked.
+- While either of the two servers is down, no room picture can be set.
+  Nothing else of this server is touched.
+- Nobody can ask for a second look. A stop leaves one line in this
+  server's log, with the rule and nothing of the sender. The picture is
+  gone.
+- This server cannot tell where a JPEG's bytes come from. A redraw
+  server that a picture has broken could hand back a picture of its own
+  choosing, or the uploaded bytes themselves if they are a JPEG inside
+  the limits. What is stored is then still exactly what was judged, but
+  it need not be the picture that the person sent, drawn again.
+- The route has no number of pictures a day for one person, as Joy's
+  has. One person can keep the scanner busy.
+- A restart of this server while a picture is being checked can cut
+  that one request: this server waits 10 seconds for open requests when
+  it stops (`src/server.js`), and a check can take 20. The person then
+  sets the picture again.
+- This server keeps nothing of a picture that did not pass. While a
+  picture is checked, this server, the redraw server and the AI server
+  each hold it unencrypted.
+- The watchers of production do not watch the two new servers. When the
+  scanner is down, people cannot set a room's picture, and this server's
+  log says so at each try and not before: the line at the start says
+  `on` by the settings alone and calls neither server. Nobody is told
+  otherwise.
+- The rig on the development Mac does not get the two programs by this
+  plan (decision 13). Its masterpod runs with the scanner off, by its
+  settings.
+- This server keeps no count: not of passes, of stops or of times. No
+  number says how often the model is right.
+
+And what the build leaves as it is:
+
+- Two pictures for one room at the same moment are each drawn and
+  judged, and the one whose write comes last is the room's picture: not
+  always the one that was sent last (tried, 38.7).
+- An answer of the redraw server is read up to 13,982,040 bytes, about
+  a hundred times what a room's picture can weigh as base64, because
+  the length is set by `MAX_IMAGE_BYTES` and not by the calling route's
+  limit. An answer of that length cost the trial's process about 90 MB
+  (38.7).
+- The database keeps the old words of the two comments until the next
+  deploy that runs the schema file.
+- A setting that names a host that does not exist, or the same address
+  twice, is taken at the start (tried, 38.7). By the code no room
+  picture can then be set: each try ends as `503` with a line in the
+  log, or, where the redraw server itself is the one that is asked
+  first, also as one of the two `400`s. That part was not tried.
+
+### 38.7 Notes from the build
+
+#### Build 1, the masterpod (2026-11-28)
+
+Built from `~/Desktop/Z-TestNet/forclaude/image-scanner-plan-1.md`, its
+section 3 and its appendix C, on main at cbd51ce, the working tree
+clean, in a build chat of its own. Steps 1 and 2 of the plan, the two
+new programs, were built and committed earlier the same day in their
+own repositories (`redrawsoftware` e531c50, `aiserversoftware` 68c46fd).
+No new npm package, no table, no route, and no test script in the repo.
+Nothing was deployed, and the build called neither new server: every
+call of its trials went to 127.0.0.1, to a stand-in or, in one trial,
+to a copy of each of the two programs.
+
+The deploy of this step is the plan's section 6, point 2: after the
+commit is on GitHub's `main`, pull and restart on prod1, prod2 and
+prod3, the leader last. No `npm ci`, no schema line, no new line in
+`.env`. With no new line nothing changes for anybody but one more line
+in the log at the start, so it can go out as soon as it is built. The
+list of steps came with the build's report.
+
+What the plan left open and how it was decided:
+
+- The code is the plan's, letter for letter. The plan's own script
+  (`edits.py` in its tools folder) read the eleven places and the new
+  file out of the plan and put them into the files of cbd51ce: "6 files
+  written: 11 places in 5 files, 1 new files." Every Old stood exactly
+  once. The same script then said of the working folder: "All 6 named
+  files are the original with their places put in."
+- The comparison with the tried copy. The planning chat kept the code
+  that ran in its trials as one patch. On a copy of cbd51ce `git apply
+  --check` took the patch, and the six files that it makes are the six
+  files of the working folder, byte for byte (`cmp`). The build did not
+  read the patch to write anything.
+- The number and the date. The plan's code names this section 38 and
+  the plan says BUILD-DATE for the day. 38 was the next free number on
+  the build day, 2026-11-28, which is also the day of the plan's FINAL.
+- The shape of this section is the one of section 27, as the plan asks:
+  the rule, the two calls, what the route answers, the two settings, the
+  files, what is left as it is, and these notes.
+- Section 8 got its clauses and no row, as in the builds of sections 36
+  and 37. The settings' table is 38.4.
+- The dated clauses stand at the places that the plan's list names
+  (`documentation-places.md` in its tools folder, part E): thirteen
+  clauses for its fifteen places, each in brackets, each beginning
+  "Since 2026-11-28, section 38", the old words beside them unchanged.
+  Section 8 has two clauses for its three places: one under the table,
+  behind the paragraph that begins "All have defaults", and one behind
+  the paragraph on the pairs. 15.6 has one clause for its two places,
+  behind the clause of section 25.
+- `.example.env`. The plan has the build's report give the three lines
+  and the user put them in. They are one line of words and the two
+  settings, commented out, with the addresses of 38.4.
+- Where a record was behind before this step, the clause says what this
+  step changes and no more. 15.6 names the alert sender's calls and not
+  Joy's (sections 30, 33 and 36). 17.2 lists five statuses, where
+  section 1 has had `503` since section 15 and `410` and `429` since
+  section 25. Neither was put right.
+
+The checks of the plan's 3.1, each with what it printed:
+
+- `git status --short` first: nothing. `node --check` on
+  `src/pictures/scanner.js`, `src/config/env.js`, `src/server.js` and
+  `src/chat/chat.service.js`: clean, on Node 24.22.0.
+- The kept trials, each from a scratch copy of the working folder, on a
+  PostgreSQL 17.11 that was started for this build alone: a data folder
+  of its own in the build chat's scratch folder, listening on 127.0.0.1
+  port 59631 and nowhere else, with no socket file, and a database made
+  from the copy's `db/schema.sql` (48 tables). This Mac's own PostgreSQL
+  on port 5432 was not touched, and `scripts/setup-db.sh` was not run.
+  The scratch PostgreSQL was stopped afterwards.
+- `settings-trial.mjs`, 13 forms of the two lines, each in a process of
+  its own: neither line and both empty are off; both lines are on, a
+  slash at the end dropped; one line alone stops the start with the
+  words of 38.4; a path, a missing `http`, a name and a password, the
+  port 99999, the port 0 and a dot for a host each stop it with the
+  variable's name and no value; `https://` and a host's name are taken.
+  The output is the planning chat's kept output line for line.
+- `service-trial.mjs on`, the route's function called as the handler
+  calls it, against two stand-in servers on 127.0.0.1: 44 lines "as
+  expected", none "NOT EXPECTED", and the last line "everything as
+  expected". A pass stored the redrawn JPEG and not the uploaded PNG,
+  the AI server's stand-in got the redrawn JPEG, and
+  `/get-chat-room-picture` handed it out. Two stops gave `422` and left
+  the room's picture. Fourteen other answers of the AI server's
+  stand-in and eleven of the redraw server's gave `503` with the line of
+  38.3; the redraw server's `422` and a redrawn JPEG over 100,000 bytes
+  gave the two `400`s. Error words with a line break and a piece of the
+  upload in them gave `503`, and the log got `status 500` alone. The
+  two time limits ran at their real length: `503` after 5,001 ms and
+  after 15,007 ms, with no second call. A closed port gave `503` in 2
+  to 6 ms. The status 421 was the one case in which a stand-in was
+  called twice. Five of the route's own refusals came before either
+  call. But for one number that the trial makes anew at every run, the
+  weight of a picture of random pixels, the output is the kept one,
+  with the ids, the times and the milliseconds made the same.
+- `service-trial.mjs off`: three uploads, each stored as it came, no
+  call made, "everything as expected". The same trial on the code of
+  cbd51ce printed the same.
+- The whole app, loaded with no server (`createApp()`, with made-up
+  database settings and a host that does not exist): 117 routes with
+  both lines, 117 with neither, and 117 on the code of cbd51ce, the same
+  list each time.
+- No run on the rig: the two programs are not in it. With no new line in
+  its settings the rig's masterpod starts as before, with one more line
+  in its log (the next point shows the same code doing it).
+
+Beyond 3.1, with nothing kept in the repo:
+
+- The whole program, `src/server.js`, started for real in the scratch
+  copy against the scratch PostgreSQL, with an emptied environment and
+  no settings file, on port 59632 for a few seconds. With neither line
+  its fourth line was `image scanner: off (PICTURE_REDRAW_URL and
+  PICTURE_CHECK_URL are not set)`, with both `image scanner: on, redraw
+  at http://127.0.0.1:59635, check at http://127.0.0.1:59636`. Both
+  times `GET /health` answered `200`, and the program ended with code 0
+  on SIGTERM. With one line alone it ended by itself with code 1 before
+  it listened. The code of cbd51ce printed the same lines without the
+  scanner's.
+- The three built programs together, without the model: the scratch
+  copy's route, a copy of the redraw program as committed, and a copy of
+  the AI server's program as committed in front of the planning chat's
+  stand-in for Ollama (its kept `chain-trial.mjs`). A PNG of 68,120
+  bytes came back `200` after 74 ms and was stored as a JPEG of 22,284
+  bytes. A WebP that the stand-in stops came back `422 picture stopped:
+  sexual`, and nothing was stored. The picture was a landscape.
+- 21 more forms of the two lines. Stopped, each with the variable's name
+  and none with its value: a capital `HTTP`, an IPv6 address in
+  brackets, a question mark or a hash sign after the port, an underscore
+  in the host, a hyphen at the host's start, a port of six digits, the
+  ports 65536 and 00, a colon with no port, `ftp`, a name and a password
+  in front of the host, a path, and one line set beside a line of
+  spaces. Taken: spaces around the value, a name with no dot, the port
+  65535, the port 08443 as it was typed, no port at all, two dots in the
+  host, and the same address in both lines.
+- A look of the build's own at the route, 47 lines "as expected", none
+  bad, against stand-ins of its own. What 38.2 and 38.3 say of the
+  requests comes from it: the header names that `fetch` adds by itself
+  (`accept`, `accept-encoding`, `accept-language`, `connection`,
+  `content-length`, `host`, `sec-fetch-mode`, `user-agent`), no
+  `authorization` and no cookie, and the upload encoded anew. The
+  redraw server's fields beside the two are not looked at, and its `422`
+  counts whatever its body is. A JPEG of exactly 100,000 bytes is
+  stored and one of 100,001 is the second `400`. A PNG of over 100,000
+  bytes that is called a JPEG is `503`, so the form is asked before the
+  weight. Error words of 40 lowercase letters and spaces reach the log,
+  and 41 letters, a digit, a capital letter, a comma and an empty text
+  do not. The rules `none`, a word of two letters and a word of twenty
+  are each a stop, and one letter, twenty-one letters, a capital, two
+  words and a number are each `503`. A pass in an answer of exactly
+  1,024 bytes is a pass, and in one of 1,025 bytes it is `503`. A room
+  that had no picture has none after a stop.
+- From the same look, the lengths. An answer of the redraw server of
+  exactly 13,982,040 bytes was read whole, and one byte more was `503`.
+  The trial's process grew by about 90 MB for it (91 and 92 MB in two
+  runs). An answer of about 713,000 bytes that unpacks to 700 MB was
+  `503` in 11 and 14 ms from the redraw server's stand-in and in 2 ms
+  from the AI server's, and the process grew by 17 and 10 MB. An honest
+  pass that was packed with gzip was a pass.
+- From the same look, the time limits. With a stand-in that sent its
+  status at once and its body after 6 seconds, or after 16, the upload
+  got `503` after 5,002 ms and after 15,006 ms, and the stand-in saw its
+  connection closed at that moment. Half way through the first wait the
+  pool had one connection, and it was idle.
+- From the same look: two uploads for one room, 50 ms apart, the first
+  judged in 400 ms and the second at once, were both `200`, and the room
+  held the first one's picture. And `scanPicture` called by itself with
+  the limits 720 and 500,000 handed back a redrawn JPEG of 640 by 640
+  pixels, which the limits 320 and 100,000 refuse with `503` and the
+  limits 720 and 10,000 with `400 invalid picture: image must be at most
+  10000 bytes`.
+
+All of it, 3.1 and beyond, ran once more in one go after this section
+was written, on a fresh scratch copy of the working folder: every check
+as before, the times within a few milliseconds.
+
+A second read. A second reader, with the code, the plan and what the
+trials printed, and none of the build's conclusions, held this section
+and the thirteen clauses against the code and the plan. It found
+nothing in the code: by its own script the six files are the plan's
+places and the tried copy's bytes. It found 24 sentences here that said
+a little more or a little less than the code or the plan does, and each
+was mended before the commit. Among them: the wallet's step has five
+sentences and none for the new `400`; `fetch failed ECONNREFUSED` was
+tried for a closed port only, not for a machine that is switched off;
+the two programs answer more statuses than the two lists of 38.2 first
+had; a name that is written twice in the AI server's answer counts
+once; Node's `URL` refuses 10.11.0.999 and takes 1.2.3 as 1.2.0.3; and
+the clause for the table of section 8 moved from the section's end to
+the paragraph that the plan's list names. It ran 23 more forms of the
+two lines and 20 answers through the real `scanPicture`, and found the
+rest of 38.2 to 38.4 as the code has it.
+
+Places that the plan does not name and that this step left out of
+date. The build left them as they are and put them to the user, who had
+all of them brought in line the same day (below):
+
+- Here, 27.2: "`image`: the picture's bytes as uploaded". With the
+  scanner on it is the redrawn JPEG.
+- Here, 27.3: the write ("gets the new type and bytes") and "The same
+  picture sent again answers `200` with the `pictureAt` of before".
+  Both hold as written with the scanner off. With it on, the two calls
+  stand between check 6 and the write, and the same upload sent again
+  leaves `pictureAt` as it was only if the redraw server hands back the
+  same bytes for it.
+- `src/util/images.js`, two comments. The opening one calls an image's
+  type "the type of the bytes as stored", which is not so for a room's
+  upload with the scanner on. The one of `pictureProblem` names the
+  three pictures that it is asked about and says that its reason is
+  sent back; the scanner now asks it about the redrawn JPEG and does
+  not send the reason back.
+- `README.md`, the sentence on errors under the table of levels: its
+  list of statuses has no `422`.
+- `src/joy/joy.service.js`, a comment in `prepareAsk`, and `README.md`,
+  the row of `/ask-joy`: a picture that a member sends Joy is "checked
+  as a chat room's picture is". With the scanner on a room's picture is
+  also drawn again and judged, and Joy's is not.
+
+Three more places stand in the plan's list for its step 5 and are left
+to it: in `README.md` the sentence "Everything after `PGPASSWORD` has a
+default", the opening's "stores bytes", and the `dao/` line of the
+Layout.
+
+Not tried by the build:
+
+- No request was signed, and no route but `GET /health` was called over
+  HTTP: the session check and the envelope stand in front of this route
+  as before, and the route's function was called as its handler calls
+  it.
+- Neither real server, the private network, a server that is switched
+  off or cannot be reached, and the model. No picture
+  of the kind that the scanner is meant to stop was made, fetched or
+  opened: every picture of the trials is one of the planning chat's
+  harmless ones. What the model stops is the user's test by hand.
+- Nothing on a server, nothing on Linux, nothing through PgBouncer or
+  the doormen, and not Node 24.22.2, which the servers run.
+- The wallet, which is the plan's step 4. Until it is built a wallet
+  shows the new answers as it shows every refusal, `HTTP 422: picture
+  stopped: <rule>` and `HTTP 503: picture check unavailable`, by the
+  plan's own reading of the wallet's code.
+- The rig. It was not started.
+
+#### After the build's report, the same day (2026-11-28)
+
+The build's report listed the places above that the plan does not name,
+with the advice to bring them in line before the commit, each older
+sentence with a dated clause beside its old words. The user: "Yes, bring
+them in line". So they were brought in line before the commit. None of
+this is in the plan, and no line of code changed.
+
+- Here, 27.2. The words of before stay. A clause in brackets after the
+  point on `image`, which begins "Since 2026-11-28, section 38", says
+  that with the scanner on `image` is the redrawn JPEG and
+  `content_type` is `image/jpeg`.
+- Here, 27.3, two clauses of the same form: after the write, that the
+  two calls stand between check 6 and the write, what is then written,
+  and the three new refusals; and after the answer, when the same
+  picture sent again keeps its `pictureAt`.
+- `src/util/images.js`. The opening comment says what the type of a
+  room's uploaded picture is with the scanner on. The comment of
+  `pictureProblem` says that the scanner also asks it about the JPEG
+  that the redraw server hands back, and does not send the reason back.
+- `README.md`. Under the table of levels, one sentence more: since
+  section 38 also `422`. In the row of `/ask-joy`, a clause after
+  "checked as a chat room's picture is": by the same two functions, and
+  that the scanner is for a room's picture alone.
+- `src/joy/joy.service.js`, the comment in `prepareAsk`: the same, in
+  three lines of comment.
+- Checks. All of them ran again in one go on the folder as it then
+  stood, with the same results. `node --check` on the six changed files
+  of `src/`, clean. Five of the six files that the plan names are still
+  the plan's places alone and the tried copy's bytes. `README.md` holds
+  the one sentence and the one clause more; with those two taken out it
+  is the tried copy's file, byte for byte.

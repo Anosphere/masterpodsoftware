@@ -1604,8 +1604,8 @@ CREATE OR REPLACE TRIGGER chat_room_pictures_set_updated_at
 
 COMMENT ON TABLE  chat_room_pictures              IS 'The picture of a public chat room (spec section 27), at most one per room, set by the room''s creator with /set-chat-room-picture. In the clear and public, like the room''s name.';
 COMMENT ON COLUMN chat_room_pictures.chat_room_id IS 'The room the picture belongs to.';
-COMMENT ON COLUMN chat_room_pictures.content_type IS 'image/jpeg, image/png or image/webp.';
-COMMENT ON COLUMN chat_room_pictures.image        IS 'The picture''s bytes as uploaded: at most 320 pixels wide and high and at most 100,000 bytes.';
+COMMENT ON COLUMN chat_room_pictures.content_type IS 'image/jpeg, image/png or image/webp. With the image scanner on (spec section 38) every picture is stored as image/jpeg.';
+COMMENT ON COLUMN chat_room_pictures.image        IS 'The picture''s bytes: as uploaded, or with the image scanner on (spec section 38) the JPEG that the redraw server drew from them. At most 320 pixels wide and high and at most 100,000 bytes.';
 COMMENT ON COLUMN chat_room_pictures.created_at   IS 'When the room got its first picture. Set by default, never changed.';
 COMMENT ON COLUMN chat_room_pictures.updated_at   IS 'When the picture was last set: what the room lists hand out as pictureAt. Maintained by the chat_room_pictures_set_updated_at trigger.';
 

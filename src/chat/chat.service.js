@@ -7,6 +7,7 @@ import { decodeBytes } from '../crypto/bytes.js';
 import { isUniqueViolation, withTransaction } from '../db/transaction.js';
 import { findListing, findListingByRoom } from '../marketplace/listings.queries.js';
 import { notify } from '../notifications/notifications.queries.js';
+import { scanPicture, scannerIsOn } from '../pictures/scanner.js';
 import { decodeId, randomId, toHex } from '../util/ids.js';
 import { decodeBase64, decodeImage, pictureProblem } from '../util/images.js';
 import { isObject } from '../util/is-object.js';
@@ -460,7 +461,9 @@ export async function listPublicRooms(body) {
 /**
  * POST /set-chat-room-picture. Body { chatRoomId, picture: { contentType,
  * image } } (2026-11-22, spec section 27). The creator of a public room
- * gives it a picture, or another in place of the one it has.
+ * gives it a picture, or another in place of the one it has. With the
+ * image scanner on (spec section 38) the picture is first drawn again and
+ * judged, and the redrawn JPEG is what is stored.
  */
 export async function setRoomPicture(anopod, body) {
   if (!isObject(body) || typeof body.chatRoomId !== 'string') return refuse(400, BAD_SHAPE);
@@ -474,7 +477,16 @@ export async function setRoomPicture(anopod, body) {
   const problem = pictureProblem(picture, PICTURE_MAX_SIDE);
   if (problem) return refuse(400, `invalid picture: ${problem}`);
 
-  const pictureAt = await withTransaction((client) => upsertRoomPicture(client, chatRoomId, picture.contentType, picture.bytes));
+  // The image scanner, when it is on (spec section 38): the picture is
+  // drawn again and judged, and the redrawn JPEG is stored.
+  let stored = picture;
+  if (scannerIsOn()) {
+    const scanned = await scanPicture(picture, PICTURE_MAX_SIDE, PICTURE_MAX_BYTES);
+    if (scanned.refusal) return scanned.refusal;
+    stored = scanned.picture;
+  }
+
+  const pictureAt = await withTransaction((client) => upsertRoomPicture(client, chatRoomId, stored.contentType, stored.bytes));
   return ok(200, { chatRoomId: toHex(chatRoomId), pictureAt: pictureAt.toISOString() });
 }
 

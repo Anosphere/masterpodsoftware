@@ -9,6 +9,10 @@ import { isObject } from './is-object.js';
  * which. Since 2026-11-26 (spec section 37) a picture that a member sends
  * Joy travels in this form too. It is plaintext and is stored nowhere:
  * its type is the type of the bytes as they are handed on.
+ * Since 2026-11-28 (spec section 38), with the image scanner on, the
+ * picture that is uploaded for a public room is not the one that is
+ * stored: its type is the type of the bytes as they are sent, and on a
+ * pass the JPEG that the redraw server drew from them is stored.
  */
 
 /** The three content types a pod may upload. */
@@ -58,6 +62,10 @@ export function encodeImage(row) {
  * image is ciphertext, and nothing can be read in it. Since 2026-11-26
  * (spec section 37) also for a picture that a member sends Joy, which is
  * in the clear and is not stored. The reason is safe to send back.
+ * Since 2026-11-28 (spec section 38) the image scanner also asks it about
+ * the JPEG that the redraw server hands back, with the calling route's
+ * own most pixels a side, and does not send the reason back
+ * (src/pictures/scanner.js).
  */
 export function pictureProblem({ contentType, bytes }, maxSide) {
   const size = imageSize(contentType, bytes);

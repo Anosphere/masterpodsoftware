@@ -101,6 +101,41 @@ function readAlerts() {
   });
 }
 
+/**
+ * The settings of the image scanner (src/pictures/scanner.js, spec
+ * section 38): where the redraw server and the AI server are called. The
+ * two go together: with both lines the scanner is on, with neither it is
+ * off, and one line without the other stops the boot. Each is http:// or
+ * https://, a host and maybe a port, with no path; a trailing slash is
+ * dropped. An error names the variable and never its value.
+ */
+function readScanner() {
+  const redrawUrl = optionalText('PICTURE_REDRAW_URL');
+  const checkUrl = optionalText('PICTURE_CHECK_URL');
+  if ((redrawUrl === null) !== (checkUrl === null)) {
+    throw new Error('PICTURE_REDRAW_URL and PICTURE_CHECK_URL go together: set both or neither');
+  }
+  const address = (name, value) => {
+    if (value === null) return null;
+    const trimmed = value.replace(/\/+$/, '');
+    // The value is never printed: an address with a name and a password in it would land in the log.
+    const wrong = new Error(`${name} must be http:// or https://, a host and maybe a port, with no path`);
+    if (!/^https?:\/\/[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$/.test(trimmed)) throw wrong;
+    let parsed;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw wrong;
+    }
+    if (parsed.port === '0') throw wrong;
+    return trimmed;
+  };
+  return Object.freeze({
+    redrawUrl: address('PICTURE_REDRAW_URL', redrawUrl),
+    checkUrl: address('PICTURE_CHECK_URL', checkUrl),
+  });
+}
+
 /** An optional choice: the value when it is one of `choices`; `fallback` when the variable is not set. */
 function optionalChoice(name, choices, fallback) {
   const value = optionalText(name);
@@ -276,4 +311,10 @@ export const env = Object.freeze({
   // many pictures one pod may send her in one day (UTC). 0 switches
   // uploads off.
   joy: readJoy(),
+
+  // The image scanner (src/pictures/scanner.js, spec section 38): the
+  // address of the redraw server and the address of the AI server, on the
+  // private network. Both set: a public room's picture is drawn again and
+  // judged before it is stored. Neither set: the scanner is off.
+  scanner: readScanner(),
 });
