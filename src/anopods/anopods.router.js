@@ -6,6 +6,7 @@ import {
   checkUsernameHandler,
   completeSetupHandler,
   createAnopodHandler,
+  getAnopodId,
   getAnopodProfile,
   getAnopodSessionKeys,
   unlockHandler,
@@ -26,4 +27,5 @@ anopodsRouter.post('/check-username', checkUsernameHandler);
 anopodsRouter.post('/check-anopod-status', requireSession, checkAnopodStatus);
 anopodsRouter.post('/get-anopod-profile', requireSession, getAnopodProfile);
 anopodsRouter.post('/get-anopod-session-keys', getAnopodSessionKeys);
+anopodsRouter.post('/get-anopod-id', getAnopodId);
 anopodsRouter.post('/complete-setup', requireVouched, completeSetupHandler);

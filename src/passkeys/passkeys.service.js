@@ -100,14 +100,14 @@ export async function addPasskey(anopod, body) {
     const handle = decodeBase64Url(userHandle);
     if (handle === null || !handle.equals(anopod.anopodId)) return refuse(401, 'user handle mismatch');
   }
-  const verified = await verifyAuthentication(assertion, challenge, tapped.passKeyCredentialId, tapped.passKeyPublicKey);
+  const verified = await verifyAuthentication(assertion, challenge, tapped.passKeyCredentialId, tapped.passKeyPublicKey, anopod.business);
   if (!verified.ok) {
     console.log('passkey verification failed:', verified.reason);
     return refuse(401, 'passkey verification failed');
   }
 
   // 6. The new passkey's registration, against the same challenge.
-  const registration = await verifyRegistration(passkey, challenge);
+  const registration = await verifyRegistration(passkey, challenge, anopod.business);
   if (!registration.ok || !credentialIdLength(registration.credentialId.length)) {
     console.log('passkey verification failed:', registration.reason ?? 'credential id length');
     return refuse(401, 'passkey verification failed');
@@ -224,7 +224,7 @@ export async function checkSigningPasskey(body) {
   }
 
   // 6. The answer itself, against that passkey's public key and the challenge.
-  const verified = await verifyAuthentication(assertion, challenge, passkey.passKeyCredentialId, passkey.passKeyPublicKey);
+  const verified = await verifyAuthentication(assertion, challenge, passkey.passKeyCredentialId, passkey.passKeyPublicKey, anopod.business);
   if (!verified.ok) {
     console.log('passkey verification failed:', verified.reason);
     return refuse(401, 'passkey verification failed');

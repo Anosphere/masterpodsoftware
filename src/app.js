@@ -6,6 +6,7 @@ import { anosAccountsRouter } from './anos-accounts/anos-accounts.router.js';
 import { attestingRouter } from './attesting/attesting.router.js';
 import { authRouter } from './auth/auth.router.js';
 import { breakGlassRouter } from './break-glass/break-glass.router.js';
+import { businessRouter } from './business/business.router.js';
 import { chatRouter } from './chat/chat.router.js';
 import { env } from './config/env.js';
 import { daoRouter } from './dao/dao.router.js';
@@ -49,10 +50,11 @@ export function createApp() {
   app.use('/health', healthRouter);
   app.use(authRouter); // owns /challenge
   app.use(notificationsRouter); // owns /list-notifications and /mark-notifications-read
-  app.use(anopodsRouter); // owns /create-anopod, /unlock, /check-username, /check-anopod-status, /get-anopod-profile, /get-anopod-session-keys, /complete-setup
+  app.use(anopodsRouter); // owns /create-anopod, /unlock, /check-username, /check-anopod-status, /get-anopod-profile, /get-anopod-session-keys, /get-anopod-id, /complete-setup
   app.use(passkeysRouter); // owns /add-passkey, /list-passkeys and /check-signing-passkey
   app.use(alertsRouter); // owns the eight routes of a pod's security alerts, /list-alert-settings to /keep-alert-phone, and /report-waiting-transfers
   app.use(vouchingRouter); // owns /search-usernames, /send-vouch-request, /list-vouch-requests, /approve-vouch-request, /decline-vouch-request
+  app.use(businessRouter); // owns a business pod's /request-business-vouch and the moderators' /list-business-vouch-requests, /approve-business-pod, /decline-business-pod
   app.use(securityRouter); // owns /add-to-security-bucket-one, /add-to-security-bucket-two, /list-security-records
   app.use(chatRouter); // owns the eighteen chat routes, /create-chat-room to /get-chat-public-keys
   app.use(stickersRouter); // owns /list-stickers and GET /sticker-picture/:set/:number

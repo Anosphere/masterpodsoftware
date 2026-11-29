@@ -22,6 +22,11 @@ Since 2026-11-28 one upload is not stored as it came when the image
 scanner is on: a public room's picture, which is public, is first drawn
 again and judged on two servers of their own, and the redrawn JPEG is
 what is stored (`docs/schemas.md`, section 38).
+Since 2026-11-29 it also keeps the business pods: an anoPod for a
+business, made at the wallet's business address with a passkey that is
+tied to that address's own name. No seed vouches for it: two moderators
+approve it, on routes of their own beside those of the recovery cases
+(`docs/schemas.md`, section 39).
 
 ## Requirements
 
@@ -64,14 +69,14 @@ Four pod levels and three more:
 
 | Level    | Meaning                                                                                  |
 | -------- | ---------------------------------------------------------------------------------------- |
-| none     | Plain JSON body, no signature: `/challenge`, `/check-username`, `/get-anopod-session-keys`, `/get-anos-account`, `/check-signing-passkey`, the keyholders' `/receive-recovery-share/:caseId`, the validators' `/report-waiting-transfers`, whose message is signed by a validator's own key, `GET /sticker-picture/<set>/<number>`, which has no body; `/create-anopod`, `/unlock`, `/open-recovery-case` and `/unlock-recovery-pod` are signed by the ephemeral keys inside them, `/recover-with-backup-code` by the backup code keys inside it. |
+| none     | Plain JSON body, no signature: `/challenge`, `/check-username`, `/get-anopod-session-keys`, `/get-anos-account`, `/check-signing-passkey`, `/get-anopod-id` (section 39), the keyholders' `/receive-recovery-share/:caseId`, the validators' `/report-waiting-transfers`, whose message is signed by a validator's own key, `GET /sticker-picture/<set>/<number>`, which has no body; `/create-anopod`, `/unlock`, `/open-recovery-case` and `/unlock-recovery-pod` are signed by the ephemeral keys inside them, `/recover-with-backup-code` by the backup code keys inside it. |
 
 | session  | Signed by the pod's current ephemeral keys (the envelope below). Vouched or not.          |
 | vouched  | session, and `anopods.vouched` is true.                                                  |
 | setup    | vouched, and setup is complete (the pod has chat keys): every chat and marketplace route, the four anos account routes, the six wallet memory routes, `/rotate-backup-code` and `/store-break-glass-blob` after a recovery, the person's four attestation routes `/list-my-cases`, `/get-my-case`, `/share-lookup-id`, `/add-dispute-evidence`, the person's two break-glass routes `/file-break-glass-moves`, `/list-my-break-glass-moves`, the two passkey routes `/add-passkey`, `/list-passkeys`, the eight routes of a pod's security alerts, `/list-alert-settings` to `/keep-alert-phone`, `/list-stickers`, and Joy's three routes `/ask-joy`, `/get-joy-memory`, `/set-joy-memory`. |
 | recovery | Signed by a recovery pod's current ephemeral keys: the same envelope with `caseId` in place of `anopodId` (`src/auth/require-recovery-session.js`); `/get-recovery-pod`, `/complete-recovery-case`. |
 
-| moderator | session, and the pod holds a live appointment for the role (`appointments`, `docs/schemas.md` section 16, written by `npm run appoint`; `src/auth/require-moderator.js`; the stake is the keyholders' check); the six moderation routes. |
+| moderator | session, and the pod holds a live appointment for the role (`appointments`, `docs/schemas.md` section 16, written by `npm run appoint`; `src/auth/require-moderator.js`; the stake is the keyholders' check); the nine moderator routes: the six moderation routes of the recovery (section 12) and the three of a business pod's approval (section 39), where no stake is asked. |
 | attestor | session, and the pod holds a live appointment for the role (`appointments`, section 16; `src/auth/require-attestor.js`, the moderator rule with the other role; the stake is the validators' and the keyholders' check); the fourteen attestor routes of section 13 and the seven break-glass routes of section 14. |
 
 Failing a level: `401` for anything wrong with the signature or the session,
@@ -121,23 +126,28 @@ are base64 / base64url as the browser produces them.
 | Route                           | Level   | Does                                                                                     |
 | ------------------------------- | ------- | ---------------------------------------------------------------------------------------- |
 | `/challenge`                    | none    | Issues a single-use WebAuthn challenge for `create`, `unlock`, `openCase`, `unlockCase`, `recover` or `addPasskey`; `create` also mints the new pod's id; `openCase` takes the anoPod id the keyholders named for the lookup id and answers its username (2026-11-08); `addPasskey` (2026-11-18) takes the pod's id, and its challenge lives `ADD_PASSKEY_CHALLENGE_SECONDS`; since 2026-11-18 `openCase` may also take the lookup id, is refused `409 case already open` when a case is open for it, and answers the credential ids of the pod's passkeys (section 20) |
-| `/create-anopod`                | none    | Creates a pod: profile, selfie, passkey registration (PRF required), first session        |
-| `/unlock`                       | none    | Opens a session: passkey assertion, by the main passkey or an added one, new ephemeral keys; answers the blobs to unwrap, `identityBlob` included; `wrappedKeyBlobKey` for an added one |
+| `/create-anopod`                | none    | Creates a pod: profile, selfie, passkey registration (PRF required), first session; since section 39 a payload with `business` (`kind`, `name`, `country`, `registrationNumber`) and no first and last name makes a business pod: the business's name is stored as the first name with an empty last name, the passkey is checked under `BUSINESS_RP_ID`, and the same transaction writes the pod's row in `business_pods` |
+| `/unlock`                       | none    | Opens a session: passkey assertion, by the main passkey or an added one, new ephemeral keys; answers the blobs to unwrap, `identityBlob` included; `wrappedKeyBlobKey` for an added one; since section 39 the passkey is checked under the name of the pod's kind, `RP_ID` for a personal anoPod and `BUSINESS_RP_ID` for a business pod |
 | `/check-username`               | none    | Lowercases the username, checks the rule, says whether it is free                        |
-| `/check-anopod-status`          | session | The caller's vouched, vouchCount, setupComplete, isSeed, isSuperSeed, role (`moderator`, `attestor` or null, section 16), and its rows in each bucket (bucketOneImages, bucketTwoImages, bucketTwoInfos) |
+| `/check-anopod-status`          | session | The caller's vouched, vouchCount, setupComplete, isSeed, isSuperSeed, role (`moderator`, `attestor` or null, section 16), and its rows in each bucket (bucketOneImages, bucketTwoImages, bucketTwoInfos); since section 39 also `business`: null for a personal anoPod, and for a business pod its facts, the personal anoPod that its request names, how many of the two moderators have approved, the last decline, and, from the second approval on, `pending` for three months and `checked` after them |
 | `/get-anopod-profile`           | session | A pod's public profile with its selfie                                                   |
 | `/get-anopod-session-keys`      | none    | A pod's current session public keys and their expiry, for the keyholders' pod check      |
+| `/get-anopod-id`                | none    | The id of the anoPod with a username, with no log-in (section 39): the wallet's page for a lost passkey asks it at the business address, because a business pod's public ledger id holds the id of the person's own personal anoPod |
 | `/search-usernames`             | session | Any pod by exact username, with selfie and seed flags; finds a seed to ask and a pod to invite |
-| `/send-vouch-request`           | session | Asks a seed to vouch for the caller                                                      |
+| `/send-vouch-request`           | session | Asks a seed to vouch for the caller; since section 39 a business pod is refused, `403 not for a business pod` |
 | `/list-notifications`           | session | The caller's notifications, newest first (`unreadOnly`, `limit`); since section 34 also only the rows above a number (`since`), below one (`before`) or of some kinds (`kinds`), each row with its `seq`, and `seq`, `count` and `unread` in every answer |
 | `/mark-notifications-read`      | session | Marks notifications read: the ones named by their ids, or, since section 34, every unread one up to a number (`upTo`) |
 | `/list-vouch-requests`          | vouched | The open requests addressed to the caller (a seed), oldest first, each with the requester's profile (no selfie since 2026-11-08; the wallet reads it through `/get-anopod-profile`) |
-| `/approve-vouch-request`        | vouched | Records the vouch; flips `vouched` on a super seed's approval or the second vouch; a super seed's approval also makes a seed |
+| `/approve-vouch-request`        | vouched | Records the vouch; flips `vouched` on a super seed's approval or the second vouch; a super seed's approval also makes a seed; since section 39 a request that a business pod has is refused, `403 not for a business pod`, and `/approve-business-pod` flips `vouched` too, for a business pod |
 | `/decline-vouch-request`        | vouched | Drops the request and notifies the requester                                             |
+| `/request-business-vouch`       | session | A business pod asks the moderators (section 39): the request names the personal anoPod of the person behind the business, which must have finished its setup, and is kept on the pod's row of `business_pods`; `409` while a request is open or once the pod is vouched; nobody is notified |
+| `/list-business-vouch-requests` | moderator | The open requests of business pods, the oldest first: each with the business's facts, the moment of the request, the personal anoPod it names, the first approval if there is one and the last decline if there was one; no picture |
+| `/approve-business-pod`         | moderator | A moderator approves the request that the pod's id and the request's moment name: the first approval notifies the pod; the second, by another moderator, sets the pod's `vouched` and notifies it, and from then the pod is "pending anoCheck" and three months later "anoChecked"; `409 request changed` when the pod has asked again since, `403 your own business` for a request that names the caller's own anoPod; one signed session request, no stake asked |
+| `/decline-business-pod`         | moderator | A moderator declines the request, named the same way: the request and its first approval are taken off the row, the decline is kept, the pod is notified and can ask again |
 | `/complete-setup`               | vouched | Stores the two encryption key blobs, the backup code keys, the chat keys and the identity blob (eight fields), once |
-| `/add-passkey`                  | setup   | Adds a passkey to the caller's pod (2026-11-18, section 19): a fresh tap of a passkey the pod has, the new passkey's registration (PRF required), and the new passkey's own locked copies of the pod's encryption key and key blob key; notifies the pod; no route removes one |
+| `/add-passkey`                  | setup   | Adds a passkey to the caller's pod (2026-11-18, section 19): a fresh tap of a passkey the pod has, the new passkey's registration (PRF required), and the new passkey's own locked copies of the pod's encryption key and key blob key; notifies the pod; no route removes one; since section 39 both passkeys are checked under the name of the pod's kind |
 | `/list-passkeys`                | setup   | The caller's passkeys by credential id: the main one, and the added ones, oldest first    |
-| `/check-signing-passkey`        | none    | For the signing servers: whether a passkey answer is from a passkey of the pod that made an account and is an answer to the given challenge; writes nothing |
+| `/check-signing-passkey`        | none    | For the signing servers: whether a passkey answer is from a passkey of the pod that made an account and is an answer to the given challenge; writes nothing; since section 39 checked under the name of the kind of the pod that made the account |
 | `/add-to-security-bucket-one`   | vouched | Stores encrypted images in bucket one, under the bucket key `keyId` names                |
 | `/add-to-security-bucket-two`   | vouched | Stores encrypted images and texts in bucket two, under the bucket key `keyId` names      |
 | `/list-security-records`        | vouched | Everything in both buckets for the caller, each row with its `keyId`                     |
@@ -180,11 +190,11 @@ are base64 / base64url as the browser produces them.
 | `/set-joy-memory`               | setup   | Stores the caller's memory file blob whole: one row per pod, replaced in place           |
 
 | `/get-anos-account`             | none    | For the validators' binding check and their appointment check: the pod that made an account, whether it is vouched, and its role (`moderator`, `attestor` or null) |
-| `/open-recovery-case`           | none    | A locked-out person's recovery case and its recovery pod: the lookup id, a contact email and a contact phone (both required since 2026-11-12; the phone since 2026-11-11), a new passkey (PRF required) registered under the pod's id (the one the keyholders named, from `/challenge` openCase), the hybrid key the bankers encrypt shares to; `409` while a case for the lookup id is open |
-| `/unlock-recovery-pod`          | none    | Opens a recovery session on a return visit: the recovery passkey's assertion, new ephemeral keys; answers the hybrid key blob to open |
+| `/open-recovery-case`           | none    | A locked-out person's recovery case and its recovery pod: the lookup id, a contact email and a contact phone (both required since 2026-11-12; the phone since 2026-11-11), a new passkey (PRF required) registered under the pod's id (the one the keyholders named, from `/challenge` openCase), the hybrid key the bankers encrypt shares to; `409` while a case for the lookup id is open; since section 39 the passkey is checked under the name of the kind of the pod that is recovered, `BUSINESS_RP_ID` for a business pod |
+| `/unlock-recovery-pod`          | none    | Opens a recovery session on a return visit: the recovery passkey's assertion, new ephemeral keys; answers the hybrid key blob to open; since section 39 checked under the name of the kind of the pod that is recovered |
 | `/get-recovery-pod`             | recovery | The person's view of their case: status, the contact email and phone, how many anos accounts the pod made up to the opening of the case (`anosAccounts`, 2026-11-11; only those since 2026-11-12), the events they may see, the shares the keyholders posted, `blob2` once the case is approved |
 | `/list-recovery-cases`          | moderator | The cases by status (the four in-progress ones by default), newest first, each with the pod's names, the contact email and phone and the count of approving pods |
-| `/get-recovery-case`            | moderator | One case: the row with the contact email and phone, the pod's profile and selfie, every event with the acting moderator and its details complete, the shares received, the banker packet |
+| `/get-recovery-case`            | moderator | One case: the row with the contact email and phone, the pod's profile and selfie, every event with the acting moderator and its details complete, the shares received, the banker packet, and `business` for a business pod: its kind, its country, its registration number and the person behind it (section 39) |
 | `/list-case-security-records`   | moderator | The case's pod's rows of one bucket, ciphertext with their key ids; writes the viewed event |
 | `/schedule-recovery-case`       | moderator | The video call: the `scheduled` event with the time and the https link; status `inReview` |
 | `/sign-off-recovery-case`       | moderator | A verdict signed by pair one of an anos account in the caller's pod, verified against the stored creation; the second distinct approval approves the case |
@@ -197,7 +207,7 @@ are base64 / base64url as the browser produces them.
 | `/list-attestors`               | attestor | Every attestor pod with setup complete, with its chat public keys: what a dispute case's key is wrapped for |
 | `/list-anos-account-profiles`   | attestor | 1 to 200 account ids turned into people: each one's type, pod and profile with selfie; nulls for an id the masterpod does not know |
 | `/list-attestor-cases`          | attestor | The trade and dispute cases by status (`open` and `inReview` by default), newest first, with the parties' names, the opener and the sign-off counts |
-| `/get-trade-case`               | attestor | One trade case: the row, the sender's profile and selfie, every event with the acting pod and its details complete |
+| `/get-trade-case`               | attestor | One trade case: the row, the sender's profile and selfie, every event with the acting pod and its details complete, and `business` for a business pod (section 39) |
 | `/get-dispute-case`             | attestor | One dispute case: the row with the case key, both parties' profiles, the caller's wrapped case key, who holds one, every event, every evidence row of both sides |
 | `/list-trade-case-security-records` | attestor | The sender pod's rows of one bucket, ciphertext with their key ids; writes the viewed event |
 | `/open-trade-case`              | attestor | A case on an assisted trade waiting for attestations; notifies the sender's pod |
@@ -215,7 +225,7 @@ are base64 / base64url as the browser produces them.
 | `/file-break-glass-moves`       | setup   | The finish of a recovery files its break-glass moves: the recovery case's id and, per move, the old account, the new account of the same type and the `breakGlassTransfer`'s id; a second call adds moves |
 | `/list-my-break-glass-moves`    | setup   | The caller's break-glass cases with their moves and the person's subset of the events: what a lost account's card shows |
 | `/list-break-glass-cases`       | attestor | The break-glass cases by status (`open` and `inReview` by default), newest first, with the person's names, the moves and the sign-off counts |
-| `/get-break-glass-case`         | attestor | One case: the recovery case's lookup id, status and two moderator approvals, the person's profile and selfie, the moves, every event with the acting pod and its details complete |
+| `/get-break-glass-case`         | attestor | One case: the recovery case's lookup id, status and two moderator approvals, the person's profile and selfie, the moves, every event with the acting pod and its details complete, and `business` for a business pod (section 39) |
 | `/list-break-glass-case-security-records` | attestor | The person's rows of one bucket, ciphertext with their key ids; writes the viewed event |
 | `/schedule-break-glass-case`    | attestor | The video call: the `scheduled` event, status `inReview`; the person is notified (`recoveryCaseScheduled`, 2026-11-11) |
 | `/sign-off-break-glass-case`    | attestor | One attestation per move of the case, each the validators' follow-up signed by two pairs of the caller's account and verified against the stored creation, posted together; the second distinct pod's decides the case |
@@ -250,7 +260,12 @@ operator appointed as one (`npm run appoint`, 12.2 and section 16; until
 2026-11-08 a pod named `moderator...` that a super seed vouched for); the
 moderators' app is the wallet's moderator edition; the keyholders post the
 bankers' shares to `/receive-recovery-share/:caseId`, and the person's
-wallet combines them and finishes. Attestation is section 13: the eighteen
+wallet combines them and finishes. Since section 39 the moderators also
+approve business pods, by three routes that are no part of the recovery's
+fourteen (`/list-business-vouch-requests`, `/approve-business-pod`,
+`/decline-business-pod`); and `/get-anopod-id`, which the wallet's page
+for a lost passkey asks at its business address, is told with them and
+not as a route of the recovery. Attestation is section 13: the eighteen
 routes above, built 2026-10-26 (attestor build 2, after the validators' two
 attestor reads and the keyholders' stake rule of build 1). An attestor is a
 pod the operator appointed as one (13.2 and section 16; until 2026-11-08 a
@@ -289,9 +304,10 @@ value as its `seq`. No route reads a counter itself.
 | `nonces`                  | The replay cache of signed requests                                    |
 | `vouch_requests`          | Open vouch requests                                                    |
 | `vouches`                 | Approved vouches, never changed                                        |
-| `seeds`, `super_seeds`    | The pods that may vouch                                                |
+| `seeds`, `super_seeds`    | The pods that may vouch; a business pod asks none of them, two moderators approve it (`business_pods`) |
+| `business_pods`           | One row per business pod (section 39), written with the pod's `anopods` row: having a row here is what makes an anoPod a business pod; the business's kind, country and registration number, which never change, and where its approval by the moderators stands: the open request and the personal anoPod it names, the first approval, the second, whose moment starts the three months to "anoChecked", and the last decline |
 | `appointments`            | The pods that are moderators or attestors, and the pods that may stake for validator or masterPod: one row per appointment, revoked rows kept |
-| `notifications`           | What the phone polls; read, never deleted; twenty-one kinds, the newest the four of the security alerts (2026-11-21); `seq`, each row's running number from the counter `notification_seq` (section 34) |
+| `notifications`           | What the phone polls; read, never deleted; twenty-four kinds, the newest the three of a business pod (2026-11-29, section 39); `seq`, each row's running number from the counter `notification_seq` (section 34) |
 | `security_images`         | Encrypted images of both buckets, each with the id of its bucket key; append-only |
 | `security_info`           | Encrypted texts of bucket two, each with the id of its bucket key; append-only |
 | `chat_rooms`              | Private, public and old marketplace rooms; `listing_id` when a room is about a listing, `case_id` and `case_kind` when it is about an attestor case; `message_seq` and `people_seq`, the counter's value at the room's last message, or since section 31 edit or delete of one, and at its last other change (section 29) |
@@ -339,6 +355,8 @@ at boot. Everything after `PGPASSWORD` has a default.
 Since 2026-11-28 the table below has two more without one,
 `PICTURE_REDRAW_URL` and `PICTURE_CHECK_URL`: with neither, the image
 scanner is off.
+Since 2026-11-29 it has `BUSINESS_RP_ID`, whose default is the value of
+`RP_ID`.
 
 | Variable                   | Default                 | Description                                                      |
 | -------------------------- | ----------------------- | ---------------------------------------------------------------- |
@@ -348,9 +366,10 @@ scanner is off.
 | `PGDATABASE`               | required                | Database name (`masterpod` locally)                              |
 | `PGUSER`                   | required                | Application role (`masterpodsoftware` locally)                   |
 | `PGPASSWORD`               | required                | Application role's password                                      |
-| `WEB_ORIGIN`               | `http://localhost:4200` | The web app's origins, comma-separated: the CORS allow-list and the WebAuthn expected origins (one locally; the wallet and the moderator wallet one day) |
+| `WEB_ORIGIN`               | `http://localhost:4200` | The web app's origins, comma-separated: the CORS allow-list and the WebAuthn expected origins (one locally; on the servers the wallet's four addresses, the business address among them since section 39) |
 | `RECOVERY_POD_URL_BASE`    | `http://localhost:3100` | This server as the keyholders reach it; the banker packet's URL is built from it |
-| `RP_ID`                    | `localhost`             | WebAuthn relying party id                                        |
+| `RP_ID`                    | `localhost`             | The WebAuthn relying party id that the passkeys of a personal anoPod are bound to |
+| `BUSINESS_RP_ID`           | the value of `RP_ID`    | The relying party id that the passkeys of a business pod are bound to (`docs/schemas.md` section 39): the name of the wallet's business address, `business.wallet.anocloud.com` on the servers. Without the line a business pod's passkey is checked under `RP_ID`, as on a development machine, where both are `localhost` |
 | `EPHEMERAL_KEY_HOURS`      | `12`                    | Life of a session's ephemeral keys                               |
 | `CHALLENGE_SECONDS`        | `120`                   | Life of a challenge                                              |
 | `ADD_PASSKEY_CHALLENGE_SECONDS` | `600`              | Life of a challenge for `/add-passkey` (ten minutes)             |
@@ -405,7 +424,9 @@ npm run make-super-seed -- <anopod id, hex>
 sets `vouched = true` and inserts the `super_seeds` row with `vouched_by =
 'genesis'`, in one transaction. Idempotent; there is no route for it. A pod a
 super seed vouches for is vouched at once and becomes a seed; a pod two
-seeds vouch for is vouched but not a seed.
+seeds vouch for is vouched but not a seed. A business pod asks no seed:
+two moderators approve it, and the second approval sets its `vouched`
+(`docs/schemas.md` section 39).
 
 Moderators and attestors are appointed the same way (`docs/schemas.md`
 section 16): create the pod through the web app, then
@@ -433,11 +454,12 @@ src/
   db/transaction.js  withTransaction(fn) and the unique-violation check
   crypto/            bytes, canonical JSON, SHA-256, P-256 and ML-DSA-87 (copies of anossoftware's)
   util/              ids, images, is-object, the ok/refuse/answer result shape
-  auth/              /challenge; requireSession, requireVouched, requireSetup, requireModerator, requireAttestor, requireRecoverySession; challenges, nonces, the signed envelope, WebAuthn
-  anopods/           /create-anopod, /unlock, /check-username, /check-anopod-status, /get-anopod-profile, /complete-setup
+  auth/              /challenge; requireSession, requireVouched, requireSetup, requireModerator, requireAttestor, requireRecoverySession; challenges, nonces, the signed envelope, WebAuthn under the name of the pod's kind (section 39)
+  anopods/           /create-anopod, /unlock, /check-username, /check-anopod-status, /get-anopod-profile, /get-anopod-id (section 39), /complete-setup
   passkeys/          /add-passkey, /list-passkeys (section 19), /check-signing-passkey (section 22); the added_passkeys table's queries
   alerts/            the security alerts (section 25): the eight routes of a pod's list, /list-alert-settings to /keep-alert-phone, and the validators' /report-waiting-transfers; the four alert tables' queries; alert-events.js, raiseAlert() for the bell's row and the messages; alert-words.js, the emails in English and Thai; email.js, the call to the email company; push.js, the scrambling of a notification for one phone; alert-sender.js, the sending and what comes off after its month, every minute; validator-keys.js, the validators' public keys
   vouching/          /search-usernames, /send-vouch-request, /list-vouch-requests, /approve-vouch-request, /decline-vouch-request
+  business/          the business pods (section 39): a business pod's /request-business-vouch and the moderators' /list-business-vouch-requests, /approve-business-pod, /decline-business-pod; the checks of a business's facts for /create-anopod and the business of /check-anopod-status; the business_pods table's queries, with findCaseFacts, what a case page is told of a business pod
   appointments/      the appointments table's queries (section 16): who holds a live appointment as a moderator or an attestor, or as a pod that may stake for validator or masterPod; written only by scripts/appoint.js and scripts/revoke.js
   notifications/     /list-notifications, /mark-notifications-read; notify() for every feature
   security/          the three bucket routes
@@ -448,7 +470,7 @@ src/
   anos-accounts/     /create-anos-account, /mark-anos-account-submitted, /list-anos-accounts, /store-first-key-blob, /get-anos-account
   wallet-memory/     the six wallet memory routes, /add-noted-transaction to /set-wallet-settings; the two tables' queries
   joy/               Joy, the wallet's AI (section 30): /ask-joy, /get-joy-memory, /set-joy-memory; the three Joy tables' queries; joy.answer.js, the one place that picks the company whose model writes her answers (section 36); joy.anthropic.js, the call to Anthropic through its own package; joy.openai.js, the call to OpenAI's Responses API with fetch, and the cut of the cited places out of her text; joy.common.js, what Joy is told whoever answers; joy.memory.js, the memory file's text and Joy's two memory tools; joy.pictures.js, her tool make_picture and the one request to OpenAI that makes a picture (section 33); joy.files.js, the names of her two files, her tool read_file and the read of a file's row (section 35)
-  recovery/          /open-recovery-case, /unlock-recovery-pod, /get-recovery-pod, the six moderator routes, /receive-recovery-share/:caseId, /recover-with-backup-code, /complete-recovery-case, /rotate-backup-code, /store-break-glass-blob; the four recovery tables' queries
+  recovery/          /open-recovery-case, /unlock-recovery-pod, /get-recovery-pod, the recovery's six moderator routes, /receive-recovery-share/:caseId, /recover-with-backup-code, /complete-recovery-case, /rotate-backup-code, /store-break-glass-blob; the four recovery tables' queries
   attesting/         the fourteen attestor routes, /list-attestors to /dismiss-attestor-case, and the person's /list-my-cases, /get-my-case, /share-lookup-id, /add-dispute-evidence; the five attestation tables' queries; account-signatures.js, the validators' any-two-pairs rule
   break-glass/       the nine break-glass routes, the person's /file-break-glass-moves and /list-my-break-glass-moves and the attestors' /list-break-glass-cases to /dismiss-break-glass-case; the two break-glass tables' queries
   dao/               the six DAO voting routes, /create-dao-proposal to /list-dao-votes; the three DAO tables' queries; validators.client.js, the one outbound call to the validators (the DAO stake read); snapshot.js, one weight per pod; dao-clock.js, the expiry, the flip and the close every minute

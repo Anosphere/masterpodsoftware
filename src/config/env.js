@@ -223,8 +223,9 @@ export const env = Object.freeze({
     password: required('PGPASSWORD'),
   }),
 
-  // The web app's origins, a comma-separated list (one locally; the wallet
-  // and the moderator wallet one day): the CORS allow-list (src/app.js) and
+  // The web app's origins, a comma-separated list (one locally; in
+  // production the wallet's four addresses, the business address among
+  // them since spec section 39): the CORS allow-list (src/app.js) and
   // the origins WebAuthn registrations and assertions may come from
   // (src/auth/webauthn.js).
   webOrigins: optionalList('WEB_ORIGIN', Object.freeze(['http://localhost:4200'])),
@@ -234,8 +235,14 @@ export const env = Object.freeze({
   // it (spec 12.4.4); a trailing slash is dropped.
   recoveryPodUrlBase: (process.env.RECOVERY_POD_URL_BASE ?? 'http://localhost:3100').replace(/\/+$/, ''),
 
-  // The WebAuthn relying party id the passkeys are bound to.
+  // The WebAuthn relying party id the passkeys of a personal anoPod are
+  // bound to.
   rpId: process.env.RP_ID ?? 'localhost',
+
+  // The relying party id the passkeys of a business pod are bound to (spec
+  // section 39): the name of the wallet's business address. Not set, it is
+  // RP_ID, as on a development machine, where both are localhost.
+  businessRpId: optionalText('BUSINESS_RP_ID') ?? process.env.RP_ID ?? 'localhost',
 
   // How long a session's ephemeral keys verify after /create-anopod or
   // /unlock registered them.

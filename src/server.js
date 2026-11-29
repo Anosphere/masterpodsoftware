@@ -30,6 +30,9 @@ const server = app.listen(env.port, () => {
   // stored, and where the two servers are called (src/pictures/scanner.js,
   // spec section 38).
   console.log(whetherPicturesAreScanned());
+  // The two names a passkey is checked under (src/auth/webauthn.js, spec
+  // section 39): a personal anoPod's and a business pod's.
+  console.log(`passkeys: ${env.rpId} for a personal anoPod, ${env.businessRpId} for a business pod`);
   // And the DAO clock (src/dao/dao-clock.js): once now, then every minute,
   // the expiry, the flip and the close of the DAO proposals (spec 15.5).
   startDaoClock();

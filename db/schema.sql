@@ -9,7 +9,7 @@
 -- idempotent ALTERs of the appointments block and of the recovery,
 -- attestation, marketplace, wallet memory, case chat, seen position,
 -- first key blob, chat change, message edit, Joy search, Joy picture,
--- notification number and Joy upload blocks at the end.
+-- notification number, Joy upload and business pods blocks at the end.
 -- After changing this file, rebuild the local database from scratch with
 --
 --   npm run db:reset
@@ -84,7 +84,7 @@ $$;
 CREATE TABLE IF NOT EXISTS anopods (
   anopod_id                    BYTEA       PRIMARY KEY CHECK (octet_length(anopod_id) = 32),
   first_name                   TEXT        NOT NULL CHECK (char_length(first_name) BETWEEN 1 AND 100),
-  last_name                    TEXT        NOT NULL CHECK (char_length(last_name) BETWEEN 1 AND 100),
+  last_name                    TEXT        NOT NULL CHECK (char_length(last_name) BETWEEN 0 AND 100),
   username                     TEXT        NOT NULL UNIQUE CHECK (username ~ '^[a-z0-9_]{3,32}$'),
   pass_key_credential_id       BYTEA       NOT NULL UNIQUE CHECK (octet_length(pass_key_credential_id) BETWEEN 16 AND 1023),
   pass_key_public_key          BYTEA       NOT NULL CHECK (octet_length(pass_key_public_key) <= 1024),
@@ -120,15 +120,15 @@ CREATE OR REPLACE TRIGGER anopods_set_updated_at
 
 COMMENT ON TABLE  anopods                              IS 'One row per anoPod: profile, the main passkey (the added ones are in added_passkeys), the one live session, vouch state, and the key material that arrives at setup.';
 COMMENT ON COLUMN anopods.anopod_id                    IS 'Random id, 32 raw bytes, minted by /challenge for the sign-up; also the passkey''s user handle.';
-COMMENT ON COLUMN anopods.first_name                   IS 'Public profile, 1 to 100 characters.';
-COMMENT ON COLUMN anopods.last_name                    IS 'Public profile, 1 to 100 characters.';
+COMMENT ON COLUMN anopods.first_name                   IS 'Public profile, 1 to 100 characters: a person''s first name, or the whole name of a business pod''s business (spec section 39).';
+COMMENT ON COLUMN anopods.last_name                    IS 'Public profile: a person''s last name, 1 to 100 characters, or empty for a business pod (spec section 39). /create-anopod asks a personal anoPod for at least one character; the column''s check takes none.';
 COMMENT ON COLUMN anopods.username                     IS 'Public, unique, lowercase: 3 to 32 of a-z, 0-9 and _.';
 COMMENT ON COLUMN anopods.pass_key_credential_id       IS 'WebAuthn credential id of the pod''s main passkey, raw bytes. /unlock finds the row by it. An added passkey is found in added_passkeys.';
 COMMENT ON COLUMN anopods.pass_key_public_key          IS 'The passkey''s COSE public key, as the WebAuthn library returns it at registration.';
 COMMENT ON COLUMN anopods.ephemeral_auth_key           IS 'P-256 public key of the live session, 33 bytes compressed or 65 uncompressed. Signs every session request.';
 COMMENT ON COLUMN anopods.ephemeral_auth_key_pq        IS 'ML-DSA-87 public key of the live session, 2592 bytes.';
 COMMENT ON COLUMN anopods.ephemeral_expires_at         IS 'When the session keys stop verifying: registered + EPHEMERAL_KEY_HOURS. A new unlock replaces the keys and the date.';
-COMMENT ON COLUMN anopods.vouched                      IS 'True once a super seed, or two seeds, have vouched for the pod.';
+COMMENT ON COLUMN anopods.vouched                      IS 'True once a super seed, or two seeds, have vouched for the pod; for a business pod, once two moderators have approved its request (spec section 39).';
 COMMENT ON COLUMN anopods.anopod_encryption_key_blob_1 IS 'The pod''s encryption key wrapped under the passkey PRF-derived key (iv || ciphertext || tag, 60 bytes). Null until setup.';
 COMMENT ON COLUMN anopods.anopod_encryption_key_blob_2 IS 'The same key wrapped under the backup-code-derived key (60 bytes). Null until setup; set means setup is complete.';
 COMMENT ON COLUMN anopods.backup_code_public_key       IS 'P-256 public key derived from the backup code, for recovery later. Null until setup.';
@@ -371,7 +371,8 @@ CREATE TABLE IF NOT EXISTS notifications (
                         'caseDecided', 'caseDismissed', 'recoveryCaseScheduled',
                         'passkeyAdded',
                         'transferWaiting', 'recoveryMoveWaiting', 'recoveryCaseOpened',
-                        'alertSettingsChanged')),
+                        'alertSettingsChanged',
+                        'businessVouchApproved', 'businessVouchDeclined', 'businessPodApproved')),
   reference_id        BYTEA       NOT NULL CHECK (octet_length(reference_id) = 32),
   read_at             TIMESTAMPTZ,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -388,8 +389,8 @@ CREATE OR REPLACE TRIGGER notifications_set_updated_at
 COMMENT ON TABLE  notifications                     IS 'One row per event a pod should hear about, written inside the transaction of the event it reports. Read, never deleted.';
 COMMENT ON COLUMN notifications.notification_number IS 'Random id, 32 raw bytes.';
 COMMENT ON COLUMN notifications.anopod_id           IS 'The pod notified.';
-COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged.';
-COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged).';
+COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved.';
+COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved).';
 COMMENT ON COLUMN notifications.read_at             IS 'When the phone marked it read; null while unread.';
 COMMENT ON COLUMN notifications.created_at          IS 'When the row was inserted. Set by default, never changed.';
 COMMENT ON COLUMN notifications.updated_at          IS 'When the row last changed. Maintained by the notifications_set_updated_at trigger.';
@@ -1059,7 +1060,9 @@ COMMENT ON COLUMN attestor_events.created_at IS 'When the row was inserted: the 
 -- and, on 2026-11-11, to recoveryCaseScheduled (spec 14.7) and, on
 -- 2026-11-18, to passkeyAdded (spec section 19) and, on 2026-11-21, to
 -- transferWaiting, recoveryMoveWaiting, recoveryCaseOpened and
--- alertSettingsChanged (spec section 25). Idempotent: a
+-- alertSettingsChanged (spec section 25), and to businessVouchApproved,
+-- businessVouchDeclined and businessPodApproved (spec section 39).
+-- Idempotent: a
 -- drop-and-add of the check under its one name, as the challenges check
 -- above.
 
@@ -1072,7 +1075,8 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check
                   'caseDecided', 'caseDismissed', 'recoveryCaseScheduled',
                   'passkeyAdded',
                   'transferWaiting', 'recoveryMoveWaiting', 'recoveryCaseOpened',
-                  'alertSettingsChanged'));
+                  'alertSettingsChanged',
+                  'businessVouchApproved', 'businessVouchDeclined', 'businessPodApproved'));
 
 
 -- The marketplace block (2026-11-06): chat_rooms.listing_id, the listing a
@@ -2045,3 +2049,104 @@ COMMENT ON COLUMN joy_files.updated_at IS 'When the file''s text last changed. M
 ALTER TABLE joy_usage ADD COLUMN IF NOT EXISTS uploads INTEGER NOT NULL DEFAULT 0 CHECK (uploads >= 0);
 
 COMMENT ON COLUMN joy_usage.uploads IS 'The pictures the pod sent Joy that day, one with a message (spec section 37); 0 on a day without one. Counted when /ask-joy takes a message with a picture, before the company that answers is called, so a picture whose answer then fails is counted too, and so is the same picture sent again. From JOY_DAILY_UPLOADS on, a further message of that day that carries a picture is refused; messages that come at the same moment can pass the number.';
+
+
+-- ---------------------------------------------------------------------------
+-- The business pods block (spec section 39): one new table, and one check
+-- of anopods widened.
+--
+-- A business pod is an anoPod of its own: an anopods row like any other,
+-- with its own passkey, username, keys and anos accounts, and one row here.
+-- The row here is what makes a pod a business pod: the masterpod asks
+-- whether one is there whenever it finds an anoPod by its id, its username
+-- or its passkey (the three finders of src/anopods/anopods.queries.js).
+-- Both rows are written in one transaction by /create-anopod with a
+-- `business` in its payload, so a business pod never stands without its
+-- row here. The business's name is the pod's anopods.first_name, and its
+-- last_name is empty, so every list that prints a pod's two names prints
+-- the business's name.
+--
+-- No seed vouches for a business pod. It asks the moderators
+-- (/request-business-vouch), and the request names the personal anoPod of
+-- the person behind the business. The request is kept on the pod's own row:
+-- person_anopod_id and requested_at. Two different moderators approve
+-- (/approve-business-pod): the first writes first_approved_by and
+-- first_approved_at, the second writes second_approved_by and vouched_at
+-- and sets anopods.vouched, the flag that every gate of this server reads.
+-- That flag is all a business pod shares with the seeds' vouching: it has
+-- no row in vouches, a seed's approval of it is refused, and it can send
+-- no vouch request, so it never becomes a seed. One moderator can decline
+-- (/decline-business-pod): the request and its first approval are taken off
+-- the row, declined_by and declined_at keep the last decline, and the pod
+-- can ask again. From vouched_at the pod is "pending anoCheck", and three
+-- months later it is "anoChecked": nothing is stored for that and nothing
+-- runs on that day, the answer is worked out from vouched_at each time.
+--
+-- The check on anopods.last_name is widened from 1 to 100 characters to 0
+-- to 100, for a business pod's empty last name; the CREATE TABLE above
+-- carries the same check for a fresh database. Idempotent: a drop-and-add
+-- of the check under its one name, as the challenges check above. The code
+-- of before this block names its columns and writes a last name of at least
+-- one character, so it runs on a database that has the block. The code of
+-- this block asks business_pods whenever it finds an anoPod (a login, every
+-- signed request), so the block goes onto a database before that code runs.
+--
+-- Stand-alone: no foreign keys. One partial index, for the moderators'
+-- list of open requests. Idempotent: IF NOT EXISTS and OR REPLACE.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE anopods DROP CONSTRAINT IF EXISTS anopods_last_name_check;
+ALTER TABLE anopods ADD CONSTRAINT anopods_last_name_check
+  CHECK (char_length(last_name) BETWEEN 0 AND 100);
+
+CREATE TABLE IF NOT EXISTS business_pods (
+  anopod_id           BYTEA       PRIMARY KEY CHECK (octet_length(anopod_id) = 32),
+  kind                TEXT        NOT NULL CHECK (kind IN ('solo', 'registered')),
+  country             TEXT        NOT NULL CHECK (country ~ '^[A-Z]{2}$'),
+  registration_number TEXT        CHECK (char_length(registration_number) BETWEEN 1 AND 100),
+  person_anopod_id    BYTEA       CHECK (octet_length(person_anopod_id) = 32),
+  requested_at        TIMESTAMPTZ,
+  first_approved_by   BYTEA       CHECK (octet_length(first_approved_by) = 32),
+  first_approved_at   TIMESTAMPTZ,
+  second_approved_by  BYTEA       CHECK (octet_length(second_approved_by) = 32),
+  vouched_at          TIMESTAMPTZ,
+  declined_by         BYTEA       CHECK (octet_length(declined_by) = 32),
+  declined_at         TIMESTAMPTZ,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT business_pods_registration_check
+    CHECK ((kind = 'registered') = (registration_number IS NOT NULL)),
+  CONSTRAINT business_pods_request_check
+    CHECK ((person_anopod_id IS NULL) = (requested_at IS NULL) AND person_anopod_id <> anopod_id),
+  CONSTRAINT business_pods_first_approval_check
+    CHECK ((first_approved_by IS NULL) = (first_approved_at IS NULL) AND (first_approved_by IS NULL OR requested_at IS NOT NULL)),
+  CONSTRAINT business_pods_second_approval_check
+    CHECK ((second_approved_by IS NULL) = (vouched_at IS NULL) AND (second_approved_by IS NULL OR first_approved_by IS NOT NULL)
+           AND second_approved_by <> first_approved_by),
+  CONSTRAINT business_pods_decline_check
+    CHECK ((declined_by IS NULL) = (declined_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS business_pods_open_requests_idx
+  ON business_pods (requested_at) WHERE requested_at IS NOT NULL AND vouched_at IS NULL;
+
+CREATE OR REPLACE TRIGGER business_pods_set_updated_at
+  BEFORE UPDATE ON business_pods
+  FOR EACH ROW
+  WHEN (OLD.* IS DISTINCT FROM NEW.*)
+  EXECUTE FUNCTION set_updated_at();
+
+COMMENT ON TABLE  business_pods                     IS 'One row per business pod (spec section 39), written with the pod''s anopods row by /create-anopod. Having a row here is what makes an anoPod a business pod. It holds the business''s facts, which never change, and where the pod''s vouching by the moderators stands. The business''s name is the pod''s anopods.first_name. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN business_pods.anopod_id           IS 'The business pod: the id of its anopods row.';
+COMMENT ON COLUMN business_pods.kind                IS 'solo for a person who runs a business as themselves, registered for a business that is registered with a government. Given at /create-anopod, never changed.';
+COMMENT ON COLUMN business_pods.country             IS 'The business''s country as the person picked it: two capital letters (ISO 3166-1 alpha-2). The server keeps no list of countries. Never changed.';
+COMMENT ON COLUMN business_pods.registration_number IS 'The registration number of a registered business as the person typed it, 1 to 100 characters; null for a solo business (business_pods_registration_check). Plain text, read by the moderators. Never changed.';
+COMMENT ON COLUMN business_pods.person_anopod_id    IS 'The personal anoPod of the person behind the business: the one that the open request names and, once the pod is vouched, the one that the approved request named. That id is a part of the pod''s public ledger id (wallet docs/public-ledger-id.md). Null while no request is open and the pod is not vouched: before the first request, and after a decline.';
+COMMENT ON COLUMN business_pods.requested_at        IS 'When the open request was made by /request-business-vouch, and, once the pod is vouched, when the approved request was made. Null with person_anopod_id (business_pods_request_check).';
+COMMENT ON COLUMN business_pods.first_approved_by   IS 'The moderator pod that gave the request its first approval; null until then, and again after a decline.';
+COMMENT ON COLUMN business_pods.first_approved_at   IS 'When the first approval was given.';
+COMMENT ON COLUMN business_pods.second_approved_by  IS 'The moderator pod that gave the second approval, never the one that gave the first (business_pods_second_approval_check); null until the pod is vouched.';
+COMMENT ON COLUMN business_pods.vouched_at          IS 'When the second approval was given, which is when anopods.vouched was set for the pod. From this moment the pod is "pending anoCheck", and three months later "anoChecked"; both are worked out from this column each time they are asked.';
+COMMENT ON COLUMN business_pods.declined_by         IS 'The moderator pod that last declined a request of this pod; null when none was ever declined. Kept when the pod asks again.';
+COMMENT ON COLUMN business_pods.declined_at         IS 'When that decline was made.';
+COMMENT ON COLUMN business_pods.created_at          IS 'When the row was inserted, with the pod. Set by default, never changed.';
+COMMENT ON COLUMN business_pods.updated_at          IS 'When the row last changed. Maintained by the business_pods_set_updated_at trigger.';

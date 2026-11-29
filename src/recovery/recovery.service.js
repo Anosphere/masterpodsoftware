@@ -13,6 +13,7 @@ import {
   verifyAuthentication,
   verifyRegistration,
 } from '../auth/webauthn.js';
+import { findCaseFacts } from '../business/business-pods.queries.js';
 import { env } from '../config/env.js';
 import { decodeBytes } from '../crypto/bytes.js';
 import { ECDSA_P256, ML_DSA_87, decodePublicKey } from '../crypto/signatures.js';
@@ -153,7 +154,8 @@ export async function openRecoveryCase(body) {
   if (issued === null || issued.anopodId === null || !issued.anopodId.equals(anopodId)) {
     return refuse(401, 'unknown or expired challenge');
   }
-  if ((await findAnopod(anopodId)) === null) return refuse(401, 'unknown or expired challenge');
+  const recovered = await findAnopod(anopodId);
+  if (recovered === null) return refuse(401, 'unknown or expired challenge');
 
   // 3. Both signatures, by the ephemeral keys inside the payload.
   const keys = ephemeralKeysOf(payload);
@@ -166,8 +168,9 @@ export async function openRecoveryCase(body) {
     return refuse(400, 'passkey without prf');
   }
 
-  // 5. The registration itself.
-  const registration = await verifyRegistration(payload.passkey, challenge);
+  // 5. The registration itself, under the name of the kind of the pod that
+  //    is recovered (spec section 39): this passkey becomes that pod's.
+  const registration = await verifyRegistration(payload.passkey, challenge, recovered.business);
   if (!registration.ok || !credentialIdLength(registration.credentialId.length)) {
     console.log('passkey verification failed:', registration.reason ?? 'credential id length');
     return refuse(401, 'passkey verification failed');
@@ -267,8 +270,11 @@ export async function unlockRecoveryPod(body) {
     return refuse(401, 'bad signature');
   }
 
-  // 6. The assertion, against the stored recovery passkey.
-  const verified = await verifyAuthentication(assertion, challenge, pod.passKeyCredentialId, pod.passKeyPublicKey);
+  // 6. The assertion, against the stored recovery passkey, under the name
+  //    of the kind of the pod that is recovered (spec section 39).
+  //    A recovery pod whose anoPod is gone has no kind, and its check fails.
+  const recovered = await findAnopod(pod.anopodId);
+  const verified = await verifyAuthentication(assertion, challenge, pod.passKeyCredentialId, pod.passKeyPublicKey, recovered?.business);
   if (!verified.ok) {
     console.log('passkey verification failed:', verified.reason);
     return refuse(401, 'passkey verification failed');
@@ -454,18 +460,23 @@ export async function listRecoveryCases(body) {
  * POST /get-recovery-case. Body { caseId }. One case for the moderators:
  * the row, the pod's profile with its selfie, every event with the acting
  * moderator's username and its details complete, the shares received (never
- * the share bytes) and the banker packet.
+ * the share bytes) and the banker packet. And `business` (spec 39.10): null
+ * for a personal anoPod; for a business pod its kind, its country, its
+ * registration number and the personal anoPod that two moderators approved
+ * for it, so that the page can say whose selfie and ID the buckets hold
+ * and what the paperwork photo is held against.
  */
 export async function getRecoveryCase(body) {
   if (!isObject(body) || typeof body.caseId !== 'string') return refuse(400, BAD_SHAPE);
   const recoveryCase = await findCaseByHex(body.caseId);
   if (recoveryCase === null) return refuse(404, 'unknown case');
 
-  const [anopod, pod, events, shares] = await Promise.all([
+  const [anopod, pod, events, shares, business] = await Promise.all([
     findAnopod(recoveryCase.anopodId),
     findPod(recoveryCase.caseId),
     listForCaseWithUsernames(recoveryCase.caseId),
     listShares(recoveryCase.caseId),
+    findCaseFacts(recoveryCase.anopodId),
   ]);
   const caseId = toHex(recoveryCase.caseId);
   const lookupId = toHex(recoveryCase.lookupId);
@@ -480,6 +491,7 @@ export async function getRecoveryCase(body) {
       updatedAt: recoveryCase.updatedAt.toISOString(),
     },
     profile: anopod === null ? null : await profileWithSelfie(anopod),
+    business,
     events: events.map((event) => ({
       eventId: toHex(event.eventId),
       kind: event.kind,

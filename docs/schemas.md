@@ -86,6 +86,11 @@ backup code, backup code rotation, several passkeys, several sessions).
 - Public profile data is public by design: username, first and last name,
   selfie, vouched, seed status. Everything a pod keeps private reaches the
   server as ciphertext.
+  (Since 2026-11-29, section 39, the public profile of a business pod
+  holds the business's name as the first name, an empty last name, and
+  the business's picture where a person has the selfie. The kind of the
+  business, its country and its registration number are not in the
+  profile and are not ciphertext: 39.10 says who is handed them.)
 
 ## 2. Who may call what
 
@@ -106,6 +111,12 @@ Two more levels, `moderator` and `recovery`, are in section 12.2 (2026-10-26),
 and `attestor` in 13.2. Since 2026-11-08 the `moderator` and `attestor`
 levels read the `appointments` table (section 16) in place of the username
 prefix and the super seed's vouch.
+(Since 2026-11-29, section 39, there are five more routes, and the table
+above does not hold them. `/get-anopod-id` is at level none (39.7).
+`/request-business-vouch` is at level session: the business pod that
+asks is not vouched yet (39.4). And the level `moderator` has three
+routes beyond the six of 12.2: `/list-business-vouch-requests`,
+`/approve-business-pod` and `/decline-business-pod` (39.5).)
 
 ## 3. Request signing and the session
 
@@ -229,6 +240,15 @@ is the chat key pair's private half wrapped under the encryption key.
 wrapped under the encryption key, 92 bytes; the server cannot read it and
 `/unlock` hands it back. Setup complete means `anopod_encryption_key_blob_2
 IS NOT NULL`.
+(Since 2026-11-29, section 39, the check on `last_name` is `BETWEEN 0 AND
+100`, in the `CREATE TABLE` of `db/schema.sql` and, for a live database,
+by a drop-and-add of `anopods_last_name_check` in the business pods block
+at the file's end. A business pod's row holds the business's whole name
+in `first_name` and an empty `last_name`; `/create-anopod` still asks a
+personal anoPod for a last name of at least one character. A pod is a
+business pod when it has a row in `business_pods`: `anopods` has no
+column for it. And `vouched` is also set by the second of two
+moderators' approvals of a business pod, 39.5.)
 
 ### public_selfies
 
@@ -298,6 +318,11 @@ CREATE INDEX IF NOT EXISTS vouch_requests_anopod_id_to_idx ON vouch_requests (an
 
 Open requests only: approve and decline delete the row. One waiting request
 per requester and seed.
+(Since 2026-11-29, section 39, a business pod's request to the moderators
+is no row here: it is kept on the pod's own row of `business_pods`, 39.8.
+`/send-vouch-request` refuses a business pod, so a row here can be a
+business pod's only when a server that still ran the code of before took
+it during a deploy, and no seed can approve such a row, 39.9.)
 
 ### vouches
 
@@ -313,6 +338,9 @@ CREATE INDEX IF NOT EXISTS vouches_anopod_id_vouched_for_idx ON vouches (anopod_
 ```
 
 The record of an approval; `vouch_id_number` is the request's. Never changes.
+(Since 2026-11-29, section 39, a business pod has no row here: the two
+moderators' approvals are kept on its own row of `business_pods`, 39.8,
+and its `vouchCount` is 0.)
 
 ### seeds and super_seeds
 
@@ -402,6 +430,11 @@ security alerts, `transferWaiting`, `recoveryMoveWaiting`,
 25). For a live database the ALTER pair after the attestation block of
 `db/schema.sql` drops and adds `notifications_kind_check` with the same
 twenty-one kinds.
+(Since 2026-11-29, section 39, there are three more kinds, a business
+pod's: `businessVouchApproved`, `businessVouchDeclined` and
+`businessPodApproved`, 39.8. Both lists of `db/schema.sql`, the `CREATE
+TABLE` and the ALTER pair, hold the same twenty-four kinds; the list
+above shows the twenty-one of before.)
 
 `seq` (added 2026-11-25, section 34) is the notification's running number:
 a `BIGINT`, `NOT NULL`, whose default takes the next value of the counter
@@ -814,6 +847,16 @@ and the tags of each sticker, one row per sticker and tag. In the clear
 and the same for everybody. Only `scripts/stickers.js` writes them. The
 tables and their columns are in 28.2.
 
+### business_pods
+
+(Since 2026-11-29, section 39, there is one more table. One row for each
+business pod, written with the pod's `anopods` row by `/create-anopod`:
+having a row here is what makes an anoPod a business pod. A row holds
+the business's facts, which never change, and where the pod's approval
+by the moderators stands: the request that is open, its first approval,
+the second approval and the last decline. The table and its columns are
+in 39.8.)
+
 ## 5. Routes
 
 Every route is a `POST` with a JSON body. (Since 2026-11-23, section 28,
@@ -823,10 +866,18 @@ as shown; every other route takes the section 3 envelope and the body shown
 is `payload.body`. Checks run in the order listed and stop at the first
 failure. "The caller" is `req.anopod`. Every multi-row write is one database
 transaction.
+(Since 2026-11-29, section 39, five more routes are told in section 39
+and have no entry here: `/request-business-vouch` (session, 39.4), the
+moderators' `/list-business-vouch-requests`, `/approve-business-pod` and
+`/decline-business-pod` (39.5), and `/get-anopod-id` (none, 39.7).)
 
 A "profile" in an answer is
 `{ anopodId, username, firstName, lastName, vouched, isSeed, isSuperSeed }`;
 only `/get-anopod-profile` and `/search-usernames` add the selfie.
+(Since 2026-11-29, section 39, the profile of a business pod has the
+business's name as `firstName` and an empty text as `lastName`, and its
+selfie is the business's picture. The fields are the same seven, and no
+field says that the pod is a business pod.)
 
 ### POST /challenge (none)
 
@@ -907,6 +958,16 @@ Answer: `201 { anopodId, username, vouched: false, ephemeralExpiresAt,
 success: true }`. The session is open: the ephemeral keys in the payload are
 now the row's.
 
+(Since 2026-11-29, section 39, a payload with `business: { kind, name,
+country, registrationNumber }` and with no `firstName` and no `lastName`
+makes a business pod. Check 1 takes that shape. Check 5 verifies the
+registration under `BUSINESS_RP_ID` for such a payload, and under `RP_ID`
+for every other. Check 6 checks the business's facts where it checks the
+two names. And the same transaction writes one row more, in
+`business_pods`, with the business's name as the `first_name` of the
+pod's row and an empty `last_name`. A payload without `business` is
+treated as before. All of it is in 39.3.)
+
 ### POST /unlock (none, signed by the ephemeral keys inside)
 
 ```json
@@ -955,6 +1016,9 @@ chat private key and the identity blob.
 Since 2026-11-18 the passkey may also be one the pod added: check 4's
 second lookup, `409 reload the wallet`, check 6 and the answer's new field
 `wrappedKeyBlobKey` are in 19.3.
+(Since 2026-11-29, section 39, check 6 verifies under the name of the
+kind of the pod that the passkey belongs to: `BUSINESS_RP_ID` for a
+business pod, `RP_ID` for a personal anoPod, 39.2.)
 
 ### POST /check-username (none)
 
@@ -988,6 +1052,9 @@ INTO notifications` for the target, kind `vouchRequest`, reference the
 
 Answer: `201 { vouchIdNumber }`.
 
+(Since 2026-11-29, section 39, a caller that is a business pod is refused
+first, right after the shape check: `403 not for a business pod`, 39.9.)
+
 ### POST /check-anopod-status (session)
 
 Body: `{}`. Read only.
@@ -1001,6 +1068,10 @@ with `type = 2`. The wallet's next-step rule reads them. `role` (added
 2026-11-08, section 16) is the caller's live appointment, `"moderator"`,
 `"attestor"`, `"validator"`, `"masterPod"` or `null` (the last two names
 since 2026-11-10, 16.7); the wallet's Stake for list reads it.
+(Since 2026-11-29, section 39, the answer has one more field, `business`:
+null for a personal anoPod, and for a business pod the business's facts
+and where its approval by the moderators stands, 39.6. `vouchCount` is 0
+for a business pod.)
 
 ### POST /list-notifications (session)
 
@@ -1025,6 +1096,8 @@ only: a list of 1 to 21 of the kind names of section 6, each of them once
 (`400 invalid kinds`). A body with none of the three gets the rows it got
 before, the newest 100. The checks in their order and the two statements
 are in 34.3.
+(Since 2026-11-29, section 39, `kinds` is a list of 1 to 24 of the kind
+names: the three kinds of a business pod are among them, 39.8.)
 
 ### POST /mark-notifications-read (session)
 
@@ -1079,6 +1152,12 @@ Writes, one transaction:
    a second one, kind `vouched`, reference the requester's own id.
 
 Answer: `200 { vouchIdNumber, vouchedFor, nowVouched, nowSeed }`.
+
+(Since 2026-11-29, section 39, a request whose requester is a business
+pod is refused after the checks above: `403 not for a business pod`,
+39.9. And this route is no longer the only one that sets
+`anopods.vouched`: the second approval of `/approve-business-pod` sets it
+for a business pod, 39.5.)
 
 ### POST /decline-vouch-request (vouched)
 
@@ -1815,6 +1894,13 @@ request. The twenty-one kind names of this table are also a list in the
 code since that day, `KINDS` in `src/notifications/notifications.service.js`,
 against which `kinds` of `/list-notifications` is checked: a new kind is
 added there too.
+(Since 2026-11-29, section 39, there are twenty-four kinds, and `KINDS`
+has them. The three new ones each go to a business pod, with the pod's
+own `anopod_id` as the `reference_id`: `businessVouchApproved` for the
+first of the two moderators' approvals, `businessVouchDeclined` for a
+decline, and `businessPodApproved` for the second approval. A business
+pod never gets a row of the kind `vouched`. They stand in 39.8, not in
+the table above.)
 
 ## 7. Client crypto
 
@@ -1850,6 +1936,13 @@ string.
 | `wrappedKeyBlobKey` (2026-11-18) | the pod's key blob key under HKDF(the added passkey's PRF output, `masterpod/kek-keys-wrap/v1`, 32), AES-256-GCM, 60 bytes |
 
 Keys live in RAM and die with the tab. Nothing secret is stored on the phone.
+(Since 2026-11-29, section 39, the two ids inside the `identityBlob` of a
+business pod are made in a form of their own: from the word `business`,
+the business's name, the id of the personal anoPod that the approved
+request named, and then the person's own birth record. The wallet makes
+them, and how is the wallet's to tell, in its
+`docs/public-ledger-id.md`. This server stores the blob as before and
+cannot read it.)
 
 ## 8. Environment variables
 
@@ -1897,6 +1990,15 @@ limit is computed from `MAX_IMAGES_PER_REQUEST` and `MAX_IMAGE_BYTES`:
 two servers are called. They have no default: without them the scanner
 is off and this server runs as before, so the existing `.env` still
 keeps working. They stand in 38.4, not in the table above.)
+(Since 2026-11-29, section 39, there is one more setting,
+`BUSINESS_RP_ID`: the relying party id that the passkeys of a business
+pod are bound to, `business.wallet.anocloud.com` on the servers. `RP_ID`
+is since then the id of a personal anoPod's passkeys. `BUSINESS_RP_ID`
+has a default, the value of `RP_ID`, so the existing `.env` keeps
+working; a server without the line can make and log in no business pod
+whose passkey was made at the business address. It stands in 39.8, not
+in the table above. And on the servers `WEB_ORIGIN` lists four addresses
+since then: the wallet's three and `https://business.wallet.anocloud.com`.)
 
 `WEB_ORIGIN` became a list and `RECOVERY_POD_URL_BASE` was added in section
 12.7 (2026-10-26).
@@ -1942,6 +2044,13 @@ npm run make-super-seed -- <anopod id, hex>
 
 sets `vouched = true` and inserts the `super_seeds` row with `vouched_by =
 'genesis'`. Idempotent. There is no route for it.
+(Since 2026-11-29, section 39, a business pod is not vouched for by a
+seed: two moderators approve it, and the second approval sets its
+`vouched`, 39.5. So the first business pod needs two appointed
+moderators, and the person behind it a personal anoPod whose setup is
+complete. The script does not ask the kind of the pod it is given:
+handed a business pod's id, it would make that pod a super seed. Left
+so, 39.11.)
 
 Moderators and attestors are appointed the same way (section 16,
 2026-11-08): the pod is created through the web app, then
@@ -2374,6 +2483,14 @@ draft's flows 4.6 and 4.7 are superseded by 12.4.5 and 12.4.7.
    `/challenge` request, for that one question, not stored); the contact
    email and phone are the plaintext facts about the person the masterpod
    keeps.
+   (Since 2026-11-29, section 39, a business pod is recovered the same
+   way, at the wallet's business address, where the person types more:
+   their birth record, the business's name and the username of their
+   own personal anoPod. The wallet asks this server for that username's
+   anoPod id, `/get-anopod-id`, 39.7, and makes the business pod's
+   lookup id from all of it. The rest of the step is the same, and the
+   passkey that is registered is checked under the business address's
+   name, 39.2.)
 2. A moderator (12.2) sees the case, schedules a video call (the meeting
    link shows to the person in the app; the phone is for the moderator to
    text or call first, and the email is there when a text is not
@@ -2424,6 +2541,11 @@ The other new routes are level none (`/open-recovery-case`,
 `/unlock-recovery-pod`, `/recover-with-backup-code`, each signed by the keys
 inside it; `/receive-recovery-share/:caseId`, unsigned, from a keyholder) or
 setup (`/rotate-backup-code`, `/store-break-glass-blob`).
+(Since 2026-11-29, section 39, the level `moderator` has three more
+routes, of a business pod's approval: `/list-business-vouch-requests`,
+`/approve-business-pod` and `/decline-business-pod`, 39.5. They ask for
+the appointment as the six do. No keyholder is in their path, so nothing
+asks for the stake there.)
 
 ### 12.3 Tables
 
@@ -2669,6 +2791,10 @@ already registered`.
 Answer: `201 { caseId, status: "open", ephemeralExpiresAt }`. The recovery
 session is open.
 
+(Since 2026-11-29, section 39, check 5 verifies under the name of the
+kind of the pod that is recovered, `BUSINESS_RP_ID` for a business pod:
+the recovery passkey becomes that pod's own, 39.2.)
+
 **POST /unlock-recovery-pod** (signed by the ephemeral keys inside, like
 `/unlock`): payload `{ challenge (purpose unlockCase), assertion,
 ephemeralAuthKey, ephemeralAuthKeyPq }`. Checks as `/unlock`, against
@@ -2680,6 +2806,10 @@ the challenge.
 Answer: `200 { caseId, status, hybridKey, hybridKeyBlob, ephemeralExpiresAt
 }`. The phone derives `KEK_prf` from the assertion's PRF output and opens
 the blob.
+
+(Since 2026-11-29, section 39, the assertion is verified under the name
+of the kind of the pod that is recovered. A recovery pod whose anoPod's
+row is gone has no kind, and its check fails, 39.2.)
 
 **POST /receive-recovery-share/:caseId** (unsigned; the keyholders' decrypt
 routes post here, keyholder spec 5.8 and 5.9). Body, as the keyholder
@@ -2784,6 +2914,9 @@ lastName, contactEmail, contactPhone, approvals, createdAt, updatedAt } ]
 }`, `approvals` the count of distinct pods with an `approvalSigned` event;
 `contactEmail` and `contactPhone` each a string or null (the phone since
 2026-11-11, section 18).
+(Since 2026-11-29, section 39, the row of a business pod's case has the
+business's name as `firstName` and an empty `lastName`. The list does not
+say that the pod is a business pod; `/get-recovery-case` does.)
 
 **POST /get-recovery-case**. Body `{ caseId }`; `404 unknown case`.
 
@@ -2798,6 +2931,11 @@ the case's pod's profile with the public selfie (as `/get-anopod-profile`);
 null; `details` complete (notes and signatures included; moderators see
 each other's work); `url` is `RECOVERY_POD_URL_BASE +
 "/receive-recovery-share/" + caseId`.
+(Since 2026-11-29, section 39, the answer has one more field, `business`,
+beside `profile`: null when the case's pod is a personal anoPod, and for
+a business pod `{ kind, country, registrationNumber, person }`, 39.10.
+`profile` is as before; for a business pod it holds the business's name
+as `firstName`, an empty `lastName` and the business's picture.)
 
 **POST /list-case-security-records**. Body `{ caseId, bucket }`, `bucket`
 1 or 2. The case's pod's rows of that bucket, the shape of
@@ -2958,6 +3096,10 @@ a case is opened.
 | -------- | ------- | ----------- |
 | `WEB_ORIGIN` | `http://localhost:4200` | Now a comma-separated list: every web origin, the CORS allow-list and the WebAuthn expected origins. `https://wallet.masterpod.com,https://moderatorwallet.masterpod.com` one day |
 | `RECOVERY_POD_URL_BASE` | `http://localhost:3100` | This server as the keyholders reach it; the banker packet's URL is built from it |
+
+(Since 2026-11-29, section 39, on the servers `WEB_ORIGIN` holds four
+addresses, the wallet's three and `https://business.wallet.anocloud.com`:
+a business pod's passkey answers come from that fourth address, 39.8.)
 
 ### 12.8 Changes to what exists (all additive)
 
@@ -3232,6 +3374,12 @@ and stays unable to link a birth record to a pod, as designed. (Since
 id at `/challenge`, for the open case question alone, and it stores
 nothing of it.) Where the plan was silent the simplest thing was chosen
 and is recorded here.
+(Since 2026-11-29, section 39, at the wallet's business address the
+locked-out person does type a username, that of their own personal
+anoPod, and this server answers that username's anoPod id with no
+log-in, `/get-anopod-id`, 39.7. The wallet needs the id to make the
+business pod's lookup id. This server is still not in the lookup: the
+keyholders name the pod for the lookup id.)
 
 - `/challenge openCase` takes `{ purpose, anopodId }` and answers the
   pod's `username` beside `anopodId`. In `auth.handlers.js` `findById`
@@ -3607,6 +3755,13 @@ createdAt, updatedAt } ] }`. `openedBy` is the opening attestor's username;
 `signOffs` the count of distinct pods with an `attestationSigned` or
 `verdictSigned` event; names come from a LEFT JOIN on `anopods`, null when
 the row is gone.
+(Since 2026-11-29, section 39, where one of these names is a business
+pod's, `firstName` is the business's name and `lastName` is empty. The
+list does not say that a pod is a business pod. For a trade,
+`/get-trade-case` does; `/get-dispute-case` is not changed and does
+not. The same holds for a name in `/list-attestors`, should the
+operator have appointed a business pod: `scripts/appoint.js` does not
+ask a pod's kind, 39.11.)
 
 **POST /get-trade-case**. Body `{ caseId }`; `404 unknown case` (also
 when the id names a dispute).
@@ -3619,6 +3774,10 @@ pod's, null when `anopodId` is null; `details` complete (notes, objects and
 signatures included; attestors see each other's work). The stored
 attestations are in the `attestationSigned` events, for the posting after
 the decision.
+(Since 2026-11-29, section 39, the answer has one more field, `business`,
+beside `profile`: null when the sender is a personal anoPod, and for a
+business pod `{ kind, country, registrationNumber, person }`, as
+`/get-recovery-case` answers it, 39.10.)
 
 **POST /get-dispute-case**. Body `{ caseId }`; `404 unknown case`.
 
@@ -4119,6 +4278,9 @@ section changes except the items in 14.8.
    the events. The amounts and the stage of each move come from a
    validator's `/list-assisted-transfers`, which answers `type` since
    2026-11-08 (anossoftware 13.2).
+   (Since 2026-11-29, section 39, for a business pod the answer of
+   `/get-break-glass-case` also says that it is one: its kind, its
+   country, its registration number and the person behind it, 39.10.)
 3. The attestor pulls the bucket keys from the keyholders by the lookup id,
    as for a trade, reads the buckets (`/list-break-glass-case-security-records`),
    schedules a video call (`/schedule-break-glass-case`) and checks the
@@ -4289,6 +4451,9 @@ signOffs, moves: [ { accountId, accountIdTo, transactionId, accountType }
 `anopods`, null when the row is gone; `signOffs` is the count of distinct
 pods with an `attestationSigned` event on the case; `moves` are in account
 order.
+(Since 2026-11-29, section 39, the row of a business pod's case has the
+business's name as `firstName` and an empty `lastName`. The list does not
+say that the pod is a business pod; `/get-break-glass-case` does.)
 
 **POST /get-break-glass-case**. Body `{ caseId }`; `404 unknown case`.
 
@@ -4304,6 +4469,10 @@ when the pod's row is gone) and `signedAt` from the event's details;
 attestor events of this case with the acting pod's username and the
 details complete, as `/get-trade-case` answers them: the stored attestations
 are in the `attestationSigned` events, for the posting after the decision.
+(Since 2026-11-29, section 39, the answer has one more field, `business`,
+beside `profile`: null when the case's pod is a personal anoPod, and for
+a business pod `{ kind, country, registrationNumber, person }`, as
+`/get-recovery-case` answers it, 39.10.)
 
 **POST /list-break-glass-case-security-records**. Body `{ caseId, bucket }`,
 `bucket` the number 1 or 2; `404 unknown case`. The case's pod's rows of
@@ -6302,6 +6471,9 @@ added passkey's secret -+-> KEK_prf opens its own blob1 ----------> the same enc
 - Everyone whose setup is done may list and add (decision 10): both routes
   are at level setup, for the wallet and for its moderator and attestor
   editions alike.
+  (Since 2026-11-29, section 39, and for its business edition: a business
+  pod lists and adds its passkeys by the same two routes, and its
+  passkeys are checked under the business address's name, 39.2.)
 - The finish of a recovery deletes the pod's added passkeys with the old
   main one (decision 10): one that survived could still open the old key
   blobs.
@@ -6458,6 +6630,9 @@ Checks, in order:
 6. The new passkey. The library verifies the registration against the same
    challenge, as `/create-anopod` does, and the credential id is 16 to 1023
    bytes; else `401 passkey verification failed`, the reason logged.
+   (Since 2026-11-29, section 39, both the tap of check 5 and the
+   registration of check 6 are verified under the name of the kind of
+   the caller's pod, 39.2.)
 7. The new credential id is on no `anopods` row and on no `added_passkeys`
    row; else `409 passkey already registered`.
 
@@ -6567,7 +6742,8 @@ One kind (section 6):
 Written by `/add-passkey` inside the transaction of the insert, as section
 6's are. The wallet's label for it links to its Passkeys page (the
 wallet's spec). With it there are seventeen kinds. (Since 2026-11-21,
-section 25, there are twenty-one.)
+section 25, there are twenty-one.) (Since 2026-11-29, section 39, there
+are twenty-four.)
 
 ### 19.5 Files
 
@@ -6940,6 +7116,11 @@ changes except the items in 20.3.
   who knows an anoPod id can learn the credential ids of its passkeys, and
   with that how many passkeys it has. A credential id is not a secret: it
   opens nothing without the passkey itself.
+  (Since 2026-11-29, section 39, an anoPod id is given out for a username
+  with no log-in, by `/get-anopod-id`, 39.7. So anyone who knows a
+  username can learn that pod's id, and with it the credential ids of its
+  passkeys. Until then a username's id was handed only to a pod with a
+  session, vouched or not, by `/search-usernames`.)
 
 ### 20.2 The change by route
 
@@ -7710,6 +7891,9 @@ Checks, in order:
    equal to the body's `challenge`, the origin one of `WEB_ORIGIN`, the RP
    id `RP_ID`, and user verification. Else `401 passkey verification
    failed`; the library's own reason goes to the log.
+   (Since 2026-11-29, section 39, the RP id is that of the kind of the
+   pod that made the account: `BUSINESS_RP_ID` for a business pod's
+   account, `RP_ID` for a personal anoPod's, 39.2.)
 
 Reads: `anos_accounts`, `anopods` and, when the passkey is not the pod's
 main one, `added_passkeys`. Writes: nothing. The challenge is the caller's
@@ -9308,6 +9492,8 @@ alert phone unreachable: pod <first 8 hex>, <label>
 And one line at boot, from `startAlertSender()`: `alerts: email on, phones
 on, 25 validator keys`, with `off` and `no validator keys` where they
 apply.
+(Since 2026-11-29, section 39, one more line at the start stands right in
+front of this one: the two names a passkey is checked under, 39.8.)
 
 ### 25.7 The words
 
@@ -15434,6 +15620,10 @@ field that is absent, or `null`, is not named.
 | `before` | the rows with a `seq` below it: a whole number from 1 to 9007199254740991 |
 | `kinds` | only rows of these kinds: a list of 1 to 21 kind names, each one of the twenty-one kinds of section 6, and each of them once |
 
+(Since 2026-11-29, section 39, `kinds` is a list of 1 to 24 kind names,
+each one of the twenty-four kinds: the three of a business pod are among
+them, 39.8.)
+
 Checks, in order:
 
 1. The body is an object, and it does not name both `since` and
@@ -17134,6 +17324,10 @@ Joy is answered by openai, model gpt-6.2-sol
 Joy is off: JOY_PROVIDER picks openai, and OPENAI_API_KEY is not set
 Joy is off: JOY_PROVIDER picks anthropic, and ANTHROPIC_API_KEY is not set
 ```
+
+(Since 2026-11-29, section 39, `src/server.js` prints one line more at
+the start, two lines further down, after the line of the image scanner
+of 38.4: the two names a passkey is checked under, 39.8.)
 
 ### 36.3 The request to OpenAI
 
@@ -19378,6 +19572,8 @@ starts, as every setting is read.
   who answers Joy: `image scanner: on, redraw at <address>, check at
   <address>`, or `image scanner: off (PICTURE_REDRAW_URL and
   PICTURE_CHECK_URL are not set)`.
+  (Since 2026-11-29, section 39, one more line follows this one at the
+  start: the two names a passkey is checked under, 39.8.)
 
 The switch is the plan's section 6, point 7: when both new servers
 stand and the wallet has its sentences, the two lines go into `.env` on
@@ -19762,3 +19958,1250 @@ this is in the plan, and no line of code changed.
   the plan's places alone and the tried copy's bytes. `README.md` holds
   the one sentence and the one clause more; with those two taken out it
   is the tried copy's file, byte for byte.
+
+## 39. Business pods (2026-11-29)
+
+Design settled 2026-11-27 in the design talk of the business pods
+addition and on 2026-11-28 and 2026-11-29 in three planning chats, and
+written as a plan
+(`~/Desktop/Z-TestNet/forclaude/business-pod-application-plan-1.md`,
+FINAL, 2026-11-29, on the user's word "And go ahead, we'll mark this
+draft final, so we can go make the build in a fresh chat."). The work
+note of the plan is
+`~/Desktop/Z-TestNet/forclaude/notes/project-business-pod-application-plan.md`.
+It is plan 3 of that addition, whose design is
+`~/Desktop/Z-TestNet/forclaude/business-pods-proposal-1.md`. That file
+still tells an older sign-up in its parts 3, 4, 5 and 8, which the user
+replaced on 2026-11-29; the plan follows the user's words of that day.
+What it is: a business pod is an anoPod for a business. A person who has
+a personal anoPod makes it at a fourth address of the wallet,
+business.wallet.anocloud.com, with a passkey of its own, which is tied
+to that address's own name. No seed vouches for it. It asks the
+moderators, and its request names the person's own personal anoPod. A
+moderator writes to that person in an ordinary chat, and two moderators
+approve. From the second approval the pod is "pending anoCheck", and
+three months later it is "anoChecked". Then it goes the road a person
+goes: the birth record, Set up, the recovery selfie and the recovery
+details. The user, 2026-11-29: "I would say that
+business.wallet.anopod.com is a separate thing, kind of like
+wallet.anopod.com and you sign up exactly as if it were a personal
+anopod, except you go through the business flow. You receive your
+business pod passkey the same way you receive your personal. These are
+entirely seperate things." (Where the user wrote "anopod.com", the plan
+reads anocloud.com, the name of every wallet address; the user was told
+so and did not object.) Three steps: this server (this section, step
+1), the wallet (its spec, step 2: a fourth edition with its unit and
+its nginx block, three new pages, one new part that three case pages
+show, and changes to the pages of the public ledger id, of a lost
+passkey and of the recovery details) and the papers outside the two
+programs (step 3). The wallet's step is built after this one: its walk
+needs this server's code. Nothing of the plan goes live alone. By the
+user's word the business pods, the fee of a business pod and the sites
+are built apart, as three plans, and deployed as one update; the plan's
+section 5 has this plan's part of that deploy, and 39.11 has this
+step's. What this server gets: one new table, one check widened, one
+new setting, five new routes, one field more in the answer of
+`/check-anopod-status` and in the answers of three case reads, three
+new kinds of notification, and every passkey check done under the name
+of the pod's kind. No new npm package. The validators, the keyholders,
+the doormen and the signing servers are not changed. Nothing above this
+section changes except the items in 39.11.
+
+### 39.1 The rule
+
+Decided by the user (the plan's decisions 1 to 19, 63 to 72 and 79, as
+far as they are this server's):
+
+- The business address is a thing of its own, and it makes its passkeys
+  for a name (a relying party id) of its own (decisions 1 and 2). The
+  planning chat had put two ways and the user picked the second: "3. B."
+  So a phone offers a business pod's passkey at the business address
+  alone, and a personal passkey never there.
+- What Create asks (decision 3): the username, the kind of the business,
+  its name, its country, a registration number for a registered
+  business, and a picture where a person has the selfie. The business's
+  name stands where a personal anoPod has its first and last name. The
+  user: "4. agree with your pick." The picture can be a photo of the
+  person: "But for solo entrepenurs, professional bloggers, coaches,
+  they'll probably still want a selfie for their company picture."
+- The two kinds (decision 19, from the design talk of 2026-11-27): a
+  business pod is for a person who runs a business as themselves,
+  `solo`, or for a business that is registered with a government,
+  `registered`.
+- The moderators, not the seeds (decision 4): "For verification, instead
+  of requesting to be vouched by a seed, the request with auto go to the
+  moderators. So, this is a new section in the moderator wallet asking
+  for business vouching. Instead of picking a person to vouch for them,
+  the person will select their personal anoPod. They can search and
+  select themselves in the box."
+- The moderator writes to that person in an ordinary chat (decision 5):
+  "The moderator will reach out to this person via chat for any
+  confirming they need to do or to set a video chat, they can do that in
+  the chat box we don't need special tooling for that." So this server
+  builds nothing for the talk between the two.
+- Two moderators approve, and then three months run (decision 6): "Two
+  moderators approve, and they become a pending anoCheck bussiness
+  account. We leave a three month window for someone to reveal to us
+  that they're fakes before we call them anoChecked."
+- A moderator is shown no paper at the approval (decision 7): "A
+  moderator sees no paper at the vouching. They have the form's facts,
+  the chat and a video call." So the moderators' list hands the form's
+  facts and nothing of the security buckets.
+- A business pod whose request was declined can ask again, and each
+  request starts with no approval (decision 9). The user: "2. agree."
+- The business's picture does not go through the image scanner of
+  section 38 (decision 12): two moderators look at it before they
+  approve. The user: "3. I agree with your pick."
+- A business pod has what a person has (decision 13): "Otherwise a
+  business pod should have everything a personal pod has." So no route
+  of this server asks a pod's kind but the ones this section names.
+- A lost passkey of a business pod is handled "Probably as personal
+  recovery is." (decision 19).
+- A business pod is outside the seeds' vouching (decision 67): "I agree,
+  I don't think business pods are part of the vouching system. They're
+  outisde of that. The vouching system is for anoPods, not the business
+  pods." A person who reads a business pod's pages reads "approved",
+  never "vouched". The names inside the code keep the word; the user
+  was put that point and said "OK".
+- A business pod on a case page (decision 64): "in the case page, it
+  should include that this is a business pod and some more info." Four
+  facts and no more: the kind, the country, the registration number and
+  the person behind it ("1. OK"), on the attestors' page of an assisted
+  transfer too ("3. OK.").
+- The operator's script that makes a super seed is left as it is
+  (decision 71): "OK". The planner had told that
+  `scripts/make-super-seed.js` takes an anoPod's id and does not ask its
+  kind.
+- Joy is updated at the end of the series (decision 69): "We'll also
+  update Joy's shared memory at one time at end of this series." So this
+  step does not touch `joy/shared-memory.md`. Her lines wait in
+  `~/Desktop/Z-TestNet/to_update_joy.md`.
+- One update (decision 15): "This is all going to roll out together as
+  one big update. So the fee and sites and the business pods will all
+  come live at one time. We're splitting these builds up but we're
+  deploying them all at once."
+
+The plan's own readings, as far as they are this server's. The plan's
+part "Decided" says of each how it stands with the user: agreed in so
+many words, or told and not objected to. Two things here the plan does
+not call told: that `person` is handed to a case page only once the pod
+is approved (reading 73 says "Not told" of it), and the choice of a
+kind of its own for the second approval's notification (reading 76 has
+no word on it; the user said "OK" to that notification's sentence,
+decision 67). Both stand in the plan that the user marked final.
+
+- This server checks each passkey under the name of its pod's kind, so
+  the two kinds stay apart here too (reading 21).
+- `/create-anopod` takes one more field, `business`, and writes the
+  anoPod's row and the business pod's row in one transaction. Usernames
+  come from the one pool (reading 22).
+- A business pod is told from a personal anoPod by one thing: it has a
+  row in the new table `business_pods`. This server asks whether that
+  row is there whenever it finds an anoPod by its id, its username or
+  its passkey, so at every log-in and at every signed request. `anopods`
+  gets no new column (reading 34).
+- The business's name is kept as the anoPod's first name, and its last
+  name is empty. The table's check on the last name is widened from "1
+  to 100 characters" to "0 to 100". So every list and every page that
+  prints a first and a last name prints the business's name, with no
+  change to that list or page (reading 35).
+- The anoPod that a request names must be a personal one that has
+  finished its setup: only such a pod can be written to in a chat
+  (reading 23).
+- The two approvals are kept on the business pod's own row, and not as
+  rows of `vouches` (reading 36). `vouches` allows one row for a voucher
+  and an anoPod and never drops one, so a moderator who approved a
+  request that was then declined could not approve the next. A decline
+  takes the request and its first approval off the row and keeps who
+  declined, and when. The user: "I agree".
+- An approval is one tap, a session request as a seed's approval is,
+  with no signature of an anos account. A decline is one tap with no
+  note (reading 25). Both name the request they are for: the business
+  pod, and the moment of its request as the moderators' list gave it
+  (reading 56; a second reader of the plan's code found the need). The
+  user: "ok".
+- A moderator cannot approve a request that names the moderator's own
+  anoPod (reading 26).
+- An approval asks only whether the moderator is appointed, as every
+  moderator route of this server does. Nothing asks for the moderator's
+  stake here: no keyholder is in this path (reading 49).
+- Moderators get no notification. The business pod is notified of the
+  first approval, of the second and of a decline, by three kinds of
+  their own (readings 28, 38 and 76). The second approval's kind is
+  `businessPodApproved`, not `vouched`: by decision 67 the pod is not
+  vouched for, and a kind of its own says so in the row itself.
+- The moderators' list carries no picture (reading 46). The user: "ok".
+- "pending anoCheck" and "anoChecked" are worked out from the moment of
+  the second approval each time they are asked. Nothing runs on the day
+  (reading 29).
+- `/send-vouch-request` refuses a business pod, so no seed can vouch for
+  one, and a seed's approval of a vouch request that a business pod has
+  is refused too (readings 24 and 60).
+- The business's name is 1 to 100 characters, has no space at either end
+  and no bar `|`; the country is two capital letters; the registration
+  number is 1 to 100 characters, typed as the paper has it, and this
+  server does not judge its form. None of the four facts can be changed
+  later (reading 40). The user: "2. OK".
+- The new setting is `BUSINESS_RP_ID`. Without the line it is the value
+  of `RP_ID`. This server prints both names in one new line at its start
+  (reading 39).
+- A username's anoPod id is handed out with no log-in, for the page of a
+  lost passkey at the business address (reading 31).
+- What a case page is told is one field of its own, `business`, beside
+  `profile`: the profile goes to every logged-in anoPod, and a
+  business's facts do not. `person` is handed out only once the pod is
+  approved (reading 73).
+- One person can have more than one business pod, one for each business
+  name (reading 33).
+
+**What a business pod shares with the seeds' vouching, and what it does
+not.** The one thing it shares is the flag `anopods.vouched`. Every gate
+of this server reads it (`requireVouched`, `requireSetup`), so the
+second approval sets it, and that is how an approved business pod passes
+the gates that a vouched person passes. Where this section says that a
+business pod "is vouched", it means that flag. Otherwise the two are
+apart, by decision 67. A business pod has no row in `vouches`, and its
+`vouchCount` is 0. A seed's approval of it is refused. It can send no
+vouch request, so it never becomes a seed. And it gets no notification
+of the kind `vouched`. (A row of `vouch_requests` can be a business
+pod's only when a server that still ran the code of before took it in
+the minutes of a deploy: 39.9.) A person who reads a business pod's
+pages reads "approved". The names inside the code keep the word: the
+routes `/request-business-vouch` and `/list-business-vouch-requests`,
+the kinds `businessVouchApproved` and `businessVouchDeclined`, and the
+column `vouched_at`.
+
+### 39.2 The two passkey names and the six passkey checks
+
+A passkey is tied for good to the name it was made under, and a phone
+offers it only to a page that asks under that name. The wallet has four
+addresses and two such names:
+
+| Address | The wallet's edition | The passkey name its page uses |
+| ------- | -------------------- | ------------------------------ |
+| wallet.anocloud.com | `wallet` | wallet.anocloud.com |
+| attestor.wallet.anocloud.com | `attestor` | wallet.anocloud.com |
+| moderator.wallet.anocloud.com | `moderator` | wallet.anocloud.com |
+| business.wallet.anocloud.com | `business` | business.wallet.anocloud.com |
+
+So a personal anoPod can be logged in at the first three addresses and
+not at the fourth, and a business pod at the fourth alone. A person with
+both has two passkeys. The two are two anoPods, each with its own
+session: a person can be logged in at wallet.anocloud.com and at
+business.wallet.anocloud.com at the same moment.
+
+This server has both names: `RP_ID`, as before, and the new
+`BUSINESS_RP_ID` (39.8). All four addresses stand in `WEB_ORIGIN`, the
+one list of the origins that a passkey answer may come from; the list is
+not split by kind. So the name and the origin are checked apart: the
+name is the kind's, and the origin may be any address of the list, for
+either kind. This server would take a personal anoPod's passkey answer
+that came from the business address under the personal name, if a page
+there asked under that name; the wallet's page at the business address
+asks under the business name alone (read in the code, not tried). At
+every passkey check this server uses the name of the kind of the pod
+that the passkey belongs to. A passkey that was made
+under one name is refused under the other with the answer that every
+failed passkey check has, `401 passkey verification failed`; the log
+gets the library's own reason, `Unexpected RP ID hash`. On a development
+machine neither line is set, both names are `localhost`, and nothing
+differs.
+
+The code is `src/auth/webauthn.js`, the one file that calls the WebAuthn
+library (`@simplewebauthn/server`, as before):
+
+- `rpIdOf(business)`, new: `env.businessRpId` when `business` is `true`,
+  `env.rpId` when it is `false`. Any other value, `undefined` among
+  them, throws a `TypeError` with the words `a passkey check needs the
+  kind of the pod`.
+- `verifyRegistration(passkeyJson, challenge, business)` and
+  `verifyAuthentication(assertionJson, challenge, credentialId,
+  publicKey, business)` each take the kind as one more argument, the
+  last, and hand `rpIdOf(business)` to the library as the expected
+  relying party id. Both call it inside their `try`. So a caller that
+  hands no kind gets `{ ok: false, reason: 'a passkey check needs the
+  kind of the pod' }`, its route answers `401 passkey verification
+  failed`, and the reason is in the log. No check falls back to the
+  personal name by itself.
+
+The six passkey checks, by route. Their bodies and their answers are as
+they were; each now names the kind:
+
+| Route | The call | Whose kind |
+| ----- | -------- | ---------- |
+| `/create-anopod` (section 5) | `verifyRegistration` | the request's: true when the payload has `business` (39.3) |
+| `/unlock` (section 5 and 19.3) | `verifyAuthentication` | the pod's that the passkey belongs to: the `anopods` row with that credential id, or the pod that the `added_passkeys` row names |
+| `/add-passkey` (19.3) | `verifyAuthentication` for the fresh tap, then `verifyRegistration` for the new passkey | the caller's pod, both times |
+| `/check-signing-passkey` (22.4) | `verifyAuthentication` | the pod's that made the account |
+| `/open-recovery-case` (12.4.2) | `verifyRegistration` | the pod's that is recovered: the recovery passkey becomes that pod's own |
+| `/unlock-recovery-pod` (12.4.2) | `verifyAuthentication` | the pod's that is recovered; a recovery pod whose anoPod's row is gone has no kind, and its check fails |
+
+In `/open-recovery-case` the pod that is recovered is read once, at
+check 2, where the route asked before only whether it exists; check 5
+takes its kind from that read. `/unlock-recovery-pod` reads the pod of
+the recovery pod's `anopod_id` right before its check 6.
+
+The kind of a pod is `business` on the mapped `anopods` row, `true` or
+`false` (`src/anopods/anopods.queries.js`): the column list that the
+three finders share, `findById`, `findByUsername` and
+`findByCredentialId`, ends with `EXISTS (SELECT 1 FROM business_pods b
+WHERE b.anopod_id = anopods.anopod_id) AS is_business`. `requireSession`
+puts that row on `req.anopod`, so every route knows the caller's kind
+without a read of its own. This is why the business pods block of
+`db/schema.sql` has to be on a database before this code runs on it:
+without the table every one of the three finders fails, and with them
+every log-in and every signed request (39.8, 39.11).
+
+### 39.3 `/create-anopod` with `business`, and the checks of the business's facts
+
+**POST /create-anopod** (none, signed by the ephemeral keys inside;
+section 5), changed. The wallet's business Create page sends it when the
+person presses "Create business pod", after `/challenge` with the
+purpose `create` and the passkey. It is the envelope of section 5,
+signed by the new session keys inside it. For a business pod the payload
+has `business` and has NO `firstName` and NO `lastName`:
+
+```json
+{
+  "payload": {
+    "anopodId":           "<hex, from /challenge>",
+    "challenge":          "<hex, from /challenge>",
+    "username":           "somnoodles",
+    "business":           { "kind": "registered", "name": "Som's Noodles Co., Ltd.", "country": "TH", "registrationNumber": "0105561234567" },
+    "selfie":             { "contentType": "image/jpeg", "image": "<base64>" },
+    "passkey":            { "...": "the registration PublicKeyCredential.toJSON()" },
+    "ephemeralAuthKey":   "<hex 33>",
+    "ephemeralAuthKeyPq": "<hex 2592>"
+  },
+  "signatures": { "ecdsa": "<hex>", "mldsa": "<hex>" }
+}
+```
+
+`kind` is `solo` or `registered`. `registrationNumber` is a text for a
+registered business, and null or left out for a solo one. `selfie` is
+the business's picture: it travels and is checked as a person's selfie
+is, and it does not go through the image scanner (39.1). A payload
+without `business` is treated exactly as before this section.
+
+The checks are the seven of section 5, in their order. What is new in
+them:
+
+1. Shape. The payload is a business pod's when `business` is there, with
+   any value. Then `business` must be an object with string `kind`,
+   `name` and `country` and a `registrationNumber` that is absent, null
+   or a string, and the payload must name neither `firstName` nor
+   `lastName`; else `400 bad request shape`. So a `business` that is
+   null or a text is that answer, and so is a payload with `business`
+   and a first or last name. Fields of `business` beside the four are
+   not looked at. The other fields of the payload are asked as before;
+   a personal payload still needs both names.
+2. to 4. As before: the challenge, the two signatures, the PRF.
+5. The registration verifies under `BUSINESS_RP_ID` for a business pod
+   and under `RP_ID` for a personal one (39.2); else `401 passkey
+   verification failed`.
+6. The profile. The username's rule first, as before. Then, where the
+   two names are checked for a personal anoPod, the business's facts, in
+   this order, each with nothing written:
+   - `kind` is `solo` or `registered`; else `400 invalid business kind`.
+   - `name` is 1 to 100 characters, has no space at either end and holds
+     no bar `|`; else `400 invalid business name`. The bar is looked for
+     in the name's NFKC form, which turns the full-width bar `｜`
+     (U+FF5C) of Chinese and Japanese keyboards into a bar. The
+     business's name is a part of the pod's public ledger id, no part of
+     such an id may hold a bar, and the wallet puts the name's NFKC form
+     into the id: a name that this server takes is a name the wallet can
+     make an id from. The name is stored as it was typed, not in that
+     form. "No space at either end" is JavaScript's `trim()`: a tab, a
+     line break and a no-break space at either end are refused too.
+     Inside the name any white space is taken.
+   - `country` is two capital letters; else `400 invalid business
+     country`. This server keeps no list of countries: the wallet's page
+     picks from the list that the birth record's form has.
+   - A registered business has a `registrationNumber` of 1 to 100
+     characters with no space at either end, by the same `trim()`; a
+     solo business has none (absent or null; an empty text is refused);
+     else `400 invalid business registrationNumber`. This server does
+     not judge the number's form or whether it is real.
+
+   Then the picture and `409 username taken`, as before. A character
+   counts as one whatever its length in bytes, as in a person's two
+   names: a name of 100 characters is taken, and so is a Thai name.
+7. As before: the credential id is nobody's yet.
+
+Writes, one transaction: the challenge taken; `INSERT INTO anopods` as
+before, with the business's name as `first_name` and an empty
+`last_name`; `INSERT INTO public_selfies`; and, new, `INSERT INTO
+business_pods` (the pod's id, `kind`, `country`, `registration_number`,
+no request yet). All of them or none: when the last insert fails, no row
+of any of the three tables is left and the challenge can be used again.
+So a business pod never stands without its row in `business_pods`.
+
+Answer: as before, `201 { anopodId, username, vouched: false,
+ephemeralExpiresAt, success: true }`. The session is open. Every other
+refusal is the route's own of before (`401 unknown or expired
+challenge`, `401 bad signature`, `400 passkey without prf`, the
+username's and the picture's refusals, `409 username taken`, `409 key
+already registered`).
+
+The code: `createAnopod` in `src/anopods/anopods.service.js`, and
+`hasBusinessShape` and `businessFactsOf` in
+`src/business/business.service.js`. A name or a number with the
+character U+0000 in it is answered `500` and not `400`, as a person's
+two names are (39.11).
+
+### 39.4 `/request-business-vouch`
+
+**POST /request-business-vouch** (session), new. A session request of
+the business pod. The wallet sends it when the person presses "This is
+me. Send the request." on the business pod's page of the approval, after
+the person found their own personal anoPod with `/search-usernames`,
+which is not changed. The level is session and not vouched: the pod
+that asks is not vouched yet.
+
+Body: `{ anopodId }`, the personal anoPod of the person behind the
+business.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | no `anopodId`, or not a text |
+| `403 not a business pod` | the caller is a personal anoPod |
+| `409 already vouched` | the caller is vouched |
+| `400 invalid anopodId` | not 32 bytes |
+| `404 anopod not found` | nobody has that id |
+| `409 not a personal anopod with setup complete` | the named anoPod is a business pod, the caller itself among them, or has not finished its setup |
+| `409 request already open` | the caller has a request that is open |
+| `201 { anopodId, requestedAt }` | the request is written on the caller's row |
+
+The last two are checked with the caller's row of `business_pods`
+locked (`SELECT ... FOR UPDATE`), and `409 already vouched` is asked
+once more there, so two requests at the same moment come one after the
+other: one is written, the other is `409 request already open`.
+
+Writes: `UPDATE business_pods` on the caller's row, `person_anopod_id`
+the named anoPod, `requested_at = now()`, and the first approval's two
+columns null: a new request starts with no approval. The answer gives
+the named anoPod's id back and the moment of the request, as an ISO
+string to the millisecond. A request has no id of its own: the pod and
+that moment name it (39.5).
+
+Nobody is notified. The moderators' pages find the request at their
+next read of the list. A request cannot be taken back, and the anoPod
+it names cannot be changed while it is open: only a decline ends an
+open request (39.11).
+
+### 39.5 The moderators' three routes, and the list's form
+
+All three are at level moderator (12.2): a session request of a pod
+that holds a live appointment as a moderator, else `403 not a
+moderator`. No stake is asked and no keyholder is called.
+
+**POST /list-business-vouch-requests** (moderator), new. Body `{}`. The
+wallet's page "Business pods" sends it when it opens, by its Refresh
+button and every 15 seconds while it is open; and every wallet that is
+logged in at the moderator address sends it every 15 seconds, for the
+number on the menu entry.
+
+Answer: `200 { requests: [ ... ] }`, the requests that are open (asked
+for, and the pod not vouched yet), the oldest first, each
+
+```
+{ anopodId, username, name, kind, country, registrationNumber, createdAt,
+  requestedAt,
+  person: { anopodId, username, firstName, lastName },
+  approvedBy: { anopodId, username, at } | null,
+  declinedBefore: { username, at } | null }
+```
+
+`anopodId`, `username`, `name` and `createdAt` are the business pod's:
+its id, its username, the business's name and when the pod was made.
+`kind`, `country` and `registrationNumber` are as typed at Create, the
+number null for a solo business. `requestedAt` is the moment of the
+request, which an approval and a decline give back. `person` is the
+personal anoPod that the request names. `approvedBy` is the moderator
+who gave this request its first approval, and when; null before it.
+`declinedBefore` is the last decline of an earlier request of this pod:
+the moderator's username, and when; null when none was declined. Every
+time is an ISO string. The list has no picture: the page reads the
+business's and the person's picture with `/get-anopod-profile`, once
+for each, as a seed's page does for a vouch request. A request is about
+600 bytes in the list. A request whose named anoPod's row is gone is
+not in the list.
+
+**POST /approve-business-pod** (moderator), new. The button "Approve" on
+a card. Body `{ anopodId, requestedAt }`: the business pod, and the
+moment of its request as the list gave it. A request has no id of its
+own, and a pod that was declined can ask again and name another anoPod,
+so the moment says which request the moderator looked at.
+
+The answers, in order, the last six with the pod's row of
+`business_pods` locked:
+
+| Answer | When |
+| ------ | ---- |
+| `403 not a moderator` | the caller holds no appointment as a moderator |
+| `400 bad request shape` | no `anopodId` or no `requestedAt`, or one of them is not a text |
+| `400 invalid anopodId` | not 32 bytes |
+| `400 invalid requestedAt` | not a moment of the form `2026-11-29T16:59:23.674Z` |
+| `404 request not found` | no such business pod, or no request is open, or the pod is vouched already |
+| `409 request changed` | a request is open, and it is not the one of that moment |
+| `403 your own business` | the request names the caller's own anoPod, or the caller is the business pod itself |
+| `409 already approved by you` | the caller gave this request its first approval |
+| `200 { anopodId, approvals: 1, vouched: false }` | the first approval is written |
+| `200 { anopodId, approvals: 2, vouched: true }` | the second approval is written |
+
+The first approval: `UPDATE business_pods SET first_approved_by` the
+caller, `first_approved_at = now()`, and a notification to the business
+pod, kind `businessVouchApproved`. The second, by another moderator:
+`second_approved_by` the caller and `vouched_at = now()`, `UPDATE
+anopods SET vouched = true` for the pod, and a notification of the kind
+`businessPodApproved`. Each is one transaction. No row of `vouches` is
+written, and no notification of the kind `vouched`.
+
+Two approvals that arrive at the same moment come one after the other
+at the row's lock. Two first approvals by two moderators then become
+the first and the second. Of two second approvals one is taken and the
+other finds no open request.
+
+**POST /decline-business-pod** (moderator), new. "Decline" in the
+wallet's confirmation box. Body `{ anopodId, requestedAt }`, as for an
+approval. `403 not a moderator`, the three refusals of the body, `404
+request not found` and `409 request changed` as above; else
+
+Answer: `200 { anopodId, declined: true }`.
+
+Writes, one transaction: `UPDATE business_pods`, the request and its
+first approval taken off the row (`person_anopod_id`, `requested_at`,
+`first_approved_by` and `first_approved_at` null), `declined_by` the
+caller and `declined_at = now()`; and a notification to the business
+pod, kind `businessVouchDeclined`. One moderator is enough, also one
+who approved before, and also one whose own anoPod the request names:
+the rule against one's own business is the approval's alone. The pod
+stays, not vouched, and can send `/request-business-vouch` again, naming
+the same anoPod or another.
+
+The code: `listVouchRequests`, `approve` and `decline` in
+`src/business/business.service.js`; `namedRequest` there reads the
+body, `requestOpen` and `sameRequest` hold the row against it. The
+moment is compared in milliseconds: PostgreSQL keeps `requested_at` to
+the microsecond, and the list hands it out to the millisecond.
+
+### 39.6 The `business` of `/check-anopod-status`, with "pending anoCheck" and "anoChecked"
+
+**POST /check-anopod-status** (session; section 5), one more field. A
+session request with an empty body, sent every five seconds by every
+logged-in wallet, as before. The answer gains `business`: null for a
+personal anoPod, and for a business pod
+
+```
+business: { kind, name, country, registrationNumber,
+            person: { anopodId, username } | null,
+            requestedAt, approvals, declinedAt,
+            vouchedAt, anoCheckedAt, anoCheck }
+```
+
+- `kind`, `country` and `registrationNumber` are as typed at Create,
+  the number null for a solo business. `name` is the business's name,
+  the pod's `first_name`.
+- `person` is the personal anoPod that the open request names and, once
+  the pod is vouched, the one that the approved request named. It is
+  null before the first request and after a decline, and when that
+  anoPod's row is gone.
+- `requestedAt` is the moment of the open request, or of the approved
+  one. Null while no request is open and the pod is not vouched.
+- `approvals` is 0, 1 or 2.
+- `declinedAt` is the moment of the last decline, or null. It stays
+  when the pod asks again.
+- `vouchedAt` is the moment of the second approval, or null.
+- `anoCheckedAt` is that moment plus three months, as PostgreSQL adds
+  them (`vouched_at + interval '3 months'`); null until the pod is
+  vouched.
+- `anoCheck` is null until the pod is vouched, then `pending`, and
+  `checked` from `anoCheckedAt` on (`now() >=` that moment, asked in the
+  same read). These are the two words "pending anoCheck" and
+  "anoChecked". Nothing is stored for them and nothing runs on that day:
+  both are worked out from `vouched_at` each time a row is read.
+
+Every time is an ISO string or null. The other fields of the answer are
+as before. `vouchCount`, which counts seeds' vouches, is 0 for a
+business pod, and `vouched` turns true with the second approval.
+
+Where a row stands is read from it like this:
+
+| The pod | `requested_at` | `first_approved_by` | `vouched_at` | `declined_at` |
+| ------- | -------------- | ------------------- | ------------ | ------------- |
+| made, has not asked | null | null | null | null |
+| asked | set | null | null | null, or the last decline |
+| approved once | set | set | null | null, or the last decline |
+| vouched | set | set | set | null, or the last decline |
+| declined, has not asked again | null | null | null | set |
+
+The code: `businessStatusOf` in `src/business/business.service.js`,
+called by `status` in `src/anopods/anopods.service.js` beside the four
+reads that were there. A personal anoPod costs no read more: its kind
+is on the row that `requireSession` found. A business pod costs one read
+of its row of `business_pods` and, when a person is named, one of that
+anoPod.
+
+### 39.7 `/get-anopod-id`
+
+**POST /get-anopod-id** (none), new. Plain JSON, no signature and no
+log-in. The wallet's page for a lost passkey at the business address
+sends it when the person presses Next on its first step: a business
+pod's public ledger id holds the id of the personal anoPod that its
+request named, and a person who is locked out can type that anoPod's
+username and not its id.
+
+Body: `{ username }`. This server lowercases it, as `/check-username`
+does.
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | no `username`, or not a text |
+| `400 invalid username: 3 to 32 characters, a-z, 0-9 and _` | the rule of section 5 |
+| `404 username not found` | nobody has that username |
+| `200 { username, anopodId }` | the lowercased username and its anoPod's id, hex |
+
+It answers for every anoPod, a personal one and a business pod alike,
+and it writes nothing. It tells nothing that `/search-usernames` does
+not tell every pod with a session, vouched or not, and
+`/check-username` already tells anybody whether a username is taken.
+What is new is that a username's id is handed out with no session at
+all (see also 20.1). It has no limit of its own on how often it is
+asked.
+
+The code: `anopodIdOf` in `src/anopods/anopods.service.js`, its handler
+`getAnopodId` and its line in `src/anopods/anopods.router.js`, after
+`/get-anopod-session-keys`. By the plan it is told with the business
+pods' routes and is no route of the recovery: the README's "fourteen
+routes" of section 12 stay fourteen.
+
+### 39.8 The table, the notifications and the setting
+
+**The table.** One row of `business_pods` for each business pod, beside
+its row of `anopods`. The business pods block, the last thing in
+`db/schema.sql`, makes it:
+
+```sql
+CREATE TABLE IF NOT EXISTS business_pods (
+  anopod_id           BYTEA       PRIMARY KEY CHECK (octet_length(anopod_id) = 32),
+  kind                TEXT        NOT NULL CHECK (kind IN ('solo', 'registered')),
+  country             TEXT        NOT NULL CHECK (country ~ '^[A-Z]{2}$'),
+  registration_number TEXT        CHECK (char_length(registration_number) BETWEEN 1 AND 100),
+  person_anopod_id    BYTEA       CHECK (octet_length(person_anopod_id) = 32),
+  requested_at        TIMESTAMPTZ,
+  first_approved_by   BYTEA       CHECK (octet_length(first_approved_by) = 32),
+  first_approved_at   TIMESTAMPTZ,
+  second_approved_by  BYTEA       CHECK (octet_length(second_approved_by) = 32),
+  vouched_at          TIMESTAMPTZ,
+  declined_by         BYTEA       CHECK (octet_length(declined_by) = 32),
+  declined_at         TIMESTAMPTZ,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT business_pods_registration_check
+    CHECK ((kind = 'registered') = (registration_number IS NOT NULL)),
+  CONSTRAINT business_pods_request_check
+    CHECK ((person_anopod_id IS NULL) = (requested_at IS NULL) AND person_anopod_id <> anopod_id),
+  CONSTRAINT business_pods_first_approval_check
+    CHECK ((first_approved_by IS NULL) = (first_approved_at IS NULL) AND (first_approved_by IS NULL OR requested_at IS NOT NULL)),
+  CONSTRAINT business_pods_second_approval_check
+    CHECK ((second_approved_by IS NULL) = (vouched_at IS NULL) AND (second_approved_by IS NULL OR first_approved_by IS NOT NULL)
+           AND second_approved_by <> first_approved_by),
+  CONSTRAINT business_pods_decline_check
+    CHECK ((declined_by IS NULL) = (declined_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS business_pods_open_requests_idx
+  ON business_pods (requested_at) WHERE requested_at IS NOT NULL AND vouched_at IS NULL;
+```
+
+| Column | What it holds |
+| ------ | ------------- |
+| `anopod_id` | the business pod: the id of its `anopods` row |
+| `kind`, `country`, `registration_number` | the business's facts, as typed at Create; the number is null for a solo business; never changed |
+| `person_anopod_id`, `requested_at` | the personal anoPod of the open request, and when it was made; kept when the pod is vouched; both null before the first request and after a decline |
+| `first_approved_by`, `first_approved_at` | the first approval of the open request: the moderator's pod, and when |
+| `second_approved_by`, `vouched_at` | the second approval; the moment is when the pod was vouched, and the three months run from it |
+| `declined_by`, `declined_at` | the last decline, kept when the pod asks again |
+| `created_at`, `updated_at` | as every table has them; `updated_at` by the trigger `business_pods_set_updated_at` |
+
+- Having a row here is what makes an anoPod a business pod (39.2). The
+  row is written with the pod's `anopods` row, by `/create-anopod`
+  (39.3), and no route removes it.
+- The business's name is not in the table: it is the `first_name` of the
+  pod's row in `anopods`, and that row's `last_name` is empty. The
+  picture is the pod's row in `public_selfies`, as a selfie is.
+- Five named checks keep a row whole. A number goes with the kind
+  `registered` and with no other. The named anoPod goes with the moment
+  of the request and is never the pod itself. An approval has its moment
+  and needs a request. The second approval needs the first and is by
+  another moderator. A decline has its moment.
+- One partial index, on `requested_at` for the rows that hold an open
+  request, for the moderators' list. Stand-alone, as every table: no
+  foreign keys.
+- No history is kept. A decline wipes the named anoPod and the first
+  approval, and the row keeps the last decline alone.
+
+The block also widens one check of `anopods`, for a business pod's empty
+last name:
+
+```sql
+ALTER TABLE anopods DROP CONSTRAINT IF EXISTS anopods_last_name_check;
+ALTER TABLE anopods ADD CONSTRAINT anopods_last_name_check
+  CHECK (char_length(last_name) BETWEEN 0 AND 100);
+```
+
+The `CREATE TABLE` of `anopods` at the file's start carries the same
+check, for a database built from nothing. `first_name` keeps 1 to 100,
+and `/create-anopod` still asks a personal anoPod for a last name of at
+least one character.
+
+The block is idempotent: `IF NOT EXISTS`, `OR REPLACE`, and a
+drop-and-add of the check under its one name. Run on a database that
+holds people, it leaves every row of `anopods` as it was, `updated_at`
+included. The schema line of a deploy applies the whole file in one
+transaction and takes each table for it, as every schema line does;
+this block's own part of that is one read of every row of `anopods`,
+for the widened check. The order of a deploy follows from 39.2: the
+schema file
+first, on the database, and only then the code. The code of before this
+section names its columns and writes a last name of at least one
+character, so it runs on a database that has the block. The code of
+this section on a database without the block fails at every read of an
+anoPod (39.11 has both as tried).
+
+**The notifications.** Three more kinds, twenty-four in all. Each goes
+to the business pod, and each has the pod's own `anopod_id` as its
+`reference_id`:
+
+| kind | to | reference_id | written by |
+| ---- | -- | ------------ | ---------- |
+| `businessVouchApproved` | the business pod whose request got its first approval | its own `anopod_id` | `/approve-business-pod`, the first approval |
+| `businessVouchDeclined` | the business pod whose request was declined | its own `anopod_id` | `/decline-business-pod` |
+| `businessPodApproved` | the business pod that two moderators approved | its own `anopod_id` | `/approve-business-pod`, the second approval |
+
+Each is written inside the transaction of the event it reports, as
+section 6's are. The three names are in the check on
+`notifications.kind`, in both lists of `db/schema.sql` (the `CREATE
+TABLE` and the ALTER pair after the attestation block), and in `KINDS`
+of `src/notifications/notifications.service.js`, so `kinds` of
+`/list-notifications` takes a list of 1 to 24 names. A business pod
+never gets a row of the kind `vouched`, and a moderator gets no
+notification of a request. None of the three goes out by email or to
+the phone: that is for the four kinds of the security alerts (section
+25). The wallet's Notifications page puts the three into its last
+group, whose filter reads "Approval" in a business pod's wallet (the
+wallet's spec).
+
+**The setting.**
+
+| Variable | Default | Description |
+| -------- | ------- | ----------- |
+| `BUSINESS_RP_ID` | the value of `RP_ID` | The relying party id that the passkeys of a business pod are bound to: the name of the wallet's business address, `business.wallet.anocloud.com` on the servers |
+
+- `env.businessRpId` in `src/config/env.js`, read once at the start, as
+  every setting is. A line that is empty or holds only spaces counts as
+  not there, and spaces around a value are dropped. Nothing else of the
+  value is checked, as with `RP_ID`.
+- Without the line it is the value of `RP_ID`, and `localhost` when that
+  is not set either: on a development machine both names are
+  `localhost`, and nothing differs. So the existing `.env` keeps
+  working. A server that has `RP_ID` and no `BUSINESS_RP_ID` checks a
+  business pod's passkey under the personal name: no business pod whose
+  passkey was made at the business address can be made or logged in
+  through it.
+- `RP_ID` is, since this section, the name of a personal anoPod's
+  passkeys. Its line does not change.
+- `WEB_ORIGIN` gets the fourth address on the servers,
+  `https://business.wallet.anocloud.com`: the library refuses a passkey
+  answer that comes from an origin outside the list.
+- `src/server.js` writes one line more at the start, after the line of
+  the image scanner (38.4) and before the line of the alert sender
+  (25.6):
+
+  ```
+  passkeys: wallet.anocloud.com for a personal anoPod, business.wallet.anocloud.com for a business pod
+  ```
+
+  A server whose line names one name twice has no `BUSINESS_RP_ID`.
+
+### 39.9 The two refusals for a seed's vouching
+
+No seed vouches for a business pod (39.1). Two routes of section 5 each
+get one more refusal:
+
+- **POST /send-vouch-request** (session): right after its shape check
+  and before `409 already vouched`, a caller that is a business pod is
+  refused `403 not for a business pod`. Nothing is written. The wallet
+  never sends this route for a business pod: the business pod's page of
+  the approval has no such button.
+- **POST /approve-vouch-request** (vouched): after its own checks of the
+  request and of the seed (`404 request not found`, `403 not your
+  request`, `403 user is not seed`), a request whose requester is a
+  business pod is refused `403 not for a business pod`. Nothing is
+  written, and the request stays; the seed can decline it, and that
+  decline writes the business pod a notification of the seeds' kind
+  `vouchDeclined`, as it does for a person (read in the code, not
+  tried). Such a request can only be a row that a server took while it
+  still ran the code of before, in the minutes of a deploy. Without
+  this refusal a seed's approval of it would vouch a business pod with
+  no moderator, and a super seed's would make it a seed.
+
+`/list-vouch-requests` and `/decline-vouch-request` are not changed.
+
+### 39.10 A business pod on a case page: `business` in the answers of the three case reads
+
+Three reads that were there, each with the body `{ caseId }`, answer one
+more field:
+
+- **POST /get-recovery-case** (moderator; 12.4.4), sent by the
+  moderators' case page when it opens, by its Refresh button and every
+  15 seconds while it is open.
+- **POST /get-break-glass-case** (attestor; 14.4.2), sent the same way
+  by the attestors' recovery case page.
+- **POST /get-trade-case** (attestor; 13.4.3), sent the same way by the
+  attestors' page of a transfer out of an assisted account.
+
+Each answer has what it had, `profile` among it: the profile of the
+case's anoPod as `/get-anopod-profile` hands it to every logged-in
+anoPod, picture included. For a business pod that profile holds the
+business's name as `firstName`, an empty `lastName` and the business's
+picture. Each answer gains `business`, beside `profile`:
+
+```
+business: null
+business: { kind: "solo" | "registered", country, registrationNumber,
+            person: { anopodId, username, firstName, lastName } | null }
+```
+
+- Null when the case's anoPod is a personal one: nothing on its page
+  changes.
+- For a business pod: the kind and the country as typed at Create, the
+  registration number of a registered business (null for `solo`), and
+  `person`, the personal anoPod that two moderators approved for it.
+- `person` is null while the pod is not vouched, and when that anoPod's
+  row is gone. So "the person behind it" on a case page is always the
+  anoPod that two moderators approved, never one that a request merely
+  names. A case of a pod that is not vouched cannot come about through
+  the wallet, only through a hand-made request to `/open-recovery-case`,
+  which takes any anoPod, as before this section.
+- The answer holds four facts and no more: not who approved the pod, not
+  when, and not whether it is "pending anoCheck" or "anoChecked".
+- The person's picture is not in the answer, which a page reads again
+  every 15 seconds. The page takes it from the profile that the wallet
+  reads once for a pod.
+
+This server reads all of it with one query, `findCaseFacts` in
+`src/business/business-pods.queries.js`: the pod's row of
+`business_pods`, joined to `anopods` on `person_anopod_id` only when
+`vouched_at` is set. Each of the three routes runs it beside the reads
+that were there. Nothing of it is put into `profile`:
+`/get-anopod-profile` and `/search-usernames` answer the fields they
+answered before. The refusals are the routes' own (`403 not a
+moderator`, `403 not an attestor`, `400 bad request shape`, `404 unknown
+case`). The two lists, `/list-recovery-cases` and
+`/list-break-glass-cases`, and `/list-attestor-cases` are not changed: a
+row prints the business's name where a person's two names stand, and
+does not say that the pod is a business pod. `/get-dispute-case`, the
+attestors' read of an escrow dispute, which opens no bucket, is not
+changed either.
+
+Who is handed a business's facts, all told. The business's name and
+picture: everybody who can read a profile. The kind, the country and
+the registration number: the business pod itself, in its status (39.6);
+every moderator, in the list, while a request of the pod is open (39.5);
+and every moderator on a recovery case of the pod and every attestor on
+its recovery case or on a case of its assisted transfer. Which personal
+anoPod a business pod named: the business pod itself; every moderator
+while the request is open; and, once the pod is approved, the same
+moderators and attestors on its cases. No route hands them to anybody
+else. The person named is told nothing by this server.
+
+### 39.11 The files, what is left as it is, and notes from the build
+
+**The files.** Four new files and seventeen changed ones, and the three
+papers.
+
+- `src/business/`, new, in the form of every feature folder.
+  `business-pods.queries.js`: the SQL of `business_pods`
+  (`insertBusinessPod`, `findBusinessPod`, `lockBusinessPod`,
+  `writeRequest`, `writeFirstApproval`, `writeSecondApproval`,
+  `writeDecline`, `listOpenRequests`) and `findCaseFacts`, what a case
+  page is told of a business pod; the three months are one constant
+  there, `ANO_CHECK_WINDOW`. `business.service.js`: the checks of the
+  business's facts for `/create-anopod` (`hasBusinessShape`,
+  `businessFactsOf`), the `business` of the status (`businessStatusOf`),
+  the pod's request (`requestVouch`) and the moderators' three routes
+  (`listVouchRequests`, `approve`, `decline`). `business.handlers.js`
+  and `business.router.js`: the four routes of 39.4 and 39.5.
+- `src/config/env.js`: `businessRpId`, with its comment, and the
+  comments of `webOrigins` and of `rpId`.
+- `src/auth/webauthn.js`: `rpIdOf`, and the kind of the pod as one more
+  argument of `verifyRegistration` and of `verifyAuthentication`.
+- `src/auth/require-moderator.js`: its comment, which names the three
+  new routes.
+- `src/anopods/anopods.queries.js`: `is_business` at the end of the
+  column list of the three finders, and `business` on the mapped row;
+  two comments.
+- `src/anopods/anopods.service.js`: `/create-anopod` with `business`;
+  the kind handed to the passkey check of `/unlock`; `business` in the
+  status; `anopodIdOf`. `anopods.handlers.js` and `anopods.router.js`:
+  `getAnopodId` and the line of `/get-anopod-id`.
+- `src/passkeys/passkeys.service.js`: the kind handed to its three
+  passkey checks.
+- `src/recovery/recovery.service.js`: the kind handed to its two passkey
+  checks, each from a read of the pod that is recovered, and `business`
+  in the answer of `/get-recovery-case`.
+- `src/break-glass/break-glass.service.js` and
+  `src/attesting/attesting.service.js`: `business` in the answers of
+  `/get-break-glass-case` and `/get-trade-case`.
+- `src/vouching/vouching.service.js`: the two refusals of 39.9.
+- `src/notifications/notifications.service.js`: the three kinds in
+  `KINDS`, and "twenty-four" and "1 to 24" in two comments.
+  `notifications.queries.js`: "twenty-four" in the comment of `notify`.
+- `src/app.js`: the business router, mounted after the vouching router,
+  and `/get-anopod-id` in the comment of the anoPods router.
+  `src/server.js`: the line at the start, with its comment.
+- `db/schema.sql`, nine places: the file's opening comment; the check on
+  `last_name` in the `CREATE TABLE` of `anopods`; the comments of
+  `anopods.first_name`, `anopods.last_name` and `anopods.vouched`; the
+  three kinds in both lists of the notifications' check; the comments of
+  `notifications.kind` and `notifications.reference_id`; the comment of
+  the ALTER pair; and the business pods block at the end.
+- `.example.env`: one line of words and the setting, commented out,
+  after the line of `RP_ID`. The build did not write that file in the
+  working folder: its report hands the two lines, and the script that
+  the user runs for the commit puts them in.
+- `README.md`: the opening; the row of level none and the row of level
+  moderator; in the Endpoints table five new rows and the rows of
+  `/create-anopod`, `/unlock`, `/check-anopod-status`,
+  `/send-vouch-request`, `/approve-vouch-request`, `/add-passkey`,
+  `/check-signing-passkey`, `/open-recovery-case`,
+  `/unlock-recovery-pod`, `/get-recovery-case`, `/get-trade-case` and
+  `/get-break-glass-case`; the paragraph under that table; in the list
+  of tables a new row and the rows of the seeds and of `notifications`;
+  in "Configuration" one sentence, a new row and the rows of
+  `WEB_ORIGIN` and `RP_ID`; one sentence in "Genesis"; and in the
+  Layout a new line `business/` and the lines of `auth/`, `anopods/` and
+  `recovery/`.
+- Here: forty-one dated clauses in sections 1, 2, 4, 5, 6, 7, 8, 9, 12,
+  13, 14, 19, 20, 22, 25, 34, 36 and 38, which the notes below count,
+  and this section.
+
+Nothing else changes: not `package.json` and `package-lock.json`, not
+`scripts/`, not `network/`, not `joy/shared-memory.md`, and no file of
+`src/` beside the twenty above. One new table, one check widened, one
+new setting, five new routes; no npm package.
+
+**What is left as it is.** The plan's part "What it does not do", as far
+as it is this server's:
+
+- A business pod cannot take its request back, and cannot change the
+  anoPod that it named while the request is open. Only a decline ends an
+  open request. A pod that named a stranger who never answers the
+  moderators waits until a moderator declines it. The direct way, a
+  route that takes the request back, is not in this plan.
+- Naming a personal anoPod proves nothing by itself: anybody can type
+  any username, and this server tells the named person nothing. The
+  moderator's chat with that person is the proof.
+- A moderator who makes a business pod of their own and names somebody
+  else's anoPod can give one of its two approvals: the rule against
+  one's own business looks at the anoPod that the request names and at
+  the business pod itself, and at nothing else. The second moderator's
+  chat with the named person stands against it.
+- A first approval stays when its moderator's appointment is taken away
+  afterwards, as a sign-off on a recovery case does.
+- No history of a pod's earlier requests is kept (39.8).
+- A declined or abandoned business pod stays as an anoPod that is not
+  vouched, with its username taken. Nothing limits how many business
+  pods are made, how often a declined pod asks again, or how long the
+  moderators' list grows; the list is not paged. The clean-up is for
+  after production, by the user's word.
+- Nothing takes a business pod's approval away again, and nothing stops
+  the three months: there is no route and no column for it. When
+  somebody shows that a business pod is a fake, the only way today is a
+  line of SQL by hand. What the moderators do with a complaint that
+  holds belongs to the plan that builds the complaints, the sites' plan.
+- The kind, the name, the country, the number and, once the pod is
+  vouched, the personal anoPod cannot be changed. Nothing ties a
+  business pod to what later happens to the personal anoPod it named.
+- No moderator's stake is asked at an approval (39.5).
+- The three lists of cases do not say that a row is a business pod's,
+  and a case's read hands four facts and no more (39.10).
+- The names inside the code keep the word "vouch" for a business pod's
+  approval (39.1).
+- The two scripts for an operator, `scripts/appoint.js` and
+  `scripts/make-super-seed.js`, do not ask the kind of the pod they are
+  given. A business pod that was appointed would hold the role here; by
+  the plan it could not log in at the wallet's moderator or attestor
+  address, which ask for a personal passkey. A business pod whose id was
+  handed to `make-super-seed.js` would be a super seed, which can vouch
+  for people: the one way a business pod could get into the seeds'
+  vouching. Left so by the user (39.1). Read in that script and not
+  tried: it also sets the pod's `vouched`, so such a pod would pass
+  every gate with no moderator, its status would read `vouched: true`
+  with `approvals: 0` and no `anoCheck`, and `/request-business-vouch`
+  would answer it `409 already vouched`.
+- A business's name or number with the character U+0000 in it is
+  answered `500` and not `400`, as a person's two names are.
+- `/get-anopod-id` has no limit of its own on how often it is asked
+  (39.7).
+- A wallet page that is logged in at the moderator address and is no
+  moderator's asks the new list every 15 seconds and is refused each
+  time, as it is for the list of recovery cases.
+- Each business pod has Joy's daily numbers of its own, as every anoPod
+  has. Joy herself knows nothing of business pods until the end of the
+  series (39.1).
+- Going back. This server's code goes back to the commit before only
+  while no business pod has been made: the code of before does not know
+  a business pod from a person, so it would take a business pod's vouch
+  request to a seed and let that seed vouch for it. The schema needs no
+  way back: the block adds one table and widens one check.
+
+And what the build leaves as it is:
+
+- The table of section 6 and the table of section 8 keep their rows of
+  before. The three kinds and the setting stand in 39.8, each with a
+  dated clause at its old place.
+- The database keeps the old words of the five changed comments until
+  the schema line of the deploy, which this section needs anyway.
+- A `BUSINESS_RP_ID` that names anything at all is taken at the start:
+  the value is not checked, as `RP_ID`'s is not. A wrong name shows only
+  when a business pod's passkey is refused.
+
+**Notes from the build.**
+
+#### Build 1, the masterpod (2026-11-29)
+
+Built from
+`~/Desktop/Z-TestNet/forclaude/business-pod-application-plan-1.md`, its
+section 1 and its appendix A, on main at df1d026, the working tree
+clean, in a build chat of its own. No new npm package and no test script
+in the repo. Nothing was deployed, and nothing left this Mac: every call
+of the trials went to 127.0.0.1.
+
+The deploy of this step is a part of the plan's section 5, and it does
+not go out alone: it waits for the one update of the business pods, the
+fee and the sites. Its order, after the commit is on GitHub's `main`:
+first the schema line on the leader, before any server is restarted
+with the new code; then, on prod1, prod2 and prod3, one at a time and
+the leader last, the settings line, which puts the fourth address into
+`WEB_ORIGIN` and adds `BUSINESS_RP_ID`, and the pull and the restart. No
+`npm ci`. The list of steps, each with what it prints when right, came
+with the build's report.
+
+What the plan left open and how it was decided:
+
+- The code is the plan's, letter for letter. The plan's own script
+  (`edits.py` in its tools folder) read the sixty places and the four
+  new files out of the plan and put them into the files of df1d026: "21
+  files written: 60 places in 17 files, 4 new files." Every Old stood
+  exactly once. The same script then said of the working folder: "All
+  21 named files are the original with their places put in." And of the
+  plan against the planning chat's kept list of places: "The same: 21
+  files, 60 places, letter for letter".
+- The comparison with the tried copy. The planning chat kept the code
+  that ran in its trials as one patch. On a copy of df1d026 `git apply
+  --check` took the patch, and the twenty-one files that it makes are
+  the twenty-one files of the working folder, byte for byte (`cmp`).
+  The build did not read the patch to write anything.
+- The number and the date. The plan's code names this section 39 and
+  its parts by number (39.3, 39.4, 39.5, 39.6, 39.7 and 39.10 are cited
+  in comments), and the plan says BUILD-DATE for the day. 39 was the
+  next free number on the build day, 2026-11-29, which is also the day
+  of the plan's FINAL.
+- The shape of this section is the one of section 38, with the eleven
+  parts that the plan numbers. Each request stands with its body and
+  its answers as the plan's part "How it works" has them.
+- The dated clauses: forty-one, each in brackets, each beginning "Since
+  2026-11-29, section 39", the old words beside them unchanged. The
+  plan's list (`documentation-places.md` in its tools folder) names the
+  places. Thirty-five clauses stand for forty-four of the forty-eight
+  entries of its part 1.2: every entry that is not marked "Dated" and
+  nothing more. Where entries stand together they share a clause (the
+  three of section 2, the two of `### notifications`, the four of
+  `/create-anopod`, the two of section 6, the four of section 8, the
+  names in the two lists of 13.4.3, the two of section 38). Four stand
+  at the four places of the three case reads in the list's front part.
+  Two stand at `### vouch_requests` and `### vouches`, which the plan's
+  section 3 gives a clause where it answers the list's part 14.
+- Section 4 got a heading, `### business_pods`, with its clause under
+  it, as each table has its heading there. Section 5 got no entry for
+  the five new routes: one clause at its opening points here.
+- The four entries of the list that are marked "Dated" and nothing more
+  got no clause: the old test app's note in section 11, and the three
+  groups of earlier builds' notes in sections 11, 12, 13, 18, 19, 25
+  and 34 (fourteen places). They say what those builds did and tried on
+  their day, and a later clause inside a record of a trial would read
+  as part of that trial. By its letter the plan asks for a clause at
+  each place that the list names, so this is the build's reading, and
+  it was told to the user in the build's report. One dated note got a
+  clause, 12.10, which the list itself calls untrue at the business
+  address.
+- Two places of the list are right by their pointers and got a clause
+  all the same, because the pointer does not say whose kind is meant:
+  `/unlock-recovery-pod` in 12.4.2 and checks 5 and 6 of `/add-passkey`
+  in 19.3.
+- Where a record was behind before this step, the clause says what this
+  step changes and no more. Section 8's row of `WEB_ORIGIN` still calls
+  it "the web app's origin", and 12.7's row still names
+  `wallet.masterpod.com` "one day". Neither was put right.
+- `.example.env`. The plan has the build's report give the lines and
+  the user put them in. They are one line of words and
+  `BUSINESS_RP_ID=business.wallet.anocloud.com`, commented out. The
+  script that the user runs for the commit puts them in after the line
+  of `RP_ID`, unless a line of `BUSINESS_RP_ID` is there already. It was
+  tried on throwaway clones of the repository, where only counts and
+  line numbers of that file were printed and no line of it.
+- In `README.md` the rows were changed in place, as that file is kept:
+  it tells what is built today. The count "the fourteen routes" of the
+  recovery stays fourteen: by the plan `/get-anopod-id` is told with
+  the business pods' routes.
+
+The checks of the plan's 1.1, each with what it printed:
+
+- `git status --short` first: nothing. `node --check` on the twenty
+  changed and new files of `src/`: clean, on Node 24.22.0.
+- The kept trials, each from a scratch copy of the working folder, on a
+  PostgreSQL 17.11 that was started for this build alone: a data folder
+  of its own in the build chat's scratch folder, listening on 127.0.0.1
+  port 57931 and nowhere else, with no socket file. A database made
+  from the copy's `db/schema.sql` has 49 tables. This Mac's own
+  PostgreSQL on port 5432 was not touched, and `scripts/setup-db.sh`
+  was not run. The scratch PostgreSQL was stopped afterwards.
+- `service-trial.mjs`: the copy's whole app over real HTTP on
+  127.0.0.1, with production's two passkey names and four addresses as
+  plain settings of the process, passkeys from a device made in Node
+  that can answer under either name, and requests signed as the wallet
+  signs them. 184 lines "ok", none "BAD", and the last line "184
+  checks, everything as expected". With the ids, the times, the run's
+  letters, the port and the names of the database and of the folder
+  made the same, the print is the planning chat's kept print, line for
+  line. What the 184 hold is in the plan's part "What was tried", point
+  1: a passkey under the wrong name refused at each of the six routes
+  that check one (both ways round at `/create-anopod`, `/unlock`,
+  `/check-signing-passkey` and `/open-recovery-case` and for the new
+  passkey of `/add-passkey`; for the fresh tap of `/add-passkey` and
+  for `/unlock-recovery-pod`, a business pod's under the personal
+  name); both rows or none at `/create-anopod`; each refusal of the
+  business's facts; the request, the list, the two approvals and the
+  decline with their answers, and at the same moment in twelve rounds;
+  "pending" one minute before the three months are over and "checked"
+  one minute after; `/get-anopod-id`; `business` on the three case
+  reads; the two refusals of a seed's vouching; and the code of df1d026
+  on the same database.
+- `upgrade-trial.sh`: the copy's schema file on a database that the
+  file of df1d026 built and in which the code of df1d026 made ten
+  people. Its last line: "everything as expected", and its print is the
+  kept print, line for line. Every row of `anopods` was as it was,
+  `updated_at` included, after the first run and after the second. The
+  check on the last name read `CHECK (((char_length(last_name) >= 0)
+  AND (char_length(last_name) <= 100)))` and stood once. `business_pods`
+  had 14 columns and no row. The notifications' check took the three new
+  kinds. The second run left the database's description the same, and
+  the upgraded database and one built from the copy's file alone have
+  the same description, line for line (`pg_dump --schema-only`, 5,487
+  lines). An empty last name was taken; one of 101 characters and an
+  empty first name were refused.
+- The whole app, loaded with no server (`createApp()`, with made-up
+  database settings and a host that does not exist). With neither
+  `RP_ID` nor `BUSINESS_RP_ID`: 122 routes, both names `localhost`.
+  With `RP_ID` alone: 122 routes, both names `wallet.anocloud.com`.
+  With both: 122 routes and the two names. On the code of df1d026: 117
+  routes. The 122 are the 117 and five more, `/approve-business-pod`,
+  `/decline-business-pod`, `/get-anopod-id`,
+  `/list-business-vouch-requests` and `/request-business-vouch`, and
+  none of the 117 is missing. A `BUSINESS_RP_ID` of spaces alone
+  counted as not there.
+- No walk in the rig: by the plan the walk is the wallet's check, and
+  this server alone has no page to walk.
+
+Beyond 1.1, with nothing kept in the repo:
+
+- The whole program, `src/server.js`, started for real in the scratch
+  copy against the scratch PostgreSQL, with an emptied environment and
+  no settings file, on port 57941 for a moment. With both names its
+  fifth line was `passkeys: wallet.anocloud.com for a personal anoPod,
+  business.wallet.anocloud.com for a business pod`; with `RP_ID` alone
+  that line named `wallet.anocloud.com` twice, and with neither
+  `localhost` twice. Each time `GET /health` answered `200`, the look
+  at a route of the plan's section 5 answered `{"error":"username not
+  found"}`, and the program ended with code 0 on SIGTERM. The code of
+  df1d026, started the same way, has no such line and answered that
+  look with `{"error":"Not Found","path":"/get-anopod-id"}`.
+- The planning chat's two kept trials of the lines that a person pastes
+  on a server at the deploy (`settings-line-trial.sh` and
+  `route-look-trial.sh` in the plan's tools folder), run against the
+  scratch copy: both prints are the kept prints, line for line. The
+  settings line gave `2`, changed nothing at a second run, and Node
+  then read four addresses and the new name from the made-up file. The
+  look at the schema gave `14` and the widened check, and refused a
+  write. The look at a route gave `username not found` from the copy on
+  a database with the copy's schema, `Not Found` from the code of
+  df1d026, and `Internal Server Error` from the copy on a database that
+  the schema file never reached.
+- The schema line of the deploy, in the form that stops on a wrong
+  file, with the number of this step's `db/schema.sql` (2,152 lines,
+  sha256
+  `3a44c54d01c1f8e93f9db1a2f4c4fc9dca2b2ebc78810e57c7c6522cb46fd499`),
+  against a stand-in of the leader: a database owned by the role
+  `masterpodsoftware` that the file of df1d026 built. It printed `OK`,
+  then `48`, then 627 short lines, then `49` and `masterpodsoftware`.
+  With the file of before it printed `FAILED`, ended with code 1 and
+  left 48 tables. A second run printed the same lines with `49` twice.
+
+All of it, 1.1 and beyond, ran once more in one go after this section
+was written and mended, on a fresh scratch copy of the working folder:
+every check as before.
+
+Not tried by the build:
+
+- The wallet and the rig. The walk through the pages is the plan's
+  step 2.
+- A phone, and production's two names as real addresses: the names
+  were plain settings of a process on this Mac.
+- Nothing on a server, nothing on Linux, nothing through PgBouncer or
+  the doormen, and not PostgreSQL 16, which the plan says production
+  runs: this Mac has 17.
+- More than a handful of business pods and requests. Nothing was timed.
+- A seed's decline of a vouch request that a business pod has from the
+  minutes of a deploy (39.9): read in the code, not tried.
+- `403 your own business` for a caller that is the business pod itself:
+  read in the code, not tried. The half for a request that names the
+  caller's own anoPod is in the 184.
+- A passkey answer of a personal anoPod from the business address under
+  the personal name (39.2): read in the code, not tried.
+
+A second read. A second reader, with the code, the plan, the plan's
+list of places and what the trials printed, and with none of the
+build's conclusions, held this section, the forty-one clauses and the
+README's changed rows against the code and the plan. It found no wrong
+status, no wrong words of a refusal, no wrong order of checks and no
+wrong field, and it counted for itself the tables, the columns, the
+kinds, the places, the files and the routes. It found seven sentences
+that said a little more or a little less than the code or the plan
+does, and each was mended before the commit. Among them: 39.1 said that
+the user was told every reading, where the plan itself calls the second
+half of reading 73 "Not told"; 39.7 said that no route at level none
+has a limit of its own, and `/report-waiting-transfers` has one; the
+clause in 13.4.3 said that the case's read says that a pod is a
+business pod, which holds for a trade and not for a dispute; the count
+of the list's entries was worded as if all forty-four were marked
+untrue or incomplete; and a row of the README could be read as if
+`checked` fell inside the three months. It also named four things that
+this section did not tell and that the code does, and each stands in
+its part now: the origin of a passkey answer is not tied to the pod's
+kind (39.2); what `trim()` refuses at the ends of a name, an empty
+number for a solo business, and further fields of `business` (39.3);
+what `make-super-seed.js` would do to a business pod's `vouched` (this
+part); and the `vouchDeclined` that a seed's decline writes (39.9).
+
+Three sentences of the plan's text say a little less than the plan's
+own code, and this section follows the code. "How it works" has the
+last five answers of `/approve-business-pod` with the row locked: it is
+six, `404 request not found` among them. "What it does not do" has the
+rule against one's own business look only at the anoPod that the
+request names: it looks at the business pod itself too. And it counts
+two lists of cases that do not say what a pod is, where
+`/list-attestor-cases` is a third. The plan file is not the build's to
+change; the three were told to the user in the build's report.

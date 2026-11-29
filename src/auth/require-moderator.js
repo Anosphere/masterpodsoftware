@@ -21,6 +21,7 @@ export async function mustBeModerator(req, res, next) {
  * Level "moderator" of spec 12.2: a signed session request from a pod
  * appointed as a moderator (section 16). An array, so a route lists it like
  * one middleware: router.post('/x', requireModerator, handler). The six
- * moderation routes of 12.4.4.
+ * moderation routes of 12.4.4 and, of a business pod's vouching (spec
+ * section 39), the list, the approval and the decline.
  */
 export const requireModerator = [requireSession, mustBeModerator];

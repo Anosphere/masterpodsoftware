@@ -15,12 +15,15 @@ const COLUMNS = `anopod_id, first_name, last_name, username,
        anopod_encryption_key_blob_1, anopod_encryption_key_blob_2,
        backup_code_public_key, backup_code_public_key_pq,
        chat_public_key, chat_public_key_pq, chat_private_key_blob, identity_blob,
-       created_at, updated_at`;
+       created_at, updated_at,
+       EXISTS (SELECT 1 FROM business_pods b WHERE b.anopod_id = anopods.anopod_id) AS is_business`;
 
 /**
  * An anopods row in camelCase, as requireSession puts it on req.anopod.
  * Byte columns stay Buffers; setupComplete is the spec's definition,
- * anopod_encryption_key_blob_2 being set.
+ * anopod_encryption_key_blob_2 being set. business is the pod's kind (spec
+ * section 39): true when the pod has a row in business_pods, which makes
+ * it a business pod; false for a personal anoPod.
  */
 export function anopodRow(row) {
   return {
@@ -43,6 +46,7 @@ export function anopodRow(row) {
     chatPrivateKeyBlob: row.chat_private_key_blob,
     identityBlob: row.identity_blob,
     setupComplete: row.anopod_encryption_key_blob_2 !== null,
+    business: row.is_business,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -79,6 +83,8 @@ export async function usernameTaken(username, db = pool) {
 /**
  * Inserts a new pod on `client`: the profile, the passkey, the first
  * session's keys and their expiry; vouched false, the setup columns null.
+ * For a business pod (spec section 39) firstName is the business's whole
+ * name and lastName is empty.
  * `row` is { anopodId, firstName, lastName, username, passKeyCredentialId,
  * passKeyPublicKey, ephemeralAuthKey, ephemeralAuthKeyPq,
  * ephemeralExpiresAt }. A duplicate key column throws a unique violation
