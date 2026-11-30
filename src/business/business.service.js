@@ -112,7 +112,10 @@ export function businessFactsOf(business) {
  * `person` is the personal anoPod of the open request or, once the pod is
  * vouched, of the request that was approved. `approvals` is 0, 1 or 2.
  * `anoCheck` is null until the pod is vouched, then pending, and checked
- * from `anoCheckedAt` on.
+ * from `anoCheckedAt` on. `paidUntil` and `active` are the pod's license
+ * (spec section 40): the date it is paid until, as its row has it, and
+ * whether that date is still ahead. No validator is asked for them here;
+ * /check-business-license brings the date up to date.
  */
 export async function businessStatusOf(anopod) {
   if (!anopod.business) return null;
@@ -131,6 +134,8 @@ export async function businessStatusOf(anopod) {
     vouchedAt: iso(row.vouchedAt),
     anoCheckedAt: iso(row.anoCheckedAt),
     anoCheck: row.vouchedAt === null ? null : row.anoChecked ? 'checked' : 'pending',
+    paidUntil: iso(row.paidUntil),
+    active: row.active,
   };
 }
 

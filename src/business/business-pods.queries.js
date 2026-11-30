@@ -10,6 +10,10 @@ import { toHex } from '../util/ids.js';
  * business's name is not here: it is the pod's first_name in anopods. Ids
  * are 32-byte Buffers, matching the BYTEA columns.
  *
+ * A row also holds the pod's license (spec section 40): paid_until, the
+ * date the pod is paid until. It is read here with every row and written
+ * by src/license/license.queries.js.
+ *
  * Reads take an optional `db` (a client inside a transaction; the pool by
  * default). Writes take the transaction's client first.
  */
@@ -27,12 +31,16 @@ const COLUMNS = `anopod_id, kind, country, registration_number,
        first_approved_by, first_approved_at, second_approved_by, vouched_at,
        declined_by, declined_at, created_at, updated_at,
        vouched_at + ${ANO_CHECK_WINDOW} AS ano_checked_at,
-       coalesce(now() >= vouched_at + ${ANO_CHECK_WINDOW}, false) AS ano_checked`;
+       coalesce(now() >= vouched_at + ${ANO_CHECK_WINDOW}, false) AS ano_checked,
+       paid_until, coalesce(now() < paid_until, false) AS active`;
 
 /**
  * A business_pods row in camelCase. Byte columns stay Buffers.
  * anoCheckedAt is the moment the pod becomes "anoChecked", null while it
- * is not vouched; anoChecked says whether that moment has come.
+ * is not vouched; anoChecked says whether that moment has come. paidUntil
+ * is the date the pod's license is paid until (spec section 40), null for
+ * a pod that has bought nothing; active says whether that date is still
+ * ahead, by the database's clock at the read.
  */
 function businessRow(row) {
   return {
@@ -52,6 +60,8 @@ function businessRow(row) {
     updatedAt: row.updated_at,
     anoCheckedAt: row.ano_checked_at,
     anoChecked: row.ano_checked,
+    paidUntil: row.paid_until,
+    active: row.active,
   };
 }
 

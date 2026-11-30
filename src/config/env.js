@@ -266,9 +266,10 @@ export const env = Object.freeze({
   maxImagesPerRequest: optionalInteger('MAX_IMAGES_PER_REQUEST', 5),
 
   // The validators asked for the DAO stake list (src/dao/validators.client.js,
-  // spec 15.6), a comma-separated list tried in order: the five local
-  // validators by default, the doormen's URLs on the servers (the wallet's
-  // list). A trailing slash is dropped.
+  // spec 15.6) and for what a business pod paid into the fund
+  // (src/license/fund-payments.client.js, spec section 40), a comma-separated
+  // list tried in order: the five local validators by default, the doormen's
+  // URLs on the servers (the wallet's list). A trailing slash is dropped.
   validatorUrls: Object.freeze(
     optionalList('VALIDATOR_URLS', LOCAL_VALIDATOR_URLS).map((url) => url.replace(/\/+$/, '')),
   ),

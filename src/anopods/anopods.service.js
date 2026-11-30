@@ -336,8 +336,9 @@ export async function checkUsername(body) {
  * wallet's next-step rule reads them. role (spec section 16) is the pod's
  * live appointment, "moderator", "attestor", "validator", "masterPod" or
  * null; the wallet's Stake for list reads it. business (spec 39.6) is null
- * for a personal anoPod; for a business pod it is the business's facts and
- * where its vouching by the moderators stands.
+ * for a personal anoPod; for a business pod it is the business's facts,
+ * where its vouching by the moderators stands and, since spec section 40,
+ * until when its license is paid.
  */
 export async function status(anopod) {
   const [vouchCount, seeds, buckets, role, business] = await Promise.all([

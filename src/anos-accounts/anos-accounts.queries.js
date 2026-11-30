@@ -33,7 +33,8 @@ export async function findAccount(accountId, db = pool) {
 }
 
 /**
- * For /get-anos-account: the pod that made the account and the pod's
+ * For /get-anos-account and, since spec section 40, for
+ * /check-fund-payment: the pod that made the account and the pod's
  * vouched flag, { anopodId, vouched }, or null when there is no such
  * account. A pod row that vanished reads as vouched false.
  */

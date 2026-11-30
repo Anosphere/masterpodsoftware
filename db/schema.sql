@@ -9,7 +9,8 @@
 -- idempotent ALTERs of the appointments block and of the recovery,
 -- attestation, marketplace, wallet memory, case chat, seen position,
 -- first key blob, chat change, message edit, Joy search, Joy picture,
--- notification number, Joy upload and business pods blocks at the end.
+-- notification number, Joy upload, business pods and business license
+-- blocks at the end.
 -- After changing this file, rebuild the local database from scratch with
 --
 --   npm run db:reset
@@ -2114,6 +2115,7 @@ CREATE TABLE IF NOT EXISTS business_pods (
   declined_at         TIMESTAMPTZ,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  paid_until          TIMESTAMPTZ,
   CONSTRAINT business_pods_registration_check
     CHECK ((kind = 'registered') = (registration_number IS NOT NULL)),
   CONSTRAINT business_pods_request_check
@@ -2135,7 +2137,7 @@ CREATE OR REPLACE TRIGGER business_pods_set_updated_at
   WHEN (OLD.* IS DISTINCT FROM NEW.*)
   EXECUTE FUNCTION set_updated_at();
 
-COMMENT ON TABLE  business_pods                     IS 'One row per business pod (spec section 39), written with the pod''s anopods row by /create-anopod. Having a row here is what makes an anoPod a business pod. It holds the business''s facts, which never change, and where the pod''s vouching by the moderators stands. The business''s name is the pod''s anopods.first_name. Stand-alone; no foreign keys.';
+COMMENT ON TABLE  business_pods                     IS 'One row per business pod (spec section 39), written with the pod''s anopods row by /create-anopod. Having a row here is what makes an anoPod a business pod. It holds the business''s facts, which never change, where the pod''s vouching by the moderators stands and, since spec section 40, until when its license is paid. The business''s name is the pod''s anopods.first_name. Stand-alone; no foreign keys.';
 COMMENT ON COLUMN business_pods.anopod_id           IS 'The business pod: the id of its anopods row.';
 COMMENT ON COLUMN business_pods.kind                IS 'solo for a person who runs a business as themselves, registered for a business that is registered with a government. Given at /create-anopod, never changed.';
 COMMENT ON COLUMN business_pods.country             IS 'The business''s country as the person picked it: two capital letters (ISO 3166-1 alpha-2). The server keeps no list of countries. Never changed.';
@@ -2150,3 +2152,58 @@ COMMENT ON COLUMN business_pods.declined_by         IS 'The moderator pod that l
 COMMENT ON COLUMN business_pods.declined_at         IS 'When that decline was made.';
 COMMENT ON COLUMN business_pods.created_at          IS 'When the row was inserted, with the pod. Set by default, never changed.';
 COMMENT ON COLUMN business_pods.updated_at          IS 'When the row last changed. Maintained by the business_pods_set_updated_at trigger.';
+
+-- ---------------------------------------------------------------------------
+-- The business license block (spec section 40): the record of prices, and
+-- one column of business_pods.
+--
+-- A business pod is active while its license is paid. It pays into the fund
+-- with a payment of the validators' type paymentToFund whose paymentFor is
+-- businessLicense. The payment carries an amount and no months: what it
+-- buys is worked out by this server (src/license/license-count.js), from
+-- the record of prices below. A payment buys whole calendar months at the
+-- price of its own day, and a pod is paid at most twelve months ahead.
+--
+-- license_prices is that record: what one month costs, from which day on.
+-- A price is not changed once its first day has come, because payments
+-- were counted by it. No route writes the table: scripts/license-price.js
+-- writes a price, or takes one out, while its first day is still ahead.
+-- The first price is written here, by this file, when the table holds no
+-- row: 1 anos for one month. So a database that has this file takes
+-- license payments at once, and a record that the script has added to is
+-- left as it is. A table emptied by hand is filled again by the next run
+-- of this file: an empty record is no way to hold payments off.
+--
+-- business_pods.paid_until is the one date it all comes down to: the pod
+-- is active while it is ahead. Nothing runs when it passes; it is held
+-- against the clock each time it is read. It is written by
+-- /check-business-license, which reads the pod's payments from a validator
+-- and counts them anew each time, and it only moves on: a count that finds
+-- an earlier date has read less of the chain and leaves the row as it is.
+--
+-- The code of before this block names its columns and does not read the
+-- new one, so it runs on a database that has the block. The code of this
+-- block reads paid_until whenever it reads a business pod's row, a
+-- business pod's /check-anopod-status among them, so the block goes onto a
+-- database before that code runs. Idempotent: IF NOT EXISTS, and the first
+-- price is written into an empty table alone.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS license_prices (
+  starts_at  TIMESTAMPTZ PRIMARY KEY,
+  price      BIGINT      NOT NULL CHECK (price > 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO license_prices (starts_at, price)
+SELECT TIMESTAMPTZ '2026-11-29 00:00:00+00', 1000000
+WHERE NOT EXISTS (SELECT 1 FROM license_prices);
+
+COMMENT ON TABLE  license_prices            IS 'The record of prices of the business license (spec section 40): one row per price, what one month costs from which day on. A payment is counted at the price in force at its own date: the row with the latest starts_at that is not after it. The first row is written by this file into an empty table; later rows by scripts/license-price.js, each with a first day that was still ahead when it was written. No route writes it. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN license_prices.starts_at  IS 'The first moment of the price: it is in force from here until the next row''s starts_at. The script takes a day, and the price holds from 00:00 UTC of it.';
+COMMENT ON COLUMN license_prices.price      IS 'What one month of the license costs from starts_at on, in millionths of an anos: 1000000 is 1 anos. Above zero.';
+COMMENT ON COLUMN license_prices.created_at IS 'When the row was written. Set by default.';
+
+ALTER TABLE business_pods ADD COLUMN IF NOT EXISTS paid_until TIMESTAMPTZ;
+
+COMMENT ON COLUMN business_pods.paid_until IS 'The date the pod''s license is paid until (spec section 40); null for a pod that has bought nothing. The pod is active while it is ahead: nothing is stored for that and nothing runs when it passes. Written by /check-business-license from a count of the pod''s license payments on the chain, and only ever to a later date. It can be worked out again at any time from the chain and license_prices alone: set to NULL by hand, the next count writes it anew.';

@@ -67,6 +67,9 @@ backup code, backup code rotation, several passkeys, several sessions).
   `created_at` only. The row says how far, not when.) Every table and
   column gets a `COMMENT ON`. No foreign keys, as in anossoftware; the
   services keep the references straight.
+  (Since 2026-11-29, section 40, a second table is such an exception: a
+  row of `license_prices` changes when a price that is still ahead is
+  written again, and the table has `created_at` only, 40.8.)
 - Errors are `{ error: '<reason>' }` with `400` for a bad shape or value,
   `401` for anything wrong with the signature or the session, `403` for a
   caller who may not do this, `404` for a thing that does not exist, `409`
@@ -117,6 +120,11 @@ above does not hold them. `/get-anopod-id` is at level none (39.7).
 asks is not vouched yet (39.4). And the level `moderator` has three
 routes beyond the six of 12.2: `/list-business-vouch-requests`,
 `/approve-business-pod` and `/decline-business-pod` (39.5).)
+(Since 2026-11-29, section 40, there are two more routes, and the table
+above does not hold them either. `/check-fund-payment` is at level none:
+a validator sends it, unsigned, as it sends `/get-anos-account` (40.3).
+`/check-business-license` is at level setup, and it is for a business
+pod alone (40.4).)
 
 ## 3. Request signing and the session
 
@@ -176,6 +184,10 @@ conventions block. `CREATE TABLE IF NOT EXISTS` and `CREATE INDEX IF NOT
 EXISTS` throughout, so `npm run db:setup` adds them to a live database. Long
 keys get their unique index on `sha256(column)` (built into PostgreSQL) so
 every value stays unique without a 2.6 KB index entry.
+(Since 2026-11-29, section 40, the file also writes one row, on a live
+database as on a fresh one: the first price of the business license,
+into `license_prices` while that table is empty. And it adds one column
+to `business_pods` by an `ALTER TABLE`. 40.8.)
 
 ```sql
 -- Refuses UPDATE and DELETE on append-only tables.
@@ -856,6 +868,17 @@ the business's facts, which never change, and where the pod's approval
 by the moderators stands: the request that is open, its first approval,
 the second approval and the last decline. The table and its columns are
 in 39.8.)
+(Since 2026-11-29, section 40, a row holds one thing more: `paid_until`,
+the moment the pod's license is paid until, null for a pod that has
+bought nothing. The column is in 40.8.)
+
+### license_prices
+
+(Since 2026-11-29, section 40, there is one more table. The record of
+prices of the business license: one row for each price, what one month
+costs from which moment on. The schema file itself writes the first
+row, into an empty table, and after it only `scripts/license-price.js`
+writes the table. The table and its columns are in 40.8.)
 
 ## 5. Routes
 
@@ -870,6 +893,9 @@ transaction.
 and have no entry here: `/request-business-vouch` (session, 39.4), the
 moderators' `/list-business-vouch-requests`, `/approve-business-pod` and
 `/decline-business-pod` (39.5), and `/get-anopod-id` (none, 39.7).)
+(Since 2026-11-29, section 40, two more routes are told in section 40
+and have no entry here: the validators' `/check-fund-payment` (none,
+40.3) and a business pod's `/check-business-license` (setup, 40.4).)
 
 A "profile" in an answer is
 `{ anopodId, username, firstName, lastName, vouched, isSeed, isSuperSeed }`;
@@ -1072,6 +1098,9 @@ since 2026-11-10, 16.7); the wallet's Stake for list reads it.
 null for a personal anoPod, and for a business pod the business's facts
 and where its approval by the moderators stands, 39.6. `vouchCount` is 0
 for a business pod.)
+(Since 2026-11-29, section 40, the `business` of a business pod has two
+more fields, `paidUntil` and `active`: until when the pod's license is
+paid, as its row has it, and whether that moment is still ahead, 40.7.)
 
 ### POST /list-notifications (session)
 
@@ -1999,6 +2028,11 @@ working; a server without the line can make and log in no business pod
 whose passkey was made at the business address. It stands in 39.8, not
 in the table above. And on the servers `WEB_ORIGIN` lists four addresses
 since then: the wallet's three and `https://business.wallet.anocloud.com`.)
+(Since 2026-11-29, section 40, the validators of `VALIDATOR_URLS` are
+asked for a second thing: what the spending accounts of a business pod
+paid into the fund, `/list-fund-payments`. Only the first three of the
+list are asked for it, 40.6. The business license has no setting of its
+own.)
 
 `WEB_ORIGIN` became a list and `RECOVERY_POD_URL_BASE` was added in section
 12.7 (2026-10-26).
@@ -4644,6 +4678,10 @@ the bucket rows from `security.queries.js` `listFor`; the profile from
   owner's `assistedTransferCancel`): the masterpod does not read the
   ledger; the case stays as filed, and the attestor edition shows the move
   as not listed on the validator.
+  (Since 2026-11-29, section 40, the masterpod reads from a validator
+  what the spending accounts of a business pod paid into the fund, 40.6.
+  It still reads no break-glass move and no cancel from the ledger, and
+  a case stays as filed.)
 - Dismissing with an effect on the ledger: a dismissal records the
   attestors' refusal; the held moves stay until a cancel (the plan's
   decisions 8 and 11).
@@ -5091,6 +5129,13 @@ makes two more outbound calls, from `/set-chat-room-picture`: one to the
 redraw server and one to the AI server. Neither follows a redirect:
 neither server is believed, and a redirect that is followed would let
 it pick another address for the call. 38.2.)
+(Since 2026-11-29, section 40, it is no longer the one outbound call to
+the validators: `src/license/fund-payments.client.js` makes a second,
+`POST <url>/list-fund-payments`, for what the spending accounts of a
+business pod paid into the fund. It is shaped like this one. Among what
+differs: only the first three URLs of the list are tried, one read is
+one question or more for each account, one whole read has ten seconds,
+and everything of one read comes from one validator. 40.6.)
 
 The snapshot, `src/dao/snapshot.js` `takeSnapshot()`: the stakes (null
 passed through); `findPodsForAccounts` (15.8) maps the accounts to pods;
@@ -5121,6 +5166,10 @@ every integer a positive integer, the two percents also capped. All have
 defaults, so the existing `.env` keeps working; on the servers the user
 adds `VALIDATOR_URLS` (a masterpod with no validator to ask answers `503`
 to every posting). Locally the minutes may be set small to try the clock.
+(Since 2026-11-29, section 40, the first three validators of the list
+are also asked what the spending accounts of a business pod paid into
+the fund, 40.6. When none of them answers, `/check-business-license`
+does not answer `503`: it answers `200` with `checked: false`, 40.4.)
 
 ### 15.8 Changes to what exists (all additive)
 
@@ -9658,6 +9707,9 @@ What stays: the wallet's two cancel buttons and the validators' cancels;
 the bell's poll every 5 seconds; every step of a recovery; the
 validators' one other call to this server, `/get-anos-account`; the
 doormen's files; the wallet's proxy.
+(Since 2026-11-29, section 40, the validators have a third call to this
+server: `/check-fund-payment`, the question a validator asks before it
+takes a payment to the fund, 40.3.)
 
 Out of this plan:
 
@@ -10011,6 +10063,10 @@ Mac. What the plan left open and how it was decided:
   "Since 2026-11-21", with their words of before staying. Three more
   mentions of "seventeen kinds" stay as they are: they stand in 19.5 and
   19.6 and say what that build changed and what its check saw.
+  (Since 2026-11-29, section 40, the line of `dao/` in the README's
+  Layout says "the first of the two outbound calls to the validators":
+  the second is the business license's read, in the line of `license/`,
+  40.6.)
 - Two more places of that kind, seen while those were fixed. Left as
   they are and asked about: the sentence "Everything a pod keeps private
   reaches the server as ciphertext", in the opening of `README.md` and
@@ -20055,6 +20111,10 @@ far as they are this server's):
 - A business pod has what a person has (decision 13): "Otherwise a
   business pod should have everything a personal pod has." So no route
   of this server asks a pod's kind but the ones this section names.
+  (Since 2026-11-29, section 40, two more routes ask it:
+  `/check-business-license` is for a business pod alone, and
+  `/check-fund-payment` says yes only for an account of a business pod,
+  40.3 and 40.4.)
 - A lost passkey of a business pod is handled "Probably as personal
   recovery is." (decision 19).
 - A business pod is outside the seeds' vouching (decision 67): "I agree,
@@ -20522,6 +20582,11 @@ business: { kind, name, country, registrationNumber,
   same read). These are the two words "pending anoCheck" and
   "anoChecked". Nothing is stored for them and nothing runs on that day:
   both are worked out from `vouched_at` each time a row is read.
+- (Since 2026-11-29, section 40, `business` has two more fields, after
+  `anoCheck`: `paidUntil`, the moment the pod's license is paid until,
+  or null for a pod that has bought nothing, and `active`, true while
+  that moment is ahead. Both come from the same read of the pod's row,
+  so a business pod costs no read more. 40.7.)
 
 Every time is an ISO string or null. The other fields of the answer are
 as before. `vouchCount`, which counts seeds' vouches, is 0 for a
@@ -20624,6 +20689,13 @@ CREATE INDEX IF NOT EXISTS business_pods_open_requests_idx
 | `second_approved_by`, `vouched_at` | the second approval; the moment is when the pod was vouched, and the three months run from it |
 | `declined_by`, `declined_at` | the last decline, kept when the pod asks again |
 | `created_at`, `updated_at` | as every table has them; `updated_at` by the trigger `business_pods_set_updated_at` |
+
+(Since 2026-11-29, section 40, the table has one more column,
+`paid_until TIMESTAMPTZ`: the moment the pod's license is paid until,
+null for a pod that has bought nothing. In the `CREATE TABLE` it stands
+after `updated_at` and before the named checks, and a live database gets
+it by an `ALTER TABLE` of the business license block. It has no check,
+so the named checks stay five. 40.8.)
 
 - Having a row here is what makes an anoPod a business pod (39.2). The
   row is written with the pod's `anopods` row, by `/create-anopod`
@@ -21069,6 +21141,8 @@ The checks of the plan's 1.1, each with what it printed:
   from the copy's `db/schema.sql` has 49 tables. This Mac's own
   PostgreSQL on port 5432 was not touched, and `scripts/setup-db.sh`
   was not run. The scratch PostgreSQL was stopped afterwards.
+  (Since 2026-11-29, section 40, a database made from `db/schema.sql`
+  has 50 tables: `license_prices` is the one more, 40.8.)
 - `service-trial.mjs`: the copy's whole app over real HTTP on
   127.0.0.1, with production's two passkey names and four addresses as
   plain settings of the process, passkeys from a device made in Node
@@ -21103,6 +21177,8 @@ The checks of the plan's 1.1, each with what it printed:
   the same description, line for line (`pg_dump --schema-only`, 5,487
   lines). An empty last name was taken; one of 101 characters and an
   empty first name were refused.
+  (Since 2026-11-29, section 40, `business_pods` has 15 columns:
+  `paid_until` is the one more, 40.8.)
 - The whole app, loaded with no server (`createApp()`, with made-up
   database settings and a host that does not exist). With neither
   `RP_ID` nor `BUSINESS_RP_ID`: 122 routes, both names `localhost`.
@@ -21113,6 +21189,8 @@ The checks of the plan's 1.1, each with what it printed:
   `/list-business-vouch-requests` and `/request-business-vouch`, and
   none of the 117 is missing. A `BUSINESS_RP_ID` of spaces alone
   counted as not there.
+  (Since 2026-11-29, section 40, the app has 124 routes: these 122,
+  `/check-fund-payment` and `/check-business-license`, 40.9.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -21140,6 +21218,10 @@ Beyond 1.1, with nothing kept in the repo:
   a database with the copy's schema, `Not Found` from the code of
   df1d026, and `Internal Server Error` from the copy on a database that
   the schema file never reached.
+  (Since 2026-11-29, section 40, that look at the schema gives `15` on a
+  database that has the business license block: `business_pods` has one
+  column more. The license has a look of its own for its part of the
+  deploy, 40.9.)
 - The schema line of the deploy, in the form that stops on a wrong
   file, with the number of this step's `db/schema.sql` (2,152 lines,
   sha256
@@ -21149,6 +21231,12 @@ Beyond 1.1, with nothing kept in the repo:
   then `48`, then 627 short lines, then `49` and `masterpodsoftware`.
   With the file of before it printed `FAILED`, ended with code 1 and
   left 48 tables. A second run printed the same lines with `49` twice.
+  (Since 2026-11-29, section 40, `db/schema.sql` is another file: 2,209
+  lines, sha256
+  `2937c0e8ab078614ab266f66dd755b5d89defd5f8035a5d028e77fcf8d21cc20`,
+  and it makes 50 tables. The schema line of the one update takes the
+  number of the file that is on GitHub's `main` that day; what the line
+  printed with this step's file is in 40.9.)
 
 All of it, 1.1 and beyond, ran once more in one go after this section
 was written and mended, on a fresh scratch copy of the working folder:
@@ -21205,3 +21293,1196 @@ request names: it looks at the business pod itself too. And it counts
 two lists of cases that do not say what a pod is, where
 `/list-attestor-cases` is a third. The plan file is not the build's to
 change; the three were told to the user in the build's report.
+
+## 40. The business license (2026-11-29)
+
+Design settled 2026-11-27 in the design talk of the business pods
+addition and on 2026-11-29 in one planning chat, and written as a plan
+(`~/Desktop/Z-TestNet/forclaude/business-pod-fee-plan-1.md`, FINAL,
+2026-11-29, on the user's word "Yes, final"). The work note of the plan
+is
+`~/Desktop/Z-TestNet/forclaude/notes/project-business-pod-fee-plan.md`.
+It is plan 4 of that addition, whose design is
+`~/Desktop/Z-TestNet/forclaude/business-pods-proposal-1.md`; its parts 6
+and 7 are the fee. Where the plan differs from that file, the plan's
+part "Decided" says so. What it is: a business pod is active while its
+license is paid, and one month costs 1 anos. The owner opens a new page
+of the business wallet, License, picks a number of months and a
+spending account of the business pod, and pays. The payment is the
+validators' own type for a payment into the fund that is no stake,
+`paymentToFund` with the field `paymentFor` (anossoftware spec 35, built
+by plan 1 of the addition). Before a validator takes such a payment it
+asks this server. Until this section this server had no route for that
+question, so no such payment could be made. Now it answers: yes when
+the paying account is an approved business pod's, the amount is the
+price of 1 to 12 whole months, and the pod would not be paid more than
+12 months ahead. Once the payment is written, this server reads the
+pod's payments from a validator, works out the date the pod is paid
+until, and keeps it on the pod's row. The price lives in a record of
+prices in this server's database, so a later price is one line on a
+masterpod server. The user, 2026-11-27: "Business pods can be active or
+inactive. To be in active state they have to pay. Right now, while Anos
+are cheap, let's say 1 Anos per month. They can pay up to 1 year in
+advance. So, if they pay 12 months, a month later they can add 1
+month." Three steps: this server (this section, step 1), the wallet
+(its spec, step 2: the License page and one service behind it, one more
+entry in a business pod's menu, one more line on its Home, and the
+words of an account's history for the new kind of payment) and the
+papers outside the two programs (step 3). The wallet's step is built
+after this one: its walk needs this server's code. Nothing of the plan
+goes live alone. By the user's word the business pods, the fee of a
+business pod and the sites are deployed as one update; the plan's
+section 5 has this plan's part of that deploy, and 40.9 has this
+step's. Payments are on from that deploy: there is no switch. What this
+server gets: one new table with its first row, one new column of
+`business_pods`, two new routes, one new script for the operator, two
+more fields in the `business` of `/check-anopod-status`, and a second
+call to the validators. No new setting and no new npm package. The
+validators, the doormen, the signing servers and the keyholders are not
+changed: their part was built by plan 1. Nothing above this section
+changes except the items in 40.9.
+
+### 40.1 The rule
+
+Decided by the user (the plan's decisions 1 to 13 and 36, as far as
+they are this server's):
+
+- A business pod pays to be active, 1 anos a month, at most a year
+  ahead (decision 1): "Business pods can be active or inactive. To be
+  in active state they have to pay. Right now, while Anos are cheap,
+  let's say 1 Anos per month. They can pay up to 1 year in advance. So,
+  if they pay 12 months, a month later they can add 1 month."
+- The payments go to the fund (decision 2): "Business pods payments
+  would go to the Fund."
+- The pod pays itself (decision 3): "I think the business pod needs to
+  pay from the business pod's wallet." So this server looks for a pod's
+  payments at the pod's own spending accounts, and the validator's
+  question is answered by the pod that the paying account belongs to.
+- The payment carries the amount and no months, and this server works
+  the time out (decision 4): "It might be easier for the masterpod to
+  just read the amount of anos that went in, and leave it at that. It
+  actually has time stamps of each and can just have a historical
+  record of how many months an anos bought at that time and do the
+  calculation."
+- The price changes (decision 5): "The cost in anos is going to change
+  over time". So the record of prices (40.2).
+- The validator's one call answers two things (decision 6): "I suppose
+  the call from the validator to the masterpod would answer 2 question,
+  are they a valid business, and would this be allowed, like will this
+  take them past the 12 month paid in advance limit."
+- One update (decision 7): "This is all going to roll out together as
+  one big update. So the fee and sites and the business pods will all
+  come live at one time. We're splitting these builds up but we're
+  deploying them all at once."
+- A business pod is outside the seeds' vouching (decision 9), so a
+  sentence that a person reads says that a business pod is approved,
+  never vouched. The one such sentence of this server is a reason that
+  a validator hands the wallet: `this business pod is not approved`.
+  The names inside the code keep the word.
+- Payments are on from the deploy, with no switch (decision 10). On
+  2026-11-28 the user had said of a validator whose banker was away:
+  "Build everything I'm build, but switch off one thing, payments for
+  business licenses." The planning chat asked what a business pod is
+  while payments are off. The user: "When we deploy everything,
+  validator 13 will be up to date. In about 13 hours I'll be updating
+  validatior 13. We wont' deploy if they're not updated, so we don't
+  need to worry about that. That patty line is no longer valid. Just
+  build everything. We'll deploy all at once ready to go." So there is
+  no time in which payments are off, and no free time.
+- What 1 anos buys (decision 11): "1 anos = 1 month."
+- A business is told before its license ends by the wallet's own pages
+  alone, with no notification and no email in this plan (decision 13):
+  "4. agree. We can update and make this better in the future." So
+  this server gets no new kind of notification.
+- The plan is final (decision 36): "Yes, final", the user's answer to
+  the planning chat's question "Is the fee plan final?".
+
+The plan's own readings, as far as they are this server's. None of
+them is the user's word. The plan's part "Decided" says of each how it
+stands with the user: reading 14 was told in the planning chat's first
+message and not objected to; readings 15 and 16 follow from the user's
+answers and were told back; the others are details of the build, told
+for the first time with the plan's draft, which the user then marked
+final.
+
+- The record of prices is a small table of this server's own, which
+  only a script on a masterpod server writes. The pod's date is one
+  column of its row in `business_pods` (reading 14).
+- This server runs no timer for the license. It looks at the chain only
+  when the business pod's wallet asks, at `/check-business-license`
+  (reading 14).
+- At the validator's question it judges by the date on the pod's row
+  and asks no validator (reading 14). The validator that asks waits
+  five seconds for the answer.
+- It trusts one validator's answer, as it does for the DAO stakes, and
+  it gives nothing back (reading 14).
+- "1 anos = 1 month." is one calendar month for 1 anos, and whole
+  months only. An amount that is not the price times a whole number
+  from 1 to 12 gets a no at the validator's question (reading 15).
+- With no switch the first price has to be there by the deploy itself,
+  so the schema file writes it: 1 anos for one month, from 2026-11-29
+  00:00 UTC, into an empty table. A new business pod is inactive from
+  its approval until its first payment; no business pod exists before
+  the one update, so no pod goes dark at the deploy (reading 16).
+- A price is millionths of an anos for one month, a whole number above
+  zero. So a later price below 1 anos is exact too (reading 17).
+- A later price is one line on a masterpod server, `npm run
+  license-price`, with a first day that begins at least 15 minutes
+  later (reading 18).
+- A month is a calendar month in UTC, with the time of day kept. "At
+  most 12 months ahead" is judged from the new date back (reading 19).
+- A payment's time starts at the later of its own date and the date
+  before. A pod that was inactive for a while does not pay for the gap
+  (reading 20).
+- The question has nine reasons, each 1 to 60 letters, digits and
+  spaces, as a validator passes on no other (reading 21).
+- This server does not judge the paying account's type. A validator
+  refuses anything but a spending account before it asks (reading 22).
+- `/check-business-license` is at the level setup, like the routes of
+  the anos accounts (reading 23).
+- Its answer carries `offers`: for each number of months that fits, the
+  amount and the date. So the wallet works out no month and no date,
+  and the rule of the months stands in this server alone (reading 24).
+- One read takes everything from one validator. This server tries the
+  first three of its list, five seconds for each question and ten
+  seconds for the whole read (reading 25).
+- The date on the pod's row only moves on. A wrong date is taken back
+  by hand (reading 26).
+- A payment that reached the chain without this server's yes is counted
+  by the same rules, and what does not fit buys nothing (reading 27).
+- A payment's date is read in one form alone, ISO 8601 in UTC with
+  milliseconds, as the wallet writes it (reading 28).
+- No new setting, no new npm package, no new kind of notification, and
+  no timer in this server (reading 34).
+
+**Active.** Whether a pod is active is not stored. It is the pod's
+`paid_until` held against the clock, each time the row is read, and
+nothing runs when a date passes. In this plan no gate of this server
+reads it: a business pod that is not paid can log in, hold anos, chat,
+use Joy and the marketplace, and pay. What an inactive pod loses
+belongs to the plan of the sites (40.9).
+
+### 40.2 The record of prices, the first price and the script
+
+**The record.** One row of `license_prices` for each price (the table
+is in 40.8): `starts_at`, the first moment of the price, and `price`,
+what one month costs from then on, in millionths of an anos. The price
+in force at a moment is the row with the latest `starts_at` that is not
+after it. When no row has started by then, no price is in force
+(`priceAt` in `src/license/license-count.js`). A payment is judged and
+counted at the price in force at its own date (40.3, 40.5).
+
+**The first price.** The schema file writes it, when the table holds no
+row:
+
+```sql
+INSERT INTO license_prices (starts_at, price)
+SELECT TIMESTAMPTZ '2026-11-29 00:00:00+00', 1000000
+WHERE NOT EXISTS (SELECT 1 FROM license_prices);
+```
+
+1 anos for one month, from 2026-11-29 00:00 UTC. It is the first row of
+any table that `db/schema.sql` writes. So a database that has the file
+takes license payments at once, with nothing to switch on. A record
+that holds a row is left as it is, whichever row that is: a record to
+which the script has added, and also a record from which the first
+price was taken out by hand while a later one was left. A table that
+was emptied by hand is filled again by the next run of the file, and
+every update runs the file: an empty record is no way to hold payments
+off.
+
+**The script.** A later price is written by the operator's script on a
+masterpod server, never by a route, as `scripts/appoint.js` writes an
+appointment. It is `scripts/license-price.js`, with its line in
+`package.json`:
+
+```text
+npm run license-price                                      prints the record
+npm run license-price -- <first day> <anos for one month>   writes one price, then prints the record
+npm run license-price -- <first day> remove                 takes that price out again, then prints the record
+```
+
+- The first day is a day, such as `2027-03-01`, and the price holds
+  from 00:00 UTC of it. A moment in the place of a day is a wrong word.
+- That moment has to be at least 15 minutes ahead of the script's
+  clock. A price whose first day has come is what payments were counted
+  by, and a validator takes a payment dated up to ten minutes ahead of
+  its own clock. Such a price is not written, not replaced and not
+  taken out by the script.
+- A price that is still ahead can be written again with the same first
+  day, and the new one takes its place (`INSERT ... ON CONFLICT
+  (starts_at) DO UPDATE SET price`).
+- The price is a number of anos above zero and below one thousand
+  million, with at most six decimals: `1`, `2.5`, `0.25`. Twelve months
+  of the highest price still fit a payment's amount.
+- The word `remove` in the price's place, in small letters, takes the
+  price of that first day out, while that day is still ahead.
+
+What it prints, on standard output. After a write, `Written: from
+2027-03-01T00:00:00.000Z one month costs 2 anos.` After a removal,
+`Taken out: the price from 2027-03-01T00:00:00.000Z.` And then, in all
+three forms, the record, one line for each price, the oldest first:
+
+```text
+from 2026-11-29T00:00:00.000Z: 1 anos for one month (in force)
+from 2027-03-01T00:00:00.000Z: 2 anos for one month (ahead)
+```
+
+The mark is `in force`, `ahead` or `past`. An empty record prints `The
+record of prices is empty: no license payment is taken.`
+
+How it ends. Each refusal is one line on standard error, with nothing
+changed:
+
+| Code | When | The line |
+| ---- | ---- | -------- |
+| 0 | the record was printed, or a price was written or taken out | |
+| 2 | a wrong word: a first day that is not of the form `2027-03-01` or that no calendar has, a price that is no such number or is zero, a first day with no second word, a third word | `usage: npm run license-price -- <first day, as 2027-03-01> <anos for one month, as 1 or 2.5, or the word remove>` |
+| 1 | the first day's 00:00 UTC is not at least 15 minutes ahead | `<that moment> is not at least 15 minutes ahead: a price is written or taken out only while its first day has not come. Nothing was changed.` |
+| 1 | `remove`, and no price starts on that day | `No price starts at <that moment>. Nothing was changed.` |
+| 3 | the database gave an error | `The database gave an error: <the error's own words>` |
+
+With a first day, the words are checked first, then the 15 minutes, and
+only then is the database asked. The script reads the settings as `npm
+start` does (`node --env-file=.env`), uses this server's own pool and
+closes it. The three masterpod servers share one database, so one line
+on any one of them serves all three, and nothing is restarted: every
+request of 40.3 and 40.4 reads the record anew.
+
+The code: `millionthsOf`, `anosOf`, `printRecord` and `run` in
+`scripts/license-price.js`; `listPrices`, `putPrice` and `removePrice`
+in `src/license/license.queries.js`.
+
+### 40.3 `/check-fund-payment`
+
+**POST /check-fund-payment** (none), new. Plain JSON, no signature and
+no log-in. The validator that receives a payment to the fund sends it,
+after its own checks have passed and before it stores anything
+(anossoftware spec 35.2: five seconds, no redirect followed). The other
+validators, which approve the payment, do not ask. Anybody can send it,
+and it writes nothing.
+
+Body: `{ payload }`, the payment's payload as its sender signed it,
+without the signatures:
+
+```json
+{
+  "payload": {
+    "accountId":             "<the paying account, hex 32 bytes>",
+    "transactionId":         "<hex 32 bytes>",
+    "previousTransactionId": "<hex 32 bytes>",
+    "transactionType":       "paymentToFund",
+    "amount":                "1000000",
+    "accountIdTo":           "<the fund's account id>",
+    "createdAt":             "2026-12-05T09:30:00.000Z",
+    "paymentFor":            "businessLicense"
+  }
+}
+```
+
+This server reads four of the fields, `paymentFor`, `accountId`,
+`amount` and `createdAt`, and looks at no other. The type, the fund as
+the receiver, the ids, the signatures, the balance and the paying
+account's type are the validator's own checks, made before it asks.
+
+The answers:
+
+```
+200 { "ok": true }
+200 { "ok": false, "reason": "<1 to 60 letters, digits and spaces>" }
+400 { "error": "bad request shape" }     the body is no { payload: object }
+```
+
+The purpose is looked up first, and a purpose that this server does not
+know gets the first answer of the table below. It knows one purpose,
+`businessLicense`, and judges it in the order of the rows after the
+first. In the table "no" with a reason stands for the second answer
+above, and "yes" for the first:
+
+| Answer | When |
+| ------ | ---- |
+| `no: this purpose is not known` | `paymentFor` is missing, no text, or not `businessLicense` |
+| `no: the paying account cannot be read` | `accountId` is not 32 bytes in hex or base64 |
+| `no: the amount cannot be read` | `amount` is no decimal string above zero, or has more than 19 digits |
+| `no: the payment date cannot be read` | `createdAt` is not a moment in the wallet's form (40.5) |
+| `no: this account does not belong to a business pod` | this server knows no such account, or the account is a personal anoPod's |
+| `no: this business pod is not approved` | two moderators have not approved the pod: its `vouched_at` is null |
+| `no: there is no license price for this day` | no price had begun at `createdAt` |
+| `no: the amount is not the price of 1 to 12 months` | the amount is not the price in force at `createdAt` times a whole number from 1 to 12 |
+| `no: this would pay more than 12 months ahead` | those months would leave the pod paid more than 12 months ahead of `createdAt` (40.5, rule 4) |
+| `yes` | every other case |
+
+- The first four are answered with no read of the database. Then come
+  one read of the account (`findAccountOf`, the narrow read that
+  `/get-anos-account` uses), one of the pod's row of `business_pods`,
+  and one of the record of prices. No validator is asked, and nothing
+  is written: the pod's row is as it was after any number of questions.
+- The date that the last check goes by is the pod's `paid_until` as its
+  row has it, which is as fresh as the pod's last
+  `/check-business-license` (40.4). So two payments for one pod in the
+  same seconds can both get a yes (40.9).
+- The purposes are a `Map`, `PURPOSES`, never a plain object:
+  `paymentFor` is any word of the validators' form, and `constructor`
+  and `toString` are words of that form. And anybody can send this
+  route any text, `__proto__` among them. A new purpose is one more
+  entry there with a function of its own, with no change on a
+  validator.
+- The account's id is taken in small or capital letters and in base64
+  (`decodeId`). The amount must be a text of digits alone, the first
+  not `0`.
+- This server does not judge the paying account's type: a vault account
+  of an approved business pod gets a yes here. A validator refuses
+  anything but a spending account before it asks.
+- A no is a `200`, so it writes no line in this server's log. A `400
+  bad request shape` writes `failed: bad request shape`, as every
+  refusal does.
+
+What a validator does with the answer (anossoftware spec 35.2). A
+reason is passed on to the wallet as `400 { "error": "<the reason>" }`,
+word for word, and the payment is refused. Any other answer, a `400`
+and a `500` among them, is read as no answer, and the payment is
+refused with the validator's own sentence, `the masterpod could not
+confirm this payment`. Nothing leaves the account in either case.
+
+Who can learn what. The route has no log-in, because a validator sends
+it. A stranger who sends made-up payments can learn from its answers
+whether an account belongs to an approved business pod, until when
+that pod is paid, and what one month cost on any day. Of the first,
+`/get-anos-account` tells anybody today which pod made an account and
+whether that pod is vouched; that the pod is a business pod is new for
+a caller with no log-in. The second and the third follow from the
+public chain, where every payment to the fund names its sender, its
+amount and its purpose, and from what every business pod reads on its
+License page. The route has no limit of its own on how
+often it is asked. In front of it stand this server's doormen, which
+count 50 requests in 10 seconds from one address (28.3); a validator
+sends one question for each payment that it receives.
+
+The code: `checkFundPayment` and `judgeLicensePayment` in
+`src/license/license.service.js`, with `PURPOSES` and `no`; the handler
+`checkFundPaymentHandler`, and the route's line in
+`src/license/license.router.js`.
+
+### 40.4 `/check-business-license` and its answer
+
+**POST /check-business-license** (setup), new. A session request of a
+business pod, with an empty body. It is the one request for which this
+server asks a validator about a pod's payments. What this part says of
+the wallet and of its License page is the plan's: the wallet's part is
+the plan's step 2, which is built after this one. By the plan the
+wallet sends this request at four moments and at no other: when the
+License page opens; by the page's Refresh button; right before the
+page's Pay box opens; and while a payment is waited for, once that
+payment has left the paying account's waiting list, every five seconds
+until the answer holds it or the wait ends.
+
+The answers, in the order they are checked, after the refusals of
+section 3:
+
+| Answer | When |
+| ------ | ---- |
+| `403 anopod not vouched`, `403 setup not complete` | the route is at the level setup: the caller's `vouched` is not set, which for a business pod means that two moderators have not approved it yet, or the caller has not finished its setup. A personal anoPod that is not vouched gets the first of the two as well |
+| `403 not a business pod` | the caller is a personal anoPod |
+| `200`, the body below | every other case |
+
+```
+{ checked:    true | false,
+  active:     true | false,
+  paidUntil:  "<moment>" | null,
+  price:      { amount, since } | null,
+  nextPrice:  { amount, from } | null,
+  offers:     [ { months, amount, until } ],
+  canAddFrom: "<moment>" | null,
+  payments:   [ { transactionId, accountId, amount, createdAt, months, from, until } ] }
+```
+
+An amount is millionths of an anos as a decimal string: `"1000000"` is
+1 anos. A moment is an ISO string in UTC with milliseconds, such as
+`2026-12-05T09:30:00.000Z`.
+
+- `checked` is true when the pod's payments were read: a validator
+  answered, or the pod has no spending account and there was nothing to
+  ask. It is false when no validator answered in time (40.6).
+  Everything else in the answer is then worked out from the pod's row
+  as it was, and `payments` is empty. The wallet's page then offers no
+  payment.
+- `active` says whether the pod is paid at this moment, and `paidUntil`
+  until when, as the pod's row has it after this count. `paidUntil` is
+  null for a pod that has bought nothing.
+- `price` is what one month costs today, `amount`, and the price's
+  first moment, `since`. It is null only when the record of prices
+  holds no price that has begun. The schema file prevents that for an
+  empty table. A record from which the first price was taken out by
+  hand while a later one was left has none either, until that later
+  price begins (40.2).
+- `nextPrice` is the first price of the record whose first moment is
+  still ahead, `amount` and `from`, or null. The page shows it so that
+  a business can pay at today's price before a change.
+- `offers` is what can be paid at this moment: one entry for 1 month,
+  one for 2 months and so on, as many as fit (40.5, rule 4), each with
+  its `amount` and with `until`, the moment the pod would then be paid
+  until. It is empty when no month fits or no price is in force. While
+  a price is in force, a pod that never paid, and one whose date has
+  passed, has twelve. The wallet shows these and works out no month and
+  no date of its own.
+- `canAddFrom` is, for a pod to which no month can be added now, the
+  moment from which one can; else null. A question for one month dated
+  that moment gets a yes at `/check-fund-payment`, and one dated a
+  millisecond before it gets a no.
+- `payments` are the pod's license payments as this count read them,
+  the newest first, at most 50, each with what it bought: `months`
+  whole months from `from` to `until`. A payment that bought nothing
+  has `months: 0` and both moments null. `accountId` is the paying
+  account. `amount` and `createdAt` are as the validator answered them,
+  so `createdAt` is whatever the payment's sender signed. Payments for
+  another purpose are not in the list.
+
+What this server does for one request, in this order:
+
+1. It reads the pod's spending accounts, the oldest first
+   (`listSpendingAccountIdsOf`: the pod's rows of `anos_accounts` whose
+   `account_type` is `spending`). Only a spending account can pay into
+   the fund, so a guarded, a vault and an assisted account are not
+   asked about.
+2. It reads what each of those accounts paid into the fund, from a
+   validator (40.6). A pod with no spending account is answered with no
+   validator asked.
+3. It reads the record of prices.
+4. When the read of step 2 gave an answer, it counts (40.5) and writes
+   the date on the pod's row, where it only moves on.
+5. It reads the pod's row of `business_pods`, which has the date as it
+   stands after this count, and answers.
+
+`active` is asked of the database in that read of the row (`now() <
+paid_until`); the price, the next price, the offers and `canAddFrom` go
+by this server's own clock at that moment. No row is locked: the write
+is one `UPDATE` that carries its own condition (40.5), so two requests
+of one pod at the same moment both answer, and the later date stays on
+the row.
+
+When no validator answers, the answer is a `200` with `checked: false`,
+never a `503`: the pod's status and its page still have the date that
+the row holds.
+
+The code: `checkBusinessLicense` and `offersOf` in
+`src/license/license.service.js`; the handler
+`checkBusinessLicenseHandler`, and the route's line with `requireSetup`
+in `src/license/license.router.js`.
+
+### 40.5 How a pod's date is worked out
+
+This server works the date out anew at every `/check-business-license`,
+from two things alone: the pod's license payments as a validator lists
+them, and the record of prices. The five rules:
+
+1. Of all payments of all the pod's spending accounts it takes those
+   whose `paymentFor` is `businessLicense`, in the order of the chain
+   (their `position`).
+2. Each payment buys the whole months that its amount covers at the
+   price of its own day: the price in force at the payment's
+   `createdAt`. At most 12, and at most what fits under rule 4.
+3. The time starts at the later of two moments: the payment's own
+   `createdAt`, and the date that the payments before it reached. So a
+   pod that is still paid adds to its date, and a pod whose date has
+   passed pays from the moment of the payment, not for the gap.
+4. No payment leaves the pod paid more than 12 months ahead of its own
+   `createdAt`. That is judged from the new date back: the new date
+   less 12 calendar months must not be after `createdAt`. Judged that
+   way, a month that can be added at one moment can be added at every
+   later one. Judged forward, from `createdAt` plus 12 months, it could
+   not: on a 29th of February that sum steps back a day.
+5. A month is a calendar month in UTC, with the time of day kept: a
+   payment on 5 December at 09:30 UTC for three months runs to 5 March
+   at 09:30 UTC. A day that the target month does not have becomes that
+   month's last day: one month after 31 January is 28 February, or 29
+   February in a leap year. A date that was cut to a month's last day
+   stays on that day of the month: two payments of one month from 31
+   January reach 28 March, where one payment of two months reaches 31
+   March.
+
+A payment that passed this server's question, with the pod's row up to
+date, buys exactly the months that were asked about. Any other payment
+is counted by the same five rules, and what does not fit them buys
+nothing: an amount that covers no whole month, and the part of an
+amount beyond its whole months; the months that do not fit under rule
+4; a payment whose date is in no form this server reads; a payment of a
+day on which no price was in force. Its anos stay in the fund.
+
+The same payments and the same prices always give the same date,
+whichever validator answered, because `createdAt` is the date in the
+payment's signed payload and `position` is the chain's own.
+
+**The form of a date.** A payment's `createdAt` is read in one form
+alone, ISO 8601 in UTC with milliseconds, as the wallet writes it:
+`2026-12-05T09:30:00.000Z`. A validator takes any text that JavaScript
+reads as a date; this server counts by one form, so a payment counts
+the same whoever reads it. A text of another form, and one that names
+no real day, such as a 31st of February, is not read: at the question
+it is `the payment date cannot be read`, and in the count the payment
+buys nothing.
+
+**The code.** `src/license/license-count.js` holds the arithmetic and
+nothing else: pure functions, with no database, no call and no clock of
+their own. An amount and a price are a `BigInt` of millionths, and a
+moment is a `Date`.
+
+- `momentOf(text)`: a `createdAt` as a `Date`, or null.
+- `addMonths(date, months)`: rule 5; `months` below zero goes back.
+- `priceAt(prices, moment)` and `priceAfter(prices, moment)`: the price
+  in force, and the first price that is still ahead.
+- `monthsThatFit(paidUntil, moment, wanted)`: rules 3 and 4 for one
+  payment or one offer. The start is the later of `paidUntil` and
+  `moment`. From `wanted` months, 12 at the most, it steps down until
+  the new date is within reach, and it answers `{ months, start, until
+  }`.
+- `addableFrom(paidUntil, moment)`: for a pod to which no month can be
+  added at `moment`, the first moment at which one can, which is the
+  date one month on, less 12 months. It is the `canAddFrom` of 40.4.
+- `countLicense(payments, prices)`: rules 1 to 5 over a list of
+  payments. It answers the date, and each license payment with what it
+  bought. The months that an amount covers are the amount divided by
+  the price, in whole numbers.
+- `LICENSE_PURPOSE`, which is `businessLicense`, and `MAX_MONTHS`,
+  which is 12.
+
+The question of 40.3 and the count differ in one thing. The question
+refuses an amount that is not exactly the price of 1 to 12 months. The
+count has no refusal: it takes the whole months that an amount covers,
+12 at the most, and as many of them as fit. So 20 anos in one payment
+that nobody asked about buy twelve months at 1 anos a month, and the
+rest buys nothing.
+
+**Writing it.** The date on the pod's row only moves on
+(`writePaidUntil` in `src/license/license.queries.js`):
+
+```sql
+UPDATE business_pods SET paid_until = $2
+WHERE anopod_id = $1 AND (paid_until IS NULL OR paid_until < $2)
+```
+
+The date that a count found is written when the row has none or an
+earlier one, and otherwise the row is left as it is. Payments are only
+ever added to the chain, and a price that has begun is never changed,
+so a count that finds an earlier date has read less: it ran at the same
+moment as another count, or its validator was a round behind. A wrong
+date on a row is taken back by hand, by setting the column to NULL; the
+next `/check-business-license` writes what the chain says.
+
+### 40.6 The read from a validator
+
+`fetchFundPayments(accountIds)` in
+`src/license/fund-payments.client.js`: the second call this server
+makes to the validators, beside the read of the DAO stakes (15.6), and
+shaped like it. It asks what an anos account paid into the fund with
+the type `paymentToFund` (anossoftware spec 35.3; through a doorman,
+doormansoftware spec 12). The read is public and unsigned: everything
+in it is on the public chain.
+
+```
+POST <url>/list-fund-payments
+{ "accountId": "<64 hex>", "limit": 200 }                          the first question for an account
+{ "accountId": "<64 hex>", "afterPosition": <n>, "limit": 200 }    after a full answer; n is the last payment's position
+
+200 { "asOf", "payments": [ { "transactionId", "position", "amount", "paymentFor", "createdAt" } ] }
+```
+
+- The URLs are those of `VALIDATOR_URLS`, in their order, and only the
+  first three of them are tried. The DAO's read tries the whole list;
+  nobody waits on a page for it.
+- Each question has five seconds, and one whole read has ten: every
+  account, every page and every validator of it. A question that starts
+  with less than five seconds left of the ten has what is left.
+- Everything of one read comes from ONE validator, every account and
+  every page of it, so the payments are one chain's. When a validator
+  fails at any question, everything is read again from the next one,
+  and nothing of the first is kept.
+- An answer of 200 payments is a full one, and it is followed by a
+  question for the payments above the last one's position. At most
+  10,000 payments of one account are read: exactly 10,000 are read with
+  51 questions, the last answered with nothing, and one payment more
+  fails the read at each of the three validators.
+- An answer is taken only in its shape: `asOf` a time; `payments` a
+  list of at most 200; in each, `transactionId` 64 lowercase hex
+  characters, `position` a whole number from 0, `amount` a decimal
+  string, `paymentFor` and `createdAt` each a text or null. An
+  account's payments must come in the order of the chain, each position
+  above the one before, and no payment twice in one read.
+- A redirect is not followed (`redirect: 'manual'`), as in 15.6.
+
+What moves to the next validator, each time with one line in the log,
+`license: <url>/list-fund-payments failed: <why>`:
+
+| Why, as the log has it | What happened |
+| ---------------------- | ------------- |
+| `status 404 Not Found` | a doorman or a validator that has not the route |
+| `status 503 not counted yet` | a validator that is not counted yet |
+| `status 429 too many requests` | a doorman that has counted too many requests from this server's address |
+| `status 302`, and any other status that is not 200 | a redirect, or another refusal |
+| `The operation was aborted due to timeout` | no answer within the question's time |
+| `fetch failed` | nothing listens at the address |
+| `bad shape` | a `200` whose body is no JSON or has not the shape above; also a `200` whose body did not arrive whole within the question's time (read in the code, not tried) |
+| `payments out of order` | within one account, a position that is not above the one before; one payment given twice in a row is told this way |
+| `the same payment twice` | a transaction id that this read has seen already, further up or under another account |
+| `more than 10000 payments of one account` | the fifty-first answer for one account still holds a payment |
+| `no time left of the 10 seconds of one read` | a question that would start after the read's ten seconds |
+
+The words after `status` are the answer's own `error`, when that is a
+text. The words of a failure go into the log as one line of plain
+characters, 200 at the most.
+
+After a failure the next validator is asked only while the ten seconds
+are not over. `fetchFundPayments` answers the list of payments, each
+with its `accountId`, or null when none of the three validators
+answered all of it in time; then `/check-business-license` answers
+`checked: false`. So a person waits ten seconds at the worst for the
+page's answer. With no account `fetchFundPayments` answers an empty
+list and asks nobody.
+
+How often it travels: one question for each spending account of the
+pod, and one more for every further 200 payments of an account, inside
+each `/check-business-license`. A validator's doorman counts this
+server's three addresses like anybody's, 5 requests a second with a
+burst of 20 from one address, and its `429` moves this read to the next
+validator.
+
+This server believes the one validator that answers, as it does for the
+DAO stakes. A validator that leaves a payment out makes a count come
+out too early: the row keeps a later date that it already has, and the
+next full count moves it on. A validator that makes a payment up is
+believed, and the later date that it causes stays on the row until it
+is taken back by hand (40.5).
+
+### 40.7 The two new fields of the status
+
+**POST /check-anopod-status** (session; section 5 and 39.6), two more
+fields. The `business` of a business pod gains them at its end:
+
+```
+business: { kind, name, country, registrationNumber,
+            person: { anopodId, username } | null,
+            requestedAt, approvals, declinedAt,
+            vouchedAt, anoCheckedAt, anoCheck,
+            paidUntil, active }
+```
+
+- `paidUntil` is the moment the pod's license is paid until, an ISO
+  string, or null for a pod that has bought nothing.
+- `active` is true while that moment is ahead, by the database's clock
+  at the read (`coalesce(now() < paid_until, false)`), and false for a
+  pod with no date.
+
+Both come from the pod's row of `business_pods`, in the one read of it
+that 39.6 has. No validator is asked for them, and a business pod costs
+no read more. The date is as fresh as the pod's last
+`/check-business-license`, the one request that brings it up to date. A
+personal anoPod's `business` stays null.
+
+The code: `paid_until` and `active` at the end of the column list
+`COLUMNS` of `src/business/business-pods.queries.js`, and `paidUntil`
+and `active` on the row that `businessRow` maps, so both reads of a
+whole row have them, `findBusinessPod` and `lockBusinessPod`;
+`businessStatusOf` in `src/business/business.service.js` puts both into
+the status. The moderators' list (39.5) and the three case reads
+(39.10) have column lists of their own and are told nothing of the
+license.
+
+### 40.8 The table and the column
+
+The business license block, the last thing in `db/schema.sql`, makes
+the table, writes the first price and adds the column:
+
+```sql
+CREATE TABLE IF NOT EXISTS license_prices (
+  starts_at  TIMESTAMPTZ PRIMARY KEY,
+  price      BIGINT      NOT NULL CHECK (price > 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO license_prices (starts_at, price)
+SELECT TIMESTAMPTZ '2026-11-29 00:00:00+00', 1000000
+WHERE NOT EXISTS (SELECT 1 FROM license_prices);
+
+ALTER TABLE business_pods ADD COLUMN IF NOT EXISTS paid_until TIMESTAMPTZ;
+```
+
+**The table `license_prices`.**
+
+| Column | What it holds |
+| ------ | ------------- |
+| `starts_at` | the first moment of the price: it is in force from here until the next row's `starts_at`. The script takes a day, and the price holds from 00:00 UTC of it |
+| `price` | what one month of the license costs from `starts_at` on, in millionths of an anos: 1000000 is 1 anos. Above zero |
+| `created_at` | when the row was written |
+
+- One row for each price, keyed by its first moment. Stand-alone, as
+  every table: no foreign keys. It has no index beside its key.
+- It has `created_at` alone and no trigger, though a row can change: a
+  price that is still ahead can be written again by the script, and the
+  row then keeps the moment it was first written. (The convention of
+  section 1 gives `updated_at` to a table whose rows change; a clause
+  there names this table as its second exception.)
+- No route writes it. The schema file writes the first row, and
+  `scripts/license-price.js` every change after it (40.2).
+
+**The column `business_pods.paid_until`.**
+
+| Column | What it holds |
+| ------ | ------------- |
+| `paid_until` | the moment the pod's license is paid until; null for a pod that has bought nothing |
+
+- In the `CREATE TABLE` of `business_pods` (39.8) the column stands
+  after `updated_at` and before the named checks, so that a fresh
+  database and an upgraded one have it in the same place. A live
+  database gets it from the `ALTER TABLE` above. It has no check and no
+  index, and the row's named checks stay five.
+- It is written by `/check-business-license` alone, and only ever to a
+  later date (40.5). It can be worked out again at any time from the
+  chain and `license_prices`: set to NULL by hand, the next count
+  writes it anew. A write of it moves the row's `updated_at`, by the
+  table's trigger.
+- The comment of the table `business_pods` gains one clause, that a row
+  also holds until when the pod's license is paid.
+
+The block is idempotent: `IF NOT EXISTS`, and the first price is
+written into an empty table alone. Run on a database that holds
+business pods, it leaves every row of `business_pods` and of `anopods`
+as it was, in every column the row had, and a second run changes
+nothing. A database has 50 tables with it, where it had 49, and
+`business_pods` has 15 columns, where it had 14 (40.9 has it as tried).
+
+The order of a deploy is the one of 39.8: the schema file first, on the
+database, and only then the code. The code of before this section names
+its columns and does not read the new one, so it runs on a database
+that has the block. The code of this section reads `paid_until`
+whenever it reads a business pod's whole row: at a business pod's
+`/check-anopod-status`, which its wallet sends every five seconds; at
+the pod's request and at a moderator's approval and decline (39.4,
+39.5), which lock the row; and at the two routes of this section. On a
+database without the block a read of a business pod's whole row fails
+(`column "paid_until" does not exist`), and so does a read of the
+record of prices (`relation "license_prices" does not exist`). Each was
+tried with one call, of `findBusinessPod` and of `listPrices`, with no
+route; that the routes above fail there is read in the code. A question
+of `/check-fund-payment` that ends at one of its first four checks, or
+that names an account that this server does not know, reads neither and
+is answered there as on any database (read in the code as well).
+
+### 40.9 The files, what is left as it is, and notes from the build
+
+**The files.** Seven new files and nine changed ones, and the two
+papers. Eight of the nine are the plan's. The ninth, and one comment
+more in `db/schema.sql`, came on the user's word after the build's
+report (the notes below).
+
+- `src/license/`, new, in the form of every feature folder.
+  `license-count.js`: the arithmetic and nothing else (40.5).
+  `license.queries.js`: the record of prices (`listPrices`, `putPrice`,
+  `removePrice`), the pod's spending accounts
+  (`listSpendingAccountIdsOf`) and the write of the pod's date, which
+  only moves on (`writePaidUntil`). `fund-payments.client.js`: the read
+  from a validator (`fetchFundPayments`, 40.6). `license.service.js`:
+  `/check-fund-payment` with the list of purposes and the judge of a
+  license payment, and `/check-business-license`.
+  `license.handlers.js` and `license.router.js`: the two routes.
+- `scripts/license-price.js`, new, and its line in `package.json`,
+  `license-price`, after `joy-files`.
+- `src/app.js`: the license router, mounted after the business router.
+- `src/business/business-pods.queries.js`: `paid_until` and `active` at
+  the end of the column list, `paidUntil` and `active` on the mapped
+  row, and two comments. `src/business/business.service.js`: both in
+  the `business` of the status, and one comment.
+- `src/anopods/anopods.service.js`, `src/dao/validators.client.js` and
+  `src/config/env.js`: one comment each. The second now calls its read
+  "the first of the two calls this server makes to the validators".
+- `db/schema.sql`, the plan's three places: the column in the `CREATE
+  TABLE` of `business_pods`; one clause in that table's comment; and
+  the business license block at the end, with the comments of the new
+  table, of its three columns and of `business_pods.paid_until`. And a
+  fourth, on the user's word: the file's opening comment, whose list of
+  the blocks that alter a table that already exists now names the
+  business license block.
+- `src/anos-accounts/anos-accounts.queries.js`, on the user's word: the
+  comment of `findAccountOf`, which now names `/check-fund-payment`
+  beside `/get-anos-account`. No line of code.
+- `README.md`, the fourteen places of the plan's list, which are
+  fifteen rows, lines and paragraphs (the list counts the two new rows
+  of the Endpoints table as one place): the opening; in the Scripts
+  table a new row and the row of `npm run db:setup`; the row of level
+  none and the row of level setup; in the Endpoints table two new rows
+  and the row of `/check-anopod-status`; the paragraph under that
+  table; in the list of tables a new row and the row of
+  `business_pods`; the row of `VALIDATOR_URLS`; and in the Layout a new
+  line `license/`, the line of `dao/` and a new line
+  `license-price.js`.
+- Here: twenty-one dated clauses in sections 1, 2, 4, 5, 8, 14, 15, 25
+  and 39, which the notes below count, one new heading in section 4,
+  and this section.
+
+Nothing else changes: not `package-lock.json`, not `network/`, not
+`joy/shared-memory.md`, not `.example.env`, and no file of `src/`
+beside the thirteen above. One new table with its first row, one new
+column, two new routes, one new script; no setting and no npm package.
+
+**What is left as it is.** The plan's part "What it does not do", as far
+as it is this server's. The last three points are not of that part: the
+month's end is the plan's reading 19, going back is its section 5, and
+that the question has no limit of its own is read in the code.
+
+- Inactive takes nothing away in this plan. No gate of this server
+  reads `active`. What an inactive pod loses belongs to the plan of the
+  sites, where a business first has something that can be switched off.
+  This plan gives that plan the date, `active` in the status, and
+  `active` on every read of the pod's whole row.
+- No timer. This server looks at the chain only when the business pod's
+  wallet asks. A person who closes the wallet before the payment is
+  written has paid, and the payment is written all the same; but the
+  pod's date stays behind until its License page is next opened.
+- No reminder: no notification and no email before a license ends.
+- Two payments for one pod in the same seconds can both get a yes: the
+  question's yes holds nothing back, and it goes by the date on the
+  row. Both payments are written. The count gives the months that fit
+  under the 12, the other months are not counted, and their anos stay
+  in the fund: 12 anos at the most for one payment, at today's price.
+  Through the wallet it takes two devices of one pod that both press
+  Pay within the same few seconds, or a pod that sends its payments
+  with a program of its own. The other way, not taken: the count gives
+  every month that was paid for, and such a pair carries the date past
+  12 months.
+- This server believes one validator's answer (40.6).
+- One read has ten seconds. A pod with dozens of spending accounts, on
+  a validator that is slow that day, gets `checked: false` and asks
+  again.
+- It gives nothing back. A license payment is not returned, also when
+  the price falls the next day or the business stops. Anos leave the
+  fund only by a proposal of the guardians.
+- Only the receiving validator asks. A payment that a validator took
+  without asking is written, and this server counts it by the five
+  rules.
+- A payment is priced by its own date, not by the moment at which it is
+  asked about or counted.
+- A price is not changed after its first day: the script refuses. A
+  wrong price that has begun is put right by hand in the database, and
+  a date that was counted by it and is now too late is taken back by
+  hand too.
+- Nothing switches payments off. With an empty record of prices no
+  question gets a yes: one that passes the checks before the price is
+  answered `there is no license price for this day`. That is no
+  setting: the schema file, which every update runs, writes the first
+  price into an empty table again.
+- Other purposes of a payment to the fund, such as `businessAI` and
+  paying for Joy, are later builds: one more entry in `PURPOSES` each,
+  with a function of its own.
+- The month's end. A date that was cut to a month's last day stays on
+  that day (40.5, rule 5). So a pod that pays month by month from 31
+  January is paid until the 28th of each month after February, not the
+  31st.
+- `/check-fund-payment` has no limit of its own on how often it is
+  asked, and what a caller with no log-in learns from it is told in
+  40.3.
+- Going back. This server's code can go back to the commit before at
+  any time: every validator then refuses a license payment with `the
+  masterpod could not confirm this payment`, and the dates that were
+  written stay in their column, which the code of before does not read.
+  The schema needs no way back: the block adds one table and one
+  column.
+
+And what the build leaves as it is:
+
+- The tables of sections 2 and 8 keep their rows of before, and section
+  5 has no entry for the two routes. The two routes stand in 40.3 and
+  40.4, each with a dated clause at its old place.
+- The sentences that call the business pods block the last thing in
+  `db/schema.sql`, or the block at its end (section 4, 39.8 and 39.11),
+  keep their words, as each earlier section's do. The business license
+  block now stands after it.
+- The head of `scripts/setup-db.sh` says that the schema file never
+  changes a table that already exists. That was untrue before this
+  plan, which adds one more column that way. Left as it is, by the
+  plan.
+- `.example.env` is opened by no chat. If its words on `VALIDATOR_URLS`
+  say that the list is for the DAO's stakes alone, the user adds "and
+  for a business pod's payments into the fund" there.
+- The database keeps the old words of the comment of `business_pods`
+  until the schema line of the deploy, which this section needs anyway.
+
+**Notes from the build.**
+
+#### Build 1, the masterpod (2026-11-29)
+
+Built from
+`~/Desktop/Z-TestNet/forclaude/business-pod-fee-plan-1.md`, its section
+1 and its appendix A, on main at 2b4954d, the working tree clean, in a
+build chat of its own. No new npm package and no test script in the
+repo. Nothing was deployed, and nothing left this Mac: every call of
+the trials went to 127.0.0.1.
+
+The deploy of this step is a part of the plan's section 5, and it does
+not go out alone: it waits for the one update of the business pods, the
+fee and the sites. That update waits until every validator runs version
+4, each with its doorman on the new code, and both signing servers sign
+the new kind. Its order, after the commit is on GitHub's `main`: first
+the schema line on the leader, before any server is restarted with the
+new code; then, on prod1, prod2 and prod3, one at a time and the leader
+last, the pull and the restart, and after each restart a look at the
+new route and a look at the record of prices. This step has no settings
+line and no `npm ci`. Its steps fall together with those of section 39:
+one schema line, with the number of the last `db/schema.sql`, and one
+restart of each server. The list of steps, each with what it prints
+when right, came with the build's report.
+
+What the plan left open and how it was decided:
+
+- The code is the plan's, letter for letter. The plan's own script
+  (`edits.py` in its tools folder) read the fifteen places and the
+  seven new files out of the plan and put them into the files of
+  2b4954d: "15 files written: 15 places in 8 files, 7 new files." Every
+  Old stood exactly once. The same script then said of the working
+  folder: "All 15 named files are the original with their places put
+  in." And of the plan against the planning chat's kept list of places:
+  "The same: 15 files, 15 places, letter for letter".
+- The comparison with the tried copy. The planning chat kept the code
+  that ran in its trials as one patch. On a copy of 2b4954d `git apply
+  --check` took the patch, and the fifteen files that it makes were the
+  fifteen files of the working folder, byte for byte (`cmp`). The build
+  did not read the patch to write anything. Since the user's word on
+  the five places (below), fourteen of the fifteen are the tried copy's
+  bytes, and `db/schema.sql` differs from it in the opening comment
+  alone: two lines of comment where one stood.
+- The number and the date. The plan's code cites this section as "spec
+  section 40", with no part's number, and the plan says BUILD-DATE for
+  the day. 40 was the next free number on the build day, 2026-11-29,
+  which is also the day of the plan's FINAL.
+- The shape of this section is the one of section 39, with the nine
+  parts that the plan numbers. Each request that this server answers or
+  sends stands with its body and its answers as the plan's part "How it
+  works" has them: its requests 1, 3, 4 and 5. Its request 2, the
+  wallet's `POST /payment-to-fund` to a validator, is the validators'
+  own (anossoftware spec 35.2) and stands here only as the payload of
+  40.3.
+- The dated clauses: twenty-one, each in brackets, each beginning
+  "Since 2026-11-29, section 40", the old words beside them unchanged.
+  Eighteen of them are the plan's. The plan's list
+  (`documentation-places.md` in its tools folder, part 1.2) names
+  twenty-three places, and each of them has its clause. Where entries
+  stand together they share one: the three of section 2, the two of
+  15.6, the two of 39.6 and the two of 39.8. The other three clauses
+  stand at sentences that the list does not name, on the user's word
+  (below).
+- Seven of the twenty-three are marked "Dated" in the list: one
+  sentence of 25.10, one note of the build of section 25, and five
+  notes of the build of section 39. Each got its clause, as the plan
+  asks: "at each place of that file that the list names". The build of
+  section 39 had left such notes without one (39.11). So the two builds
+  differ in that, and it was told in this build's report.
+- Section 4 got a heading, `### license_prices`, with its clause under
+  it, as each table has its heading there, and `### business_pods` got
+  a second clause.
+- In `README.md` the rows were changed in place, as that file is kept:
+  it tells what is built today.
+- What the plan's section 3 answers of the list's part "Not sure", as
+  far as it touches these two papers. The no of `/check-fund-payment`
+  is a `200` and no refusal in the papers' sense, so the sentences on
+  the form of an error stay. The license's code is in `src/license/`,
+  and the Layout's line of `business/` stays. `npm run license-price`
+  stands in the table of scripts and in 40.2, not in the walk of the
+  genesis. And no named check is added to `business_pods`, so "five
+  named checks" stays. Two points of that part touch this file and have
+  no answer in the plan, the opening of section 4 and 14.9: both are
+  among the five places below.
+- Five places that the plan does not name. This step made each of them
+  say less than is true: the opening comment of `db/schema.sql`, whose
+  list of the blocks that alter a table that already exists had no
+  business license block; the comment of `findAccountOf` in
+  `src/anos-accounts/anos-accounts.queries.js`, which named
+  `/get-anos-account` alone; and three sentences of this file, in
+  section 1 (one table is an exception to the rule of `updated_at`), at
+  the opening of section 4 (the schema file adds tables to a live
+  database) and in 14.9 (the masterpod does not read the ledger). The
+  build left each as it was, listed the five in its report and asked in
+  one line. The user, 2026-11-29: "Yes, fix them". So the two comments
+  were brought in line, and each of the three sentences got a dated
+  clause beside its old words. The comment in `db/schema.sql` changed
+  that file's check number, so every check below ran again on the final
+  files, and the numbers below are the final file's.
+- Where the plan's text and the plan's code differ, this section
+  follows the code. The plan's text names eight things that move a read
+  to the next validator, and the code has two more: more than 10,000
+  payments of one account, and no time left of the read's ten seconds
+  (40.6). It says of an empty record that every payment is answered
+  with the reason of the price, and that the schema file prevents a
+  record with no price in force; the code and the trials show the
+  narrower sentences of 40.4 and of this part. It says that
+  `/get-anos-account` already tells anybody whether an account belongs
+  to an approved business pod; that route tells the pod and whether it
+  is vouched, not the pod's kind (40.3). And its section 5 calls it
+  tried that the code of this section fails at every question of a
+  validator on a database without the block; 40.8 says which questions
+  are answered there, and what was tried. The plan file is not the
+  build's to change, and these were told to the user in the build's
+  report.
+
+The checks of the plan's 1.1, each with what it printed:
+
+- `git status --short` first: nothing. `node --check` on the fourteen
+  changed and new files of `src/` and `scripts/`, the thirteen of the
+  plan and the file of the one comment more: clean, on Node 24.22.0.
+- The kept trials, each from a scratch copy of the working folder, on a
+  PostgreSQL 17.11 that was started for this build alone: a data folder
+  of its own in the build chat's scratch folder, listening on 127.0.0.1
+  port 58931 and nowhere else, with no socket file. A database made
+  from the copy's `db/schema.sql` has 50 tables, and one from the file
+  of 2b4954d has 49. This Mac's own PostgreSQL on port 5432 was not
+  touched, and `scripts/setup-db.sh` was not run. The scratch
+  PostgreSQL was stopped afterwards.
+- `count-check.mjs`, the arithmetic alone, with no database. Its last
+  line: "everything as expected", and its print is the planning chat's
+  kept print, byte for byte. `addMonths` against a second one written
+  in the trial by another way: 9,861 dates, each with 49 numbers of
+  months, and none differs. 2,313 pods, each paid until another moment,
+  at 3,145,680 moments in all: before the moment that `addableFrom`
+  names no month fits, from it on one always fits, a millisecond before
+  it none does, the number that fits never goes down, and a pod whose
+  date has passed can pay 12. A pod that never paid, at 6,759 moments:
+  each of 1 to 12 months fits and ends that many calendar months on.
+- `license-trial.mjs`: the copy's whole app over real HTTP on
+  127.0.0.1, with four stand-ins for the validators' doormen, which
+  answer `/list-fund-payments` from a made-up chain, passkeys from a
+  device made in Node, and requests signed as the wallet signs them.
+  156 lines "ok", none "BAD", and the last line "156 checks, everything
+  as expected". With the ids, the moments, the ports, the run's
+  letters, the names of the two databases and the process's number in
+  Node's two warning lines made the same, the print is the planning
+  chat's kept print, line for line. What the 156 hold is in the plan's
+  part "What was tried", point 2. In the order of the trial's parts:
+  - the first price and the new column on a fresh database;
+  - the two new fields of the status;
+  - `/check-business-license` for a person, for a pod that is not
+    approved, with no account and with accounts;
+  - every answer of 40.3, and that the questions write nothing;
+  - the date after one payment, after more and at twelve months, and
+    the moment from which a month can be added, to the millisecond;
+  - validators that fail, that give no answer and that are not there,
+    with the five and the ten seconds;
+  - 451, 10,000 and 10,001 payments of one account;
+  - the date that only moves on;
+  - the script, with each refusal and each code;
+  - the price of a payment's own day, and an empty record;
+  - the ends of months and the 29th of February;
+  - the code of 2b4954d on this database, and this code on a database
+    of 2b4954d;
+  - the nine reasons, each 1 to 60 letters, digits and spaces.
+- `upgrade-trial.sh`: the copy's schema file on a database that the
+  file of 2b4954d built and in which the code of 2b4954d made six
+  anoPods, three of them business pods, one of those approved. Its last
+  line: "everything as expected", and its print is the kept print, byte
+  for byte. After the file every row of `business_pods` and of
+  `anopods` was as it was, in each of the 14 and the 20 columns they
+  had; `business_pods` had 15 columns and the database 50 tables; no
+  business pod's row held a date; and the record of prices held
+  `2026-11-29 00:00:00 UTC, 1000000 millionths`. A second run left the
+  database's description the same, and the upgraded database and one
+  built from the copy's file alone have the same description, line for
+  line (`pg_dump --schema-only`, 5,545 lines). The code of 2b4954d then
+  made six more anoPods on the upgraded database. Then the file was
+  applied to three records. A record with two prices kept both. A
+  record from which the first price had been taken out by hand, with a
+  later one left, got no row. An empty record got the first price.
+- The whole app, loaded with no server (`createApp()`, with made-up
+  database settings and a host that does not exist): 124 routes. On the
+  code of 2b4954d: 122. The 124 are the 122 and two more, `POST
+  /check-business-license` and `POST /check-fund-payment`, and none of
+  the 122 is missing.
+- No walk in the rig: by the plan the walk is the wallet's check, and
+  this server alone has no page to walk.
+
+Beyond 1.1, with nothing kept in the repo:
+
+- The planning chat's kept trial of the lines that a person pastes on a
+  server at the deploy (`server-lines-trial.sh` in the plan's tools
+  folder), which takes each line from the plan's own text, run against
+  the scratch copy: its print is the kept print, byte for byte. The
+  look at the schema gave `15` and `2026-11-29 1000000`. The look at
+  the new route gave `{"ok":false,"reason":"the paying account cannot
+  be read"}` from the copy and `{"error":"Not Found","path":"/check-fund-payment"}`
+  from the code of 2b4954d. The script's three lines gave the record
+  with the first price `(in force)`, then `Written: from
+  2027-03-01T00:00:00.000Z one month costs 2 anos.` with that price
+  marked `(ahead)`, then `Taken out: the price from
+  2027-03-01T00:00:00.000Z.`
+- The schema line of the deploy, in the form that stops on a wrong
+  file, with the number of this step's `db/schema.sql` (2,209 lines,
+  sha256
+  `2937c0e8ab078614ab266f66dd755b5d89defd5f8035a5d028e77fcf8d21cc20`),
+  against a stand-in of the leader: a database owned by the role
+  `masterpodsoftware` that the file of 2b4954d built. It printed `OK`,
+  then `49`, then 635 short lines, then `50` and `masterpodsoftware`.
+  With the file of 2b4954d in the new file's place it printed `FAILED`,
+  ended with code 1 and left 49 tables. A second run printed the same
+  lines with `50` twice. On a stand-in that the file of df1d026 built,
+  a database of before section 39, it printed `48` and then `50`: the
+  one schema line of the update carries the block of section 39 and
+  this section's.
+
+All of it, 1.1 and beyond, ran once more in one go after this section
+was written and mended, and again after the five places were brought in
+line, each time on a fresh scratch copy of the working folder: every
+check as before. The first of those two runs was on the schema file of
+before the comment's change, which had 2,208 lines and the sha256
+`239bb9c81e392f669976e6a834b7c5dc691ecd3a8fc7f7feca4a015815ded8aa`.
+
+Not tried by the build:
+
+- The wallet and the rig. The walk through the License page is the
+  plan's step 2, and it needs this step's code.
+- A payment on the network, a real validator and a real doorman: the
+  validators were four stand-ins on this Mac.
+- Nothing on a server, nothing on Linux, nothing through PgBouncer or
+  this server's own doormen, and not PostgreSQL 16: this Mac has 17.
+- More than one masterpod of this code at once. Production runs three
+  on one database; every trial ran one of this code. One part of the
+  HTTP trial ran the code of 2b4954d beside it on the same database.
+- Two counts of one pod that read different things at the same moment.
+  The trial made four requests at once that all read the same list. The
+  write's own condition is what keeps the later date (40.5): read in
+  the code, and tried one after the other, a later date left and a
+  missing one written.
+- The log line `the same payment twice`, the line `no time left of the
+  10 seconds of one read`, and a `200` whose body is cut off by the
+  question's time: read in the code. The trial's one payment given
+  twice in a row was told as `payments out of order`.
+- A route on a database without the block. One read of a business pod's
+  row and one of the record of prices were tried there, each with no
+  route (40.8).
+- `.example.env`: no chat opens it.
+
+A second read. A second reader, with the code, the plan, the plan's
+list of places and what the trials printed, and with none of the
+build's conclusions, held this section, the plan's eighteen clauses and
+the README's changed rows against the code and the plan. That was
+before the user's word on the five places: the three clauses and the
+two comments that came with it, and the sentences of this part that
+tell them, were read by the build alone. The second reader found no
+wrong status, no wrong words of a reason or of a refusal, no wrong
+order of checks and no wrong field, and it counted for itself the
+clauses, the places, the files, the routes, the columns, the tables,
+the reasons and the numbers of the prints. It found one sentence that
+was wrong, one that was not true yet (the scratch PostgreSQL was
+stopped only at the build's end), eighteen that said a little more or a
+little less than the code, the plan or a print does, and eight small
+things of wording. Each was mended before the commit. Among them: 40.3
+called `__proto__` a word of the validators' form, which takes letters
+and digits alone; 40.3 said that `/get-anos-account` already tells
+anybody whether an account belongs to an approved business pod, where
+that route does not tell a pod's kind; 40.4 said that the schema file
+prevents a record with no price in force, which holds for an empty
+table alone; 40.8 said of every route on a database without the block
+what was tried with two reads; the README's row of
+`/check-fund-payment` had no word of its `400`; this part counted
+fourteen places in the README where fifteen rows changed; and the
+clause in 15.6 counted three differences where there are more. It also
+named what this section did not tell, and each stands in its part now:
+that a personal anoPod that is not vouched is refused at
+`/check-business-license` as a business pod that is not approved is
+(40.4); that a `200` whose body does not arrive in time is logged as
+`bad shape` (40.6); and three sentences above this section that this
+step made say less than is true, which then went to the user with the
+two comments (above).

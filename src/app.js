@@ -12,6 +12,7 @@ import { env } from './config/env.js';
 import { daoRouter } from './dao/dao.router.js';
 import { healthRouter } from './health/health.router.js';
 import { joyRouter } from './joy/joy.router.js';
+import { licenseRouter } from './license/license.router.js';
 import { marketplaceRouter } from './marketplace/marketplace.router.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { notFound } from './middleware/not-found.js';
@@ -55,6 +56,7 @@ export function createApp() {
   app.use(alertsRouter); // owns the eight routes of a pod's security alerts, /list-alert-settings to /keep-alert-phone, and /report-waiting-transfers
   app.use(vouchingRouter); // owns /search-usernames, /send-vouch-request, /list-vouch-requests, /approve-vouch-request, /decline-vouch-request
   app.use(businessRouter); // owns a business pod's /request-business-vouch and the moderators' /list-business-vouch-requests, /approve-business-pod, /decline-business-pod
+  app.use(licenseRouter); // owns the two routes of the business license: the validators' /check-fund-payment and a business pod's /check-business-license
   app.use(securityRouter); // owns /add-to-security-bucket-one, /add-to-security-bucket-two, /list-security-records
   app.use(chatRouter); // owns the eighteen chat routes, /create-chat-room to /get-chat-public-keys
   app.use(stickersRouter); // owns /list-stickers and GET /sticker-picture/:set/:number

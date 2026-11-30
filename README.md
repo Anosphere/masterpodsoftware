@@ -27,6 +27,12 @@ business, made at the wallet's business address with a passkey that is
 tied to that address's own name. No seed vouches for it: two moderators
 approve it, on routes of their own beside those of the recovery cases
 (`docs/schemas.md`, section 39).
+Since 2026-11-29 it also keeps a business pod's license: a business pod
+is active while its license is paid, one month costs 1 anos, and the
+payment goes into the fund. This server answers a validator's question
+before such a payment is taken, keeps the record of prices, and keeps
+the date each business pod is paid until (`docs/schemas.md`, section
+40).
 
 ## Requirements
 
@@ -51,7 +57,7 @@ Then open <http://localhost:3100>. The web app that drives it is
 | ------------------------- | --------------------------------------------------------------------------- |
 | `npm start`               | Run the server (loads `.env`)                                               |
 | `npm run dev`             | Same, restarting on file changes                                            |
-| `npm run db:setup`        | Create the role, the database and its schema (idempotent). Pass an env file to use another one. Adds new tables to a live database without a reset. |
+| `npm run db:setup`        | Create the role, the database and its schema (idempotent). Pass an env file to use another one. Adds new tables to a live database without a reset; since section 40 the schema file also adds one column to `business_pods` there, and writes one row, the first price of the business license, into `license_prices` while that table is empty. |
 | `npm run db:reset`        | Drop the database and run setup again. Local data is lost; use after a change to an existing table. |
 | `npm run make-super-seed -- <id>` | Genesis: make the pod with this hex id a super seed (see below).    |
 | `npm run appoint -- <id> <role>` | Appoint the pod with this hex id for a role: `moderator`, `attestor`, `validator` or `masterPod` (`docs/schemas.md` section 16; the last two only let the pod stake for that purpose, 16.7). |
@@ -59,6 +65,7 @@ Then open <http://localhost:3100>. The web app that drives it is
 | `npm run small-selfies -- look` | The one-time job that makes the stored selfies small (`docs/schemas.md` section 24): `look` reads and draws every selfie and writes nothing; with `write` in its place it does the same and then writes. Its own packages are in `scripts/small-selfies/`. |
 | `npm run stickers -- look <folder>` | Puts the stickers of the wallet's chat into the database (`docs/schemas.md` section 28), from a folder with `all-sets.ts`, one `.ts` file for each set and one folder of pictures for each set: `look` says what it would write, names every fault and writes nothing; with `write` in its place it does the same and then writes, all of it or nothing. |
 | `npm run joy-files -- look <folder>` | Puts Joy's files into the database (`docs/schemas.md` section 35): the two texts that Joy reads with her tool `read_file`, from a folder with `wallet.md` and `anosphere.md`, the folder `joy` of the wallet's repository. `look` says for each file whether it is new, changed or the same as the stored one, with its bytes, names every fault and writes nothing; with `write` in its place it does the same and then writes, all of it or nothing. Joy's next answer comes from the new text, with no restart. |
+| `npm run license-price` | The record of prices of the business license (`docs/schemas.md` section 40): what one month costs, in anos, from which day on. With no word it prints the record, one line for each price, the one in force marked. `npm run license-price -- <first day> <anos for one month>`, such as `-- 2027-03-01 2`, writes one price and prints the record: the price holds from 00:00 UTC of that day, which must be at least 15 minutes ahead, and the same first day again replaces the price. `npm run license-price -- <first day> remove` takes a price out again while its first day is still ahead. A price whose first day has come is neither changed nor taken out. No route writes the record. |
 | `npm run make-alert-push-key -- <file>` | Makes this server's key for the phones' delivery services (`docs/schemas.md` section 25): writes ONE line, `ALERT_PUSH_PRIVATE_KEY=...`, to `<file>`, which only its owner can read and which is never overwritten, and prints the public half. The line goes to the end of `.env`. |
 
 ## Who may call what
@@ -69,11 +76,11 @@ Four pod levels and three more:
 
 | Level    | Meaning                                                                                  |
 | -------- | ---------------------------------------------------------------------------------------- |
-| none     | Plain JSON body, no signature: `/challenge`, `/check-username`, `/get-anopod-session-keys`, `/get-anos-account`, `/check-signing-passkey`, `/get-anopod-id` (section 39), the keyholders' `/receive-recovery-share/:caseId`, the validators' `/report-waiting-transfers`, whose message is signed by a validator's own key, `GET /sticker-picture/<set>/<number>`, which has no body; `/create-anopod`, `/unlock`, `/open-recovery-case` and `/unlock-recovery-pod` are signed by the ephemeral keys inside them, `/recover-with-backup-code` by the backup code keys inside it. |
+| none     | Plain JSON body, no signature: `/challenge`, `/check-username`, `/get-anopod-session-keys`, `/get-anos-account`, `/check-signing-passkey`, `/get-anopod-id` (section 39), the validators' `/check-fund-payment` (section 40), the keyholders' `/receive-recovery-share/:caseId`, the validators' `/report-waiting-transfers`, whose message is signed by a validator's own key, `GET /sticker-picture/<set>/<number>`, which has no body; `/create-anopod`, `/unlock`, `/open-recovery-case` and `/unlock-recovery-pod` are signed by the ephemeral keys inside them, `/recover-with-backup-code` by the backup code keys inside it. |
 
 | session  | Signed by the pod's current ephemeral keys (the envelope below). Vouched or not.          |
 | vouched  | session, and `anopods.vouched` is true.                                                  |
-| setup    | vouched, and setup is complete (the pod has chat keys): every chat and marketplace route, the four anos account routes, the six wallet memory routes, `/rotate-backup-code` and `/store-break-glass-blob` after a recovery, the person's four attestation routes `/list-my-cases`, `/get-my-case`, `/share-lookup-id`, `/add-dispute-evidence`, the person's two break-glass routes `/file-break-glass-moves`, `/list-my-break-glass-moves`, the two passkey routes `/add-passkey`, `/list-passkeys`, the eight routes of a pod's security alerts, `/list-alert-settings` to `/keep-alert-phone`, `/list-stickers`, and Joy's three routes `/ask-joy`, `/get-joy-memory`, `/set-joy-memory`. |
+| setup    | vouched, and setup is complete (the pod has chat keys): every chat and marketplace route, the four anos account routes, the six wallet memory routes, `/rotate-backup-code` and `/store-break-glass-blob` after a recovery, the person's four attestation routes `/list-my-cases`, `/get-my-case`, `/share-lookup-id`, `/add-dispute-evidence`, the person's two break-glass routes `/file-break-glass-moves`, `/list-my-break-glass-moves`, the two passkey routes `/add-passkey`, `/list-passkeys`, the eight routes of a pod's security alerts, `/list-alert-settings` to `/keep-alert-phone`, `/list-stickers`, Joy's three routes `/ask-joy`, `/get-joy-memory`, `/set-joy-memory`, and, for a business pod alone, `/check-business-license` (section 40). |
 | recovery | Signed by a recovery pod's current ephemeral keys: the same envelope with `caseId` in place of `anopodId` (`src/auth/require-recovery-session.js`); `/get-recovery-pod`, `/complete-recovery-case`. |
 
 | moderator | session, and the pod holds a live appointment for the role (`appointments`, `docs/schemas.md` section 16, written by `npm run appoint`; `src/auth/require-moderator.js`; the stake is the keyholders' check); the nine moderator routes: the six moderation routes of the recovery (section 12) and the three of a business pod's approval (section 39), where no stake is asked. |
@@ -129,7 +136,7 @@ are base64 / base64url as the browser produces them.
 | `/create-anopod`                | none    | Creates a pod: profile, selfie, passkey registration (PRF required), first session; since section 39 a payload with `business` (`kind`, `name`, `country`, `registrationNumber`) and no first and last name makes a business pod: the business's name is stored as the first name with an empty last name, the passkey is checked under `BUSINESS_RP_ID`, and the same transaction writes the pod's row in `business_pods` |
 | `/unlock`                       | none    | Opens a session: passkey assertion, by the main passkey or an added one, new ephemeral keys; answers the blobs to unwrap, `identityBlob` included; `wrappedKeyBlobKey` for an added one; since section 39 the passkey is checked under the name of the pod's kind, `RP_ID` for a personal anoPod and `BUSINESS_RP_ID` for a business pod |
 | `/check-username`               | none    | Lowercases the username, checks the rule, says whether it is free                        |
-| `/check-anopod-status`          | session | The caller's vouched, vouchCount, setupComplete, isSeed, isSuperSeed, role (`moderator`, `attestor` or null, section 16), and its rows in each bucket (bucketOneImages, bucketTwoImages, bucketTwoInfos); since section 39 also `business`: null for a personal anoPod, and for a business pod its facts, the personal anoPod that its request names, how many of the two moderators have approved, the last decline, and, from the second approval on, `pending` for three months and `checked` after them |
+| `/check-anopod-status`          | session | The caller's vouched, vouchCount, setupComplete, isSeed, isSuperSeed, role (`moderator`, `attestor` or null, section 16), and its rows in each bucket (bucketOneImages, bucketTwoImages, bucketTwoInfos); since section 39 also `business`: null for a personal anoPod, and for a business pod its facts, the personal anoPod that its request names, how many of the two moderators have approved, the last decline, and, from the second approval on, `pending` for three months and `checked` after them; since section 40 a business pod's `business` also has `paidUntil` and `active`: until when its license is paid, as its row has it, and whether that moment is still ahead |
 | `/get-anopod-profile`           | session | A pod's public profile with its selfie                                                   |
 | `/get-anopod-session-keys`      | none    | A pod's current session public keys and their expiry, for the keyholders' pod check      |
 | `/get-anopod-id`                | none    | The id of the anoPod with a username, with no log-in (section 39): the wallet's page for a lost passkey asks it at the business address, because a business pod's public ledger id holds the id of the person's own personal anoPod |
@@ -144,6 +151,8 @@ are base64 / base64url as the browser produces them.
 | `/list-business-vouch-requests` | moderator | The open requests of business pods, the oldest first: each with the business's facts, the moment of the request, the personal anoPod it names, the first approval if there is one and the last decline if there was one; no picture |
 | `/approve-business-pod`         | moderator | A moderator approves the request that the pod's id and the request's moment name: the first approval notifies the pod; the second, by another moderator, sets the pod's `vouched` and notifies it, and from then the pod is "pending anoCheck" and three months later "anoChecked"; `409 request changed` when the pod has asked again since, `403 your own business` for a request that names the caller's own anoPod; one signed session request, no stake asked |
 | `/decline-business-pod`         | moderator | A moderator declines the request, named the same way: the request and its first approval are taken off the row, the decline is kept, the pod is notified and can ask again |
+| `/check-business-license`       | setup   | A business pod's license, for the wallet's License page (section 40); `403 not a business pod` for a personal anoPod. This server asks a validator what each spending account of the pod paid into the fund, counts what the license payments among them bought, and writes the date the pod is paid until on its row, where it only moves on. It answers `checked` (false when none of the three validators that are asked answered in time: the rest then comes from the row as it was), `active`, `paidUntil`, `price` and `nextPrice`, `offers` (what can be paid now: 1 month, 2 months and so on, as many as fit, each with its amount and the date the pod would then be paid until), `canAddFrom`, and the newest 50 license `payments`, each with the months it bought |
+| `/check-fund-payment`           | none    | For the validators (section 40): the question a validator asks before it takes a payment to the fund, `{ payload }`, the payment as its sender signed it. The answer is a `200` either way: `{ ok: true }`, or `{ ok: false, reason }` with a reason of 1 to 60 letters, digits and spaces, which the validator hands the wallet word for word; a body that is no `{ payload }` with an object in it is `400 bad request shape`, which a validator reads as no answer. One purpose is known, `businessLicense`: yes when the paying account is an approved business pod's, the amount is the price of the payment's own day times a whole number of months from 1 to 12, and the pod would not be paid more than 12 months ahead. Unsigned, like `/get-anos-account`; no validator is asked and nothing is written |
 | `/complete-setup`               | vouched | Stores the two encryption key blobs, the backup code keys, the chat keys and the identity blob (eight fields), once |
 | `/add-passkey`                  | setup   | Adds a passkey to the caller's pod (2026-11-18, section 19): a fresh tap of a passkey the pod has, the new passkey's registration (PRF required), and the new passkey's own locked copies of the pod's encryption key and key blob key; notifies the pod; no route removes one; since section 39 both passkeys are checked under the name of the pod's kind |
 | `/list-passkeys`                | setup   | The caller's passkeys by credential id: the main one, and the added ones, oldest first    |
@@ -265,7 +274,11 @@ approve business pods, by three routes that are no part of the recovery's
 fourteen (`/list-business-vouch-requests`, `/approve-business-pod`,
 `/decline-business-pod`); and `/get-anopod-id`, which the wallet's page
 for a lost passkey asks at its business address, is told with them and
-not as a route of the recovery. Attestation is section 13: the eighteen
+not as a route of the recovery. The business license is section 40: two
+routes, `/check-fund-payment`, which a validator asks before it takes a
+payment to the fund, and `/check-business-license`, which a business
+pod's wallet asks for its License page.
+Attestation is section 13: the eighteen
 routes above, built 2026-10-26 (attestor build 2, after the validators' two
 attestor reads and the keyholders' stake rule of build 1). An attestor is a
 pod the operator appointed as one (13.2 and section 16; until 2026-11-08 a
@@ -305,7 +318,8 @@ value as its `seq`. No route reads a counter itself.
 | `vouch_requests`          | Open vouch requests                                                    |
 | `vouches`                 | Approved vouches, never changed                                        |
 | `seeds`, `super_seeds`    | The pods that may vouch; a business pod asks none of them, two moderators approve it (`business_pods`) |
-| `business_pods`           | One row per business pod (section 39), written with the pod's `anopods` row: having a row here is what makes an anoPod a business pod; the business's kind, country and registration number, which never change, and where its approval by the moderators stands: the open request and the personal anoPod it names, the first approval, the second, whose moment starts the three months to "anoChecked", and the last decline |
+| `business_pods`           | One row per business pod (section 39), written with the pod's `anopods` row: having a row here is what makes an anoPod a business pod; the business's kind, country and registration number, which never change, and where its approval by the moderators stands: the open request and the personal anoPod it names, the first approval, the second, whose moment starts the three months to "anoChecked", and the last decline; since section 40 also `paid_until`, the moment the pod's license is paid until, null for a pod that has bought nothing |
+| `license_prices`          | The record of prices of the business license (section 40): one row per price, what one month costs, in millionths of an anos, from which moment on. The first row is written by `db/schema.sql` itself, into an empty table: 1 anos from 2026-11-29 00:00 UTC. Later ones are written by `npm run license-price` alone, each with a first day that was still ahead |
 | `appointments`            | The pods that are moderators or attestors, and the pods that may stake for validator or masterPod: one row per appointment, revoked rows kept |
 | `notifications`           | What the phone polls; read, never deleted; twenty-four kinds, the newest the three of a business pod (2026-11-29, section 39); `seq`, each row's running number from the counter `notification_seq` (section 34) |
 | `security_images`         | Encrypted images of both buckets, each with the id of its bucket key; append-only |
@@ -376,7 +390,7 @@ Since 2026-11-29 it has `BUSINESS_RP_ID`, whose default is the value of
 | `TIMESTAMP_WINDOW_SECONDS` | `120`                   | Allowed clock difference on a signed request, each way           |
 | `MAX_IMAGE_BYTES`          | `10485760`              | Largest image, decoded                                           |
 | `MAX_IMAGES_PER_REQUEST`   | `5`                     | Images per bucket request                                        |
-| `VALIDATOR_URLS`           | `http://localhost:3001` to `3005` | The validators asked for the DAO stake list, comma-separated, tried in order; on the servers the doormen's URLs (the wallet's list) |
+| `VALIDATOR_URLS`           | `http://localhost:3001` to `3005` | The validators asked for the DAO stake list, comma-separated, tried in order; on the servers the doormen's URLs (the wallet's list); since section 40 the first three of the list are also asked what the spending accounts of a business pod paid into the fund |
 | `DAO_PROPOSE_MIN_VOTES`    | `1`                     | The least DAO votes (whole staked anos) a pod needs in the snapshot to post a proposal |
 | `DAO_PROPOSAL_PERCENT`     | `15`                    | The percent of all DAO votes a pending proposal needs in support to go to a vote; at most 100 |
 | `DAO_PASS_PERCENT`         | `50`                    | For must be more than this percent of the votes cast; at most 99, so a tie fails |
@@ -460,6 +474,7 @@ src/
   alerts/            the security alerts (section 25): the eight routes of a pod's list, /list-alert-settings to /keep-alert-phone, and the validators' /report-waiting-transfers; the four alert tables' queries; alert-events.js, raiseAlert() for the bell's row and the messages; alert-words.js, the emails in English and Thai; email.js, the call to the email company; push.js, the scrambling of a notification for one phone; alert-sender.js, the sending and what comes off after its month, every minute; validator-keys.js, the validators' public keys
   vouching/          /search-usernames, /send-vouch-request, /list-vouch-requests, /approve-vouch-request, /decline-vouch-request
   business/          the business pods (section 39): a business pod's /request-business-vouch and the moderators' /list-business-vouch-requests, /approve-business-pod, /decline-business-pod; the checks of a business's facts for /create-anopod and the business of /check-anopod-status; the business_pods table's queries, with findCaseFacts, what a case page is told of a business pod
+  license/           the business license (section 40): the validators' /check-fund-payment and a business pod's /check-business-license; license-count.js, the arithmetic alone: a calendar month, the price of a day, how many months fit, what a pod's payments bought; fund-payments.client.js, the second outbound call to the validators (what an anos account paid into the fund); the license_prices table's queries, the read of a pod's spending accounts and the write of business_pods.paid_until
   appointments/      the appointments table's queries (section 16): who holds a live appointment as a moderator or an attestor, or as a pod that may stake for validator or masterPod; written only by scripts/appoint.js and scripts/revoke.js
   notifications/     /list-notifications, /mark-notifications-read; notify() for every feature
   security/          the three bucket routes
@@ -473,7 +488,7 @@ src/
   recovery/          /open-recovery-case, /unlock-recovery-pod, /get-recovery-pod, the recovery's six moderator routes, /receive-recovery-share/:caseId, /recover-with-backup-code, /complete-recovery-case, /rotate-backup-code, /store-break-glass-blob; the four recovery tables' queries
   attesting/         the fourteen attestor routes, /list-attestors to /dismiss-attestor-case, and the person's /list-my-cases, /get-my-case, /share-lookup-id, /add-dispute-evidence; the five attestation tables' queries; account-signatures.js, the validators' any-two-pairs rule
   break-glass/       the nine break-glass routes, the person's /file-break-glass-moves and /list-my-break-glass-moves and the attestors' /list-break-glass-cases to /dismiss-break-glass-case; the two break-glass tables' queries
-  dao/               the six DAO voting routes, /create-dao-proposal to /list-dao-votes; the three DAO tables' queries; validators.client.js, the one outbound call to the validators (the DAO stake read); snapshot.js, one weight per pod; dao-clock.js, the expiry, the flip and the close every minute
+  dao/               the six DAO voting routes, /create-dao-proposal to /list-dao-votes; the three DAO tables' queries; validators.client.js, the first of the two outbound calls to the validators (the DAO stake read; the second is in license/); snapshot.js, one weight per pod; dao-clock.js, the expiry, the flip and the close every minute
 
   health/            GET /health: status, uptime, database round trip
   middleware/        404 and the central error handler
@@ -493,6 +508,7 @@ scripts/
   small-selfies/     the one-time job that makes the stored selfies small (section 24): small-selfies.js, with a package.json and a package-lock.json of its own for sharp
   stickers.js        puts the stickers of the wallet's chat into the database, with a look run that writes nothing and a write run (section 28)
   joy-files.js       puts Joy's two files into the database, with a look run that writes nothing and a write run (section 35)
+  license-price.js   prints the record of prices of the business license, writes one price whose first day is still ahead, or takes such a price out again (section 40)
   make-alert-push-key.js  makes this server's key for the phones' delivery services (section 25)
 docs/
   schemas.md         the specification: tables, routes, objects, client crypto, variables
