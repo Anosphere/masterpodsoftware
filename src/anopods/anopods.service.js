@@ -1,3 +1,4 @@
+import { countNewPosts } from '../anobox/anobox.service.js';
 import { findLiveRole } from '../appointments/appointments.queries.js';
 import { find as findChallenge, take as takeChallenge } from '../auth/challenges.queries.js';
 import { insertBusinessPod } from '../business/business-pods.queries.js';
@@ -338,15 +339,21 @@ export async function checkUsername(body) {
  * null; the wallet's Stake for list reads it. business (spec 39.6) is null
  * for a personal anoPod; for a business pod it is the business's facts,
  * where its vouching by the moderators stands and, since spec section 40,
- * until when its license is paid.
+ * until when its license is paid. anoBoxNew (spec section 42) is how many
+ * posts arrived in the caller's anoBox since the caller last opened it,
+ * counted to 100 at the most: the number on the wallet's menu. A post
+ * that the caller moved or deleted counts as seen with every post before
+ * it, so the number is exactly how many posts of the anoBox have a
+ * running number above the caller's mark.
  */
 export async function status(anopod) {
-  const [vouchCount, seeds, buckets, role, business] = await Promise.all([
+  const [vouchCount, seeds, buckets, role, business, anoBoxNew] = await Promise.all([
     countVouches(anopod.anopodId),
     seedStatus(anopod.anopodId),
     countBucketRows(anopod.anopodId),
     findLiveRole(anopod.anopodId),
     businessStatusOf(anopod),
+    countNewPosts(anopod),
   ]);
   return ok(200, {
     anopodId: toHex(anopod.anopodId),
@@ -360,6 +367,7 @@ export async function status(anopod) {
     bucketTwoImages: buckets.bucketTwoImages,
     bucketTwoInfos: buckets.bucketTwoInfos,
     business,
+    anoBoxNew,
   });
 }
 

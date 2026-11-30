@@ -57,7 +57,12 @@ export async function findAccountOf(accountId, db = pool) {
  * /create-listing locks it too, before it counts the pod's open listings
  * (2026-11-20, spec section 23). So do /add-alert-email and
  * /add-alert-phone, before they count the emails and the phones of the
- * pod's security alerts (2026-11-21, spec section 25).
+ * pod's security alerts (2026-11-21, spec section 25). And so do five
+ * routes of the anoBox (spec section 42): /create-anobox-folder before
+ * it counts the pod's folders, and /move-anobox-post, /delete-anobox-post,
+ * /rename-anobox-folder and /delete-anobox-folder before they read or
+ * write a post's place or a folder, so that two of one pod's requests
+ * about its posts and folders come one after the other.
  */
 export async function lockPod(client, anopodId) {
   await client.query('SELECT 1 FROM anopods WHERE anopod_id = $1 FOR UPDATE', [anopodId]);

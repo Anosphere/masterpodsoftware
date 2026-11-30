@@ -146,7 +146,7 @@ export async function upsertAbout(client, anopodId, about) {
   );
 }
 
-/** `followerId` follows the site of `anopodId` from now on; a pod that follows it already stays as it is. */
+/** `followerId` follows the site of `anopodId` from now on; a pod that follows it already stays as it is. The row's from_seq, where the follow begins for the follower's anoBox (spec section 42), is not named here: the trigger site_follows_set_from_seq sets it. */
 export async function insertFollow(client, anopodId, followerId) {
   await client.query(
     `INSERT INTO site_follows (anopod_id, follower_anopod_id) VALUES ($1, $2)

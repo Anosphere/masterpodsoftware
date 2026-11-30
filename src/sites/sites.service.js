@@ -153,7 +153,11 @@ async function namedSite(anopod, body) {
 /**
  * POST /follow-site (setup). Body { anopodId }. The caller follows the
  * site from now on. Nobody is asked and nobody is told: a business site is
- * public. A caller who follows it already gets the same answer.
+ * public. A caller who follows it already gets the same answer. Since
+ * spec section 42 the site's posts of after this moment arrive in the
+ * caller's anoBox: the row's from_seq, which a trigger sets, says where
+ * the follow begins. A post of before it does not arrive, also not when
+ * the caller followed the site once before.
  */
 export async function follow(anopod, body) {
   const { siteId, result } = await namedSite(anopod, body);
@@ -162,7 +166,12 @@ export async function follow(anopod, body) {
   return ok(200, { anopodId: toHex(siteId), following: true, followers: await countFollowers(siteId) });
 }
 
-/** POST /unfollow-site (setup). Body { anopodId }. The caller no longer follows the site; a caller who did not gets the same answer. */
+/**
+ * POST /unfollow-site (setup). Body { anopodId }. The caller no longer
+ * follows the site; a caller who did not gets the same answer. Since spec
+ * section 42 the site's posts are gone from the caller's anoBox with the
+ * row. A post that the caller moved into a folder stays in its folder.
+ */
 export async function unfollow(anopod, body) {
   const { siteId, result } = await namedSite(anopod, body);
   if (result) return result;

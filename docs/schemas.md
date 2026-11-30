@@ -86,6 +86,15 @@ backup code, backup code rotation, several passkeys, several sessions).
   `site_posts` and `business_reports`, and two have `created_at` only,
   `site_post_pictures` and `site_follows`. Those two are no exception:
   a row of either is written and deleted and never changed. 41.2.)
+  (Since 2026-11-30, section 42, the three tables of the anoBox each
+  have `updated_at` with the trigger, `anobox_folders`, `anobox_posts`
+  and `anobox_marks`: a folder is renamed, a post's row goes to another
+  folder, and a mark is raised. And `site_follows` gets a fourth column,
+  `from_seq`, with a trigger of its own, `site_follows_set_from_seq`,
+  which sets the column in the row before the row is written. So no
+  route changes a row of `site_follows`, and the table still has
+  `created_at` only. The one `UPDATE` that the table ever sees is the
+  anoBox block's own fill of the rows of before. 42.2.)
 - Errors are `{ error: '<reason>' }` with `400` for a bad shape or value,
   `401` for anything wrong with the signature or the session, `403` for a
   caller who may not do this, `404` for a thing that does not exist, `409`
@@ -118,6 +127,14 @@ backup code, backup code rotation, several passkeys, several sessions).
   report about a business, which the moderators read. And a site hands
   the business's kind and country to every such anoPod, 41.3. The
   registration number is on no site.)
+  (Since 2026-11-30, section 42, three things of a pod's own reach this
+  server in the clear and are kept readable, so the sentence "Everything
+  a pod keeps private reaches the server as ciphertext" does not hold
+  for them: a pod's folders with their names, which post the pod moved
+  into which folder or deleted from its anoBox, and how far the pod has
+  seen its anoBox. None of them is public and none is for the
+  moderators: they are the pod's own, and no route hands them to anybody
+  else. 42.1.)
 
 ## 2. Who may call what
 
@@ -159,6 +176,13 @@ picture (41.5). Ten are at level setup: `/list-sites`, `/get-site`,
 last four answer a site's own business pod alone. And the level
 `moderator` has three more: `/list-business-reports`,
 `/close-business-report` and `/take-down-site-post` (41.7).)
+(Since 2026-11-30, section 42, there are eight more routes, and the
+table above does not hold them either. All eight are at level setup, for
+every pod at that level: `/list-anobox` (42.3), `/mark-anobox-seen`
+(42.4), `/list-anobox-folders`, `/create-anobox-folder`,
+`/rename-anobox-folder` and `/delete-anobox-folder` (42.5), and
+`/move-anobox-post` and `/delete-anobox-post` (42.6). The other levels
+get no route.)
 
 ## 3. Request signing and the session
 
@@ -226,6 +250,15 @@ to `business_pods` by an `ALTER TABLE`. 40.8.)
 `business_pods` that way, `ano_check_from`, and it makes a third
 sequence, `site_post_seq`. Its five new tables come as every new table
 does. 41.2.)
+(Since 2026-11-30, section 42, it adds a column to `site_follows` that
+way, `from_seq`, fills it once in the rows that are there by an
+`UPDATE`, and then sets it `NOT NULL`. It makes a trigger with its
+function, which sets that column at an insert, one more index on
+`site_posts`, and two functions that are no trigger's,
+`anobox_count_new` and `anobox_newest`: the first two reads that this
+server's code calls by name and that stand in the schema file and not in
+the code. No fourth sequence. Its three new tables come as every new
+table does. 42.2.)
 
 ```sql
 -- Refuses UPDATE and DELETE on append-only tables.
@@ -937,6 +970,20 @@ the pictures of the posts, at most four for a post. `site_follows`
 holds who follows which site. `business_reports` holds the reports that
 people send about a business, and how a moderator closed each. All of
 it is in the clear. The tables and their columns are in 41.2.)
+(Since 2026-11-30, section 42, a row of `site_follows` also holds
+`from_seq`, where the follow begins for the follower's anoBox, set by a
+trigger at the insert. And `site_posts` has one more index,
+`site_posts_newest_idx`. 42.2.)
+
+### anobox_folders, anobox_posts, anobox_marks
+
+(Since 2026-11-30, section 42, there are three more tables, the
+anoBox's. `anobox_folders` holds a pod's own folders, each with its
+name. `anobox_posts` holds a row for one pod and one post, and only for
+a post that the pod moved into a folder or deleted from its anoBox; it
+holds no copy of a post. `anobox_marks` holds one number for each pod,
+how far the pod has seen its anoBox. All of it is in the clear, and all
+of it is the pod's own. The tables and their columns are in 42.2.)
 
 ## 5. Routes
 
@@ -963,6 +1010,12 @@ body, `/site-post-picture/<post id>/<number>` (none, 41.5). The others:
 41.5); `/report-business` (setup, 41.7); and the moderators'
 `/list-business-reports`, `/close-business-report` and
 `/take-down-site-post` (41.7).)
+(Since 2026-11-30, section 42, eight more routes are told in section 42
+and have no entry here, all at level setup: `/list-anobox` (42.3);
+`/mark-anobox-seen` (42.4); `/list-anobox-folders`,
+`/create-anobox-folder`, `/rename-anobox-folder` and
+`/delete-anobox-folder` (42.5); and `/move-anobox-post` and
+`/delete-anobox-post` (42.6).)
 
 A "profile" in an answer is
 `{ anopodId, username, firstName, lastName, vouched, isSeed, isSuperSeed }`;
@@ -1168,6 +1221,11 @@ for a business pod.)
 (Since 2026-11-29, section 40, the `business` of a business pod has two
 more fields, `paidUntil` and `active`: until when the pod's license is
 paid, as its row has it, and whether that moment is still ahead, 40.7.)
+(Since 2026-11-30, section 42, the answer has one more field,
+`anoBoxNew`: how many posts of the caller's anoBox have a running number
+above the caller's mark, a whole number from 0 to 100, counted to 100 at
+the most. It is 0, with nothing read, for a pod that has not finished
+its setup. 42.4.)
 
 ### POST /list-notifications (session)
 
@@ -20761,6 +20819,13 @@ reads that were there. A personal anoPod costs no read more: its kind
 is on the row that `requireSession` found. A business pod costs one read
 of its row of `business_pods` and, when a person is named, one of that
 anoPod.
+(Since 2026-11-30, section 42, `status` makes one read more beside
+those: `countNewPosts` in `src/anobox/anobox.service.js`, for
+`anoBoxNew`. For every pod whose setup is complete, a personal anoPod
+among them, it is one call of the database's function
+`anobox_count_new`, which reads `site_follows`, `site_posts` and
+`anobox_marks`. A pod that has not finished its setup costs no read
+more. 42.4.)
 
 ### 39.7 `/get-anopod-id`
 
@@ -21065,6 +21130,12 @@ reports hands all of them, the registration number and the personal
 anoPod among them, to every moderator but the person behind the
 business, while a report about the business is open:
 `/list-business-reports`, 41.7.)
+(Since 2026-11-30, section 42, a third place hands out some of them.
+With each post of a pod's anoBox and of its folders, `/list-anobox`
+hands the business pod's id, its username, the business's name and
+whether the business is "pending anoCheck" or "anoChecked" to the pod
+whose anoBox it is. It hands out neither the kind nor the country, and
+nothing else of the list above. 42.3.)
 
 ### 39.11 The files, what is left as it is, and notes from the build
 
@@ -21328,6 +21399,8 @@ The checks of the plan's 1.1, each with what it printed:
   has 50 tables: `license_prices` is the one more, 40.8.)
   (Since 2026-11-30, section 41, it has 55: the five tables of the
   business sites are the more, 41.2.)
+  (Since 2026-11-30, section 42, it has 58: the three tables of the
+  anoBox are the more, 42.2.)
 - `service-trial.mjs`: the copy's whole app over real HTTP on
   127.0.0.1, with production's two passkey names and four addresses as
   plain settings of the process, passkeys from a device made in Node
@@ -21380,6 +21453,8 @@ The checks of the plan's 1.1, each with what it printed:
   `/check-fund-payment` and `/check-business-license`, 40.9.)
   (Since 2026-11-30, section 41, the app has 138 routes: those 124 and
   the fourteen of the business sites, 41.10.)
+  (Since 2026-11-30, section 42, the app has 146 routes: those 138 and
+  the eight of the anoBox, 42.7.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -21434,6 +21509,11 @@ Beyond 1.1, with nothing kept in the repo:
   `81acdaf44bc6e4e42b55aca238f1535112f1f491cfb8282beb1bc26ebca1bf53`,
   and it makes 55 tables. What the schema line printed with that file
   is in 41.10.)
+  (Since 2026-11-30, section 42, `db/schema.sql` is another file again:
+  2,687 lines, sha256
+  `f9d4a7b3c42b44128265bf80a0faa298597bc458b65a6cc29207be52ae627b53`,
+  and it makes 58 tables. What the schema line printed with that file is
+  in 42.7.)
 
 All of it, 1.1 and beyond, ran once more in one go after this section
 was written and mended, on a fresh scratch copy of the working folder:
@@ -22251,6 +22331,10 @@ after it, 41.2.)
   the line by hand that sets it to NULL takes the site away, with its
   posts and its followers left in their tables, until the pod's License
   page is next read and the count writes the date anew. 41.1.)
+  (Since 2026-11-30, section 42, a site that is taken away by that line
+  keeps its posts in its followers' anoBoxes meanwhile, in the list and
+  in the number alike: the anoBox's reads do not ask whether a business
+  pod has a site. 42.1.)
 - The comment of the table `business_pods` gains one clause, that a row
   also holds until when the pod's license is paid.
 
@@ -22262,6 +22346,8 @@ nothing. A database has 50 tables with it, where it had 49, and
 `business_pods` has 15 columns, where it had 14 (40.9 has it as tried).
 (Since 2026-11-30, section 41, a database has 55 tables with the
 business sites block, and `business_pods` has 16 columns. 41.2.)
+(Since 2026-11-30, section 42, a database has 58 tables with the anoBox
+block; `business_pods` keeps its 16 columns. 42.2.)
 
 The order of a deploy is the one of 39.8: the schema file first, on the
 database, and only then the code. The code of before this section names
@@ -22552,6 +22638,8 @@ The checks of the plan's 1.1, each with what it printed:
   PostgreSQL was stopped afterwards.
   (Since 2026-11-30, section 41, a database made from `db/schema.sql`
   has 55 tables, 41.2.)
+  (Since 2026-11-30, section 42, a database made from `db/schema.sql`
+  has 58 tables, 42.2.)
 - `count-check.mjs`, the arithmetic alone, with no database. Its last
   line: "everything as expected", and its print is the planning chat's
   kept print, byte for byte. `addMonths` against a second one written
@@ -22607,6 +22695,9 @@ The checks of the plan's 1.1, each with what it printed:
   later one left, got no row. An empty record got the first price.
   (Since 2026-11-30, section 41, `business_pods` has 16 columns and the
   database 55 tables after the schema file of that section, 41.10.)
+  (Since 2026-11-30, section 42, the database has 58 tables after the
+  schema file of that section, and `business_pods` keeps its 16 columns,
+  42.7.)
 - The whole app, loaded with no server (`createApp()`, with made-up
   database settings and a host that does not exist): 124 routes. On the
   code of 2b4954d: 122. The 124 are the 122 and two more, `POST
@@ -22614,6 +22705,8 @@ The checks of the plan's 1.1, each with what it printed:
   the 122 is missing.
   (Since 2026-11-30, section 41, the app has 138 routes: these 124 and
   the fourteen of the business sites, 41.10.)
+  (Since 2026-11-30, section 42, the app has 146 routes: those 138 and
+  the eight of the anoBox, 42.7.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -22652,6 +22745,11 @@ Beyond 1.1, with nothing kept in the repo:
   tables: `50` and then `55` on a database that this section's file
   built, and `48` and then `55` on one of before section 39. The one
   schema line of the update carries the three blocks. 41.10.)
+  (Since 2026-11-30, section 42, `db/schema.sql` is another file again,
+  2,687 lines, and its schema line prints `58` as its second number of
+  tables: `55` and then `58` on a database that the file of section 41
+  built, and `48` and then `58` on one of before section 39. The one
+  schema line of the update carries the four blocks. 42.7.)
 
 All of it, 1.1 and beyond, ran once more in one go after this section
 was written and mended, and again after the five places were brought in
@@ -22770,6 +22868,11 @@ setting and no new npm package. The redraw program, the AI server's
 program, the validators, the doormen, the signing servers and the
 keyholders are not changed. Nothing above this section changes except
 the items in 41.10.
+(Since 2026-11-30, section 42, the plan after this one is built on this
+server: the anoBox, whose plan is
+`~/Desktop/Z-TestNet/forclaude/anobox-plan-1.md`. This server's part of
+it is section 42. The business pods, the license, the sites and the
+anoBox still go out as one update.)
 
 ### 41.1 What a site is, and who has one
 
@@ -22783,6 +22886,8 @@ they are this server's):
   And then you will receive updates from that business when they post
   updates." This server keeps who follows which site. Where the updates
   arrive is the plan after this one, the anoBox.
+  (Since 2026-11-30, section 42, the updates arrive: a followed site's
+  new posts are in the follower's anoBox. 42.1.)
 - Who reads a site (decision 3): "Public means that every logged-in
   anoPod can read it. For business sites, yes, for personal, no."
 - A site's posts are not encrypted by a wallet (decision 4): "Right,
@@ -22930,6 +23035,10 @@ wrong date back, takes the pod's site away until the pod's License page
 is next read and the count writes the date anew. The site's rows stay
 in their tables meanwhile: the few lines, the posts, the pictures, the
 followers and the reports.
+(Since 2026-11-30, section 42, a site that is taken away this way keeps
+its posts in its followers' anoBoxes meanwhile, in the list and in the
+number alike: the anoBox's reads do not ask whether a business pod has a
+site. 42.1.)
 
 **What a site shows.** It comes from four places: the pod's row of
 `anopods` (the username, and the business's name, which is the row's
@@ -23049,6 +23158,13 @@ CREATE INDEX IF NOT EXISTS business_reports_closed_idx
   ON business_reports (anopod_id, outcome) WHERE outcome IS NOT NULL;
 ```
 
+(Since 2026-11-30, section 42, the business sites block is no longer the
+last thing in `db/schema.sql`: the anoBox block stands after it. And the
+`CREATE TABLE` of `site_follows` has one line more in the file,
+`from_seq BIGINT NOT NULL CHECK (from_seq >= 0)`, after `created_at`, so
+that a fresh database and an upgraded one have the column in the same
+place. 42.2.)
+
 The three tables with `updated_at` each have their trigger,
 `<table>_set_updated_at` (`CREATE OR REPLACE TRIGGER`), which the block
 makes with the table.
@@ -23096,6 +23212,11 @@ back.
   keeps no earlier text.
 - One index beside the two keys, on `(anopod_id, seq DESC)`, for a
   site's list of posts.
+  (Since 2026-11-30, section 42, a second index beside the two keys:
+  `site_posts_newest_idx`, on `(anopod_id, (- seq))` for the posts that
+  stand, which the anoBox's two reads go by. The anoBox's order is the
+  order of `seq` too, the highest first, over all the sites that a pod
+  follows. 42.2.)
 
 **The table `site_post_pictures`**, the pictures of the posts.
 
@@ -23134,6 +23255,17 @@ back.
   person's anoBox holds the posts that a followed site wrote after the
   person began to follow. An unfollow and a new follow start a new
   moment.
+  (Since 2026-11-30, section 42, the table has a fourth column,
+  `from_seq`: the running number of the site's newest post that stood at
+  the moment the follow was written, 0 for a site that had none. A
+  trigger, `site_follows_set_from_seq`, sets it in the row before the
+  row is written, so no route changes a row, and the table still has no
+  `updated_at`. The one `UPDATE` that the table ever sees is the anoBox
+  block's own fill of the rows of before. And the anoBox is built: it
+  holds the site's posts with a running number above `from_seq`, and it
+  does not go by `created_at`. An unfollow takes the site's posts out of
+  the pod's anoBox, the ones in folders stay, and a follow anew gets a
+  new `from_seq` and does not bring the others back. 42.2.)
 
 **The table `business_reports`**, the reports about a business.
 
@@ -23191,6 +23323,9 @@ database that holds business pods, it leaves every row of
 every column the row had, and a second and a third run change nothing.
 A database has 55 tables with it, where it had 50, and `business_pods`
 has 16 columns, where it had 15 (41.10 has it as tried).
+(Since 2026-11-30, section 42, a database has 58 tables with the anoBox
+block, where it had 55 with this one; `business_pods` keeps its 16
+columns. 42.2.)
 
 The order of a deploy is the one of 39.8 and 40.8: the schema file
 first, on the database, and only then the code. The code of before this
@@ -23210,6 +23345,10 @@ picture's address and a business pod's status each answer `500`
 (41.10). That the other reads of a whole row fail there, a validator's
 question about a business pod's payment among them, is read in the
 code.
+(Since 2026-11-30, section 42, a person's status no longer answers `200`
+on every database that lacks a block: the code of section 42 on a
+database without the anoBox block answers `500` for the status of every
+pod whose setup is complete, a person's among them. 42.2 and 42.7.)
 
 ### 41.3 A site as it is handed out, `/list-sites` and `/get-site`
 
@@ -23255,6 +23394,8 @@ The code: `SITE_COLUMNS`, `SITE_JOINS`, `HAS_SITE` and `siteFromRow` in
 the word and `active`, come from one function of
 `src/business/business-pods.queries.js`, `workedOutColumns`, which the
 status and the reports read too (41.8).
+(Since 2026-11-30, section 42, the anoBox's two lists read it too,
+`listAnoBox` and `listFolderPosts`, 42.3.)
 
 **POST /list-sites** (setup), new. Body `{ limit, offset, search,
 followed }`, all optional; a field that is null counts as left out. The
@@ -23347,6 +23488,12 @@ above, the second only when `paid` is asked for.
 **POST /follow-site** and **POST /unfollow-site** (setup), new. Body `{
 anopodId }`: the site. One tap each; nobody is asked and nobody is
 told, because a business site is public.
+(Since 2026-11-30, section 42, an unfollow takes the site's posts out of
+the caller's anoBox, and a follow anew does not bring them back. So by
+the plan of the anoBox the wallet asks once in its confirmation box
+before it sends an unfollow, on a site's page and in the anoBox: there
+it is no longer one tap. A follow stays one tap. The two routes
+themselves ask nobody and tell nobody, as before. 42.2.)
 
 The answers of both, in the order they are checked:
 
@@ -23367,6 +23514,10 @@ The answers of both, in the order they are checked:
   of the row. `followers` is counted after that transaction, in a read
   of its own, so a follow of somebody else that lands in between is in
   the number.
+  (Since 2026-11-30, section 42, the row that a follow writes also gets
+  `from_seq`, from the trigger `site_follows_set_from_seq`, in the same
+  statement. Neither route's code is changed. What a follow and an
+  unfollow do to the caller's anoBox is in 42.2.)
 
 The code: `follow`, `unfollow` and `namedSite` in
 `src/sites/sites.service.js`; `insertFollow`, `deleteFollow` and
@@ -23391,6 +23542,11 @@ The code: `follow`, `unfollow` and `namedSite` in
   was last changed, null for a post whose text was never changed.
 - `takenDown` is true for a post that a moderator took down, which only
   the site's own business pod is handed; it then has no pictures.
+
+(Since 2026-11-30, section 42, a second route hands a post out in this
+form: `/list-anobox`, without `takenDown`, since no removed post is
+handed out there, and with two things added, `site`, the business whose
+site the post is on, and `canGoBack`. 42.3.)
 
 **POST /list-site-posts** (setup), new. Body `{ anopodId, before, limit
 }`: the site; optionally the running number of a post, for the posts
@@ -23655,6 +23811,11 @@ nothing is stored for it, and nothing runs when a date passes.
 | `/delete-site-post` | works: it takes something away and writes nothing new |
 | the pod as a reader | reads and follows other sites and reports another business as before: those routes ask for the level setup alone |
 
+(Since 2026-11-30, section 42, such a pod keeps its anoBox too: the
+eight routes of the anoBox ask for the level setup alone. And a site
+whose license is not paid keeps its posts in its followers' anoBoxes, in
+the list and in the number alike. 42.1.)
+
 - A business pod that has never paid gets the same three `403`. It has
   no site, so every reader gets `404 site not found` for it, and its
   own `/delete-site-post` finds no post.
@@ -23909,6 +24070,10 @@ Three things read them:
 | a site, in `/get-site` and `/list-sites` (41.3) | `anoCheck` | `anoCheckedAt` while the word is `pending`; null once it is `checked` |
 | a report, in `/list-business-reports` (41.7) | `business.anoCheck` | `business.anoCheckedAt`, always |
 
+(Since 2026-11-30, section 42, a fourth thing reads the word: a post of
+a pod's anoBox or of one of its folders, in `/list-anobox`, as
+`site.anoCheck`. It hands out no moment. 42.3.)
+
 **POST /check-anopod-status** (session; section 5, 39.6 and 40.7), as
 it is. The `business` of a business pod's status keeps its fields and
 gets no new one. `anoCheck` and `anoCheckedAt` now follow the three
@@ -24017,6 +24182,9 @@ the user's word after the build's report (the notes below).
   `business_pods`, and three comments there, over the table, of the
   table and of `vouched_at`; and the business sites block at the end,
   behind the comment of `business_pods.paid_until`.
+  (Since 2026-11-30, section 42, the anoBox block stands behind the
+  business sites block, at the file's end, behind the comment of
+  `business_reports.updated_at`. 42.7.)
 - `README.md`, twenty-one places: the opening, which gets one sentence
   and one paragraph; the row of `npm run db:setup`; the sentence on the
   routes that are no `POST`; the rows of the levels none, setup and
@@ -24046,6 +24214,11 @@ far as it is this server's:
   `site_follows` with the moment a pod began to follow, `site_posts.seq`
   and `removed_at`, `/list-site-posts` with the form of a post, and the
   picture by its address.
+  (Since 2026-11-30, section 42, the anoBox is built on this server, and
+  a followed site's new posts arrive in it. It does not go by the moment
+  a pod began to follow: the anoBox block gives `site_follows` a fourth
+  column, `from_seq`, a running number, and a pod's anoBox holds the
+  site's posts above it. 42.2.)
 - No sticker, no like and no comment on a post, and no report of a
   single post. Likes and comments are a later plan.
 - No personal sites, and no paying on a business site.
@@ -24089,6 +24262,12 @@ far as it is this server's:
   site in a day and the one open report of a pod about a business.
 - No timer runs, and this section adds nothing that a wallet reads
   every five seconds.
+  (Since 2026-11-30, section 42, that stays true of this section's
+  routes. The status, which every open wallet asks every five seconds,
+  now also counts the new posts of the caller's anoBox, for each pod
+  whose setup is complete: through the function `anobox_count_new` it
+  reads `site_follows`, `site_posts`, by the new index, and
+  `anobox_marks`. 42.4.)
 - With the image scanner switched off, a post's pictures are stored
   unchecked, as a room's picture is. So the two settings lines of 38.4
   have to be on every masterpod server by the one update.
@@ -24104,6 +24283,9 @@ And what the build leaves as it is:
   keep their words, as 40.9 left them. The sentence of 40.8 on the
   business license block got its clause, by the plan's list. The
   business sites block now stands at the file's end.
+  (Since 2026-11-30, section 42, the anoBox block stands at the file's
+  end, and the sentence of 41.2 on the business sites block got its
+  clause.)
 - The papers count the routes that hand out data. The sentences that
   now say that two routes are a `GET`, and that two answers are not
   JSON, leave aside what the sentences of before left aside when they
@@ -24278,6 +24460,8 @@ The checks of the plan's 1.1, each with what it printed:
   of 9e744ff has 50. This Mac's own PostgreSQL on port 5432 was not
   touched, and `scripts/setup-db.sh` was not run. The scratch
   PostgreSQL was stopped at the build's end.
+  (Since 2026-11-30, section 42, a database made from `db/schema.sql`
+  has 58 tables, 42.2.)
 - `sites-trial.mjs`, run by `run-sites-trial.sh`: the copy's whole app
   over real HTTP on 127.0.0.1, with two stand-ins for the image
   scanner's servers, of which the redraw stand-in draws a picture again
@@ -24366,12 +24550,20 @@ The checks of the plan's 1.1, each with what it printed:
   page, a person's status and a person's notifications answered `200`;
   the list of sites, a picture's address and a business pod's status
   answered `500`; a business pod could still be made there.
+  (Since 2026-11-30, section 42, 55 tables become 58 with the schema
+  file of that section, and the description of such a database has 6,383
+  lines; the kinds stay 28. And a person's status is no longer among the
+  reads that answer `200` on a database that a new block did not reach:
+  the code of section 42 on a database without the anoBox block answers
+  `500` for the status of every pod whose setup is complete. 42.7.)
 - `count-routes.mjs`: the whole app, loaded with no server
   (`createApp()`, with made-up database settings and a host that does
   not exist), has 138 routes, 4 of them by `GET`. On the code of
   9e744ff: 124, 3 of them by `GET`. The 138 are the 124 and the
   fourteen of this section, and none of the 124 is missing. The print
   is the planning chat's kept print, byte for byte.
+  (Since 2026-11-30, section 42, the app has 146 routes, 4 of them by
+  `GET` as before: these 138 and the eight of the anoBox, 42.7.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -24389,6 +24581,9 @@ Beyond 1.1, with nothing kept in the repo:
   copy on a database of before. With the two settings lines the code's
   start line for the image scanner is, letter for letter, the line that
   the plan gives.
+  (Since 2026-11-30, section 42, with the schema file of that section
+  the first number of that look is `58`; `16` and `0` stay. The anoBox's
+  own look at the schema is in 42.7.)
 - The schema line of the deploy, in the form that stops on a wrong
   file, with the number of this step's `db/schema.sql` (2,412 lines,
   sha256
@@ -24402,6 +24597,15 @@ Beyond 1.1, with nothing kept in the repo:
   a database of before section 39, it printed `48` and then `55`: the
   one schema line of the update carries the blocks of sections 39 and
   40 and this section's.
+  (Since 2026-11-30, section 42, `db/schema.sql` is another file again:
+  2,687 lines, sha256
+  `f9d4a7b3c42b44128265bf80a0faa298597bc458b65a6cc29207be52ae627b53`,
+  and the schema line of the one update takes that number. Against a
+  stand-in that the file of section 41 built it printed `OK`, then `55`,
+  then 724 short lines, then `58` and `masterpodsoftware`, and against
+  one of before section 39 `48` and then `58`: the one schema line of
+  the update carries the blocks of sections 39, 40 and 41 and the anoBox
+  block. 42.7.)
 - The headers of a picture's answer, read with `curl` on the copy's
   app, on the database that the HTTP trial left: `Content-Type:
   image/jpeg`, `Content-Length`, `X-Content-Type-Options: nosniff`,
@@ -24485,3 +24689,1643 @@ sentences of this part that tell them, were read by the build alone.
 The second reader also saw one thing that is not this step's: two empty
 lines inside the README's table of levels, there since before, which
 break that table for a Markdown reader. Left as it is.
+
+## 42. The anoBox (2026-11-30)
+
+Design settled 2026-11-27 in the design talk of the business pods
+addition, on 2026-11-29 and 2026-11-30 in the planning of the business
+sites, and on 2026-11-30 in a planning chat of its own, and written as a
+plan (`~/Desktop/Z-TestNet/forclaude/anobox-plan-1.md`, FINAL,
+2026-11-30, on the user's word "Final as it stands"). The work note of
+the plan is
+`~/Desktop/Z-TestNet/forclaude/notes/project-anobox-plan.md`. It is plan
+6 of that addition, whose design is
+`~/Desktop/Z-TestNet/forclaude/business-pods-proposal-1.md`; its part 11
+is the Inbox, which the user calls the anoBox. Where the plan differs
+from that file, the plan's part "Decided" says so, and the file is not
+changed. What it is: every anoPod that has finished its setup has an
+anoBox, the place where the posts of the sites that it follows arrive. A
+post arrives when a followed site writes it, so a pod gets what a site
+posts after the pod began to follow it, the newest first, each post
+whole as on its site. A pod can move a post into a folder of its own,
+move it back, or delete it from its anoBox, and the wallet's menu shows
+how many posts arrived since the pod last opened its anoBox. A post that
+its business deletes, or that a moderator takes down, is gone from every
+anoBox and every folder. The user, 2026-11-27: "So, we will also add
+another tab, called inbox. This is where a person received messages from
+personal sites and business sites that they follow." And: "They'll view
+them here, similar to have facebook works. But instead of being random
+or pre sorted for you, they'll be in order you received, like email."
+Three steps: this server (this section, step 1), the wallet (its spec,
+step 2: one new page, one more entry in every menu with its number, one
+line on Home, and an Unfollow that asks once) and the papers outside the
+two programs (step 3). The wallet's step is built after this one: its
+walk needs this server's code. Nothing of the plan goes live alone. By
+the user's word the business pods, the license, the sites and the anoBox
+are deployed as one update. The plan's section 5 has this plan's part of
+that deploy, and 42.7 has this step's. What this server gets: three new
+tables, one new column of `site_follows` with a trigger that sets it,
+one new index of `site_posts`, two functions of the database for the
+anoBox's two reads, eight new routes in a new folder, and one more
+number in the answer of `/check-anopod-status`. No new setting, no new
+npm package and no new kind of notification. The redraw program, the AI
+server's program, the validators, the doormen, the signing servers and
+the keyholders are not changed. Nothing above this section changes
+except the items in 42.7.
+
+### 42.1 What the anoBox is, what was decided, and who is answered
+
+Decided by the user (the plan's decisions 1 to 11 and 43, as far as they
+are this server's):
+
+- The Inbox (decision 1): "So, we will also add another tab, called
+  inbox. This is where a person received messages from personal sites
+  and business sites that they follow." This plan builds it for the
+  business sites. Personal sites are a later plan, and their posts come
+  into the anoBox with it.
+- Its order (decision 2): "They'll view them here, similar to have
+  facebook works. But instead of being random or pre sorted for you,
+  they'll be in order you received, like email." So this server sorts
+  nothing for anybody: a list's order is the order of the posts' running
+  numbers, the highest first.
+- Folders and delete (decision 3): "The inbox has folders that you can
+  add them to, if you want to move them from your inbox to a saved
+  folder. If you want to delete it, you can delete it." 42.5 and 42.6.
+- Unfollow (decision 4): "If it's a business, you can click to unfollow
+  that business." The route is `/unfollow-site` of 41.4, as it is.
+- The name (decision 5): "1. That sounds good, I do want to add that I
+  want to call the inbox the anoBox." Every sentence that a person reads
+  says anoBox. This server's routes, tables and files say `anobox`.
+- One update (decision 6): "This is all going to roll out together as
+  one big update. So the fee and sites and the business pods will all
+  come live at one time." The anoBox goes out in it too.
+- No line of the design is deleted or changed (decision 7): "Wait, don't
+  go deleting any lines now."
+- The cut (decision 8). The planning chat's pick: "this plan is the
+  anoBox alone, for the business sites. Home gets only the anoBox tile
+  with its number and one line under 'Things to do'. The Home screen's
+  own change (the balance card leaves, three short lists come) stays a
+  plan of its own, and so do paying on a business site, personal sites,
+  likes and comments, and the move of pictures to the buckets." The
+  user: "1.  Your pick."
+- The folders (decision 9). The planning chat's pick: "a person makes
+  folders by name, and there is none at first. A folder can be renamed
+  and deleted, and the posts of a deleted folder go back into the
+  anoBox." The user: "2. agreed." 42.5.
+- What the number counts (decision 10). The planning chat's pick: "the
+  posts that arrived since the person last opened the anoBox. Opening it
+  sets the number to zero. No single post is 'read' or 'unread'." The
+  user: "3. agreed." 42.4.
+- A new post rings nothing else (decision 11). The planning chat's pick:
+  "no row on the Notifications page and no sound. The number on the
+  anoBox is the sign." The user: "4. agreed." So this section has no new
+  kind of notification: the kinds stay twenty-eight.
+- The plan is final (decision 43): "Final as it stands", the user's
+  answer to the planning chat's question "Is the anoBox plan final as it
+  stands?".
+
+The plan's own readings, as far as they are this server's. None of them
+is the user's word. Its points 12 to 16 were told in the planning chat's
+first message and not objected to. Its readings 17 to 42 are details of
+the build, told for the first time with the plan's draft. Five of them
+the planning chat named to the user one by one with the draft, as picks
+of its own, each with the other way: readings 18, 22, 24, 32 and 40. The
+plan became final with all of them in it (decision 43). Of the five,
+readings 18 and 22 are this server's.
+
+- A post is stored once, as before, and a pod's anoBox is worked out
+  when it is asked for (point 15). Three new kinds of rows: a pod's
+  folders; a row for one pod and one post, written only when the pod
+  moves or deletes the post; and one mark for each pod, "seen up to
+  here", kept on this server, so that a phone and a computer show the
+  same number.
+- The number rides on the status read that every wallet makes every five
+  seconds already, and no new request runs on a timer (point 15).
+- An unfollow empties the anoBox of that site: its posts leave at once,
+  and a follow anew does not bring them back; the ones in folders stay.
+  Delete has no trash. The anoBox keeps no copy of a post. A pod that
+  starts to follow a site gets only what the site writes from then on
+  (point 16).
+- Where a follow begins is a number, and the database sets it (reading
+  17). 42.2.
+- One more index on `site_posts`, and the anoBox's two reads are
+  functions of the database that go by it (reading 18, one of the five).
+  42.2.
+- The number is counted to 100 (reading 19). By the plan a wallet draws
+  "99+" from there on.
+- The other numbers, each a constant in this server's code (reading 20):
+  a page of a list is 20 posts, and a request can ask for 1 to 50; a
+  folder's name has 1 to 40 characters; a pod has at most 50 folders.
+- The mark's rules, as far as they are this server's (reading 21): a
+  mark is never lowered and never set above the newest post's number;
+  and a move into a folder and a delete raise the mark to that post's
+  number first. 42.4 and 42.6.
+- A post that cannot go back, and what a folder's delete does to it
+  (reading 22, one of the five). A post in a folder cannot go back to
+  the anoBox when the pod no longer follows its site, or began to follow
+  it again after the post was written. It is kept in its folder alone,
+  and when its folder is deleted it is gone from the pod's lists; the
+  post stays on its site. This server counts those posts for each
+  folder, so that a wallet can say the number before a folder is
+  deleted. It is the one case in which decision 9's "the posts of a
+  deleted folder go back into the anoBox" does not hold. 42.5 and 42.6.
+- A deleted post cannot be brought back (reading 23). This server keeps
+  one small row for it, for good, so that the post does not arrive
+  again.
+- A business pod has an anoBox too, since a business pod can follow
+  another business's site. Its own posts never arrive in it (reading
+  26).
+- Two requests of one pod about its posts and folders come one after the
+  other (reading 34). 42.6.
+- What a folder's name may be (reading 35). 42.5.
+- A business whose license ran out keeps its posts in the anoBoxes, and
+  so does a site that was taken away by hand in the database (reading
+  36).
+- Nobody is told (reading 37). The business learns nothing of what a pod
+  does with a post, and not that somebody unfollowed.
+- The level of all eight routes is setup, as the reads of the sites
+  (reading 38).
+- The schema first (reading 41). 42.2 and 42.7.
+- What the plan's readers found and the plan left as it is (reading 42).
+  42.7.
+
+**What a pod's anoBox is.** No row is written for a follower when a site
+posts. A post is stored once, in `site_posts`, and a pod's anoBox is
+worked out at each read: for each site that the pod follows, the site's
+posts that stand (`removed_at` is null) and have a running number above
+the follow's `from_seq`, without the posts that have a row of the pod in
+`anobox_posts`; the newest first over all the sites. A post with a row
+of the pod in `anobox_posts` is in a folder of the pod's, which the
+row's `folder_id` names, or it is deleted from the pod's anoBox, and
+`folder_id` is null. So three things follow by themselves:
+
+| What happens | What it does to an anoBox |
+| ------------ | ------------------------- |
+| a business deletes a post, or a moderator takes it down | the post is gone from every anoBox and every folder at the next read |
+| a pod unfollows a site | the site's posts are gone from the pod's anoBox, because the follow's row is gone; the ones in folders stay there |
+| a business changes a post's text | the post is read with its new text and with the moment of the change, keeps its number and its place, and is not counted as new again |
+
+And three more. The first two were tried for the list. That the number
+counts such posts too, and the third point, are read in the code: the
+count for the status reads no row of `business_pods`, which a look of
+the build's own showed (42.7), and the eight routes ask for the level
+setup alone.
+
+- A site whose license ran out keeps its posts in its followers'
+  anoBoxes, in the list and in the number alike. It can write no new
+  post (41.6).
+- A site that was taken away by hand, by a `paid_until` that is set to
+  NULL (41.1), keeps them too: the anoBox's reads do not ask whether a
+  business pod has a site. `/get-site` answers `404 site not found` for
+  it meanwhile.
+- A business pod has an anoBox as every anoPod with a finished setup has
+  one, whether its license is paid or not. Its own posts never arrive in
+  it: it cannot follow its own site (41.4).
+
+**Who can read what.**
+
+- A pod's anoBox, its folders and its mark: that pod alone. Every route
+  of this section reads and writes the caller's own things: the caller
+  is the pod of the session, and no request names another pod.
+- The business is told nothing of what a pod does with a post: not that
+  it was moved, not that it was deleted from an anoBox, and not that
+  somebody unfollowed. A site still says how many follow it (41.3).
+- This server's database holds it all in the clear: each pod's folders
+  with their names, which post each pod moved into which folder or
+  deleted from its anoBox, and how far each pod has seen its anoBox.
+  They are the pod's own, and they are no ciphertext: this server keeps
+  them readable, and no route hands them to anybody else. Who follows
+  which site was there before.
+- A post's running number goes to every reader, as before (41.1).
+  `seenSeq` is one of three numbers: a post's number that the pod's own
+  wallet sent; the number of a post that the pod moved or deleted; or,
+  when the wallet sent a number above every post's, the highest `seq` of
+  `site_posts`, removed posts among them (42.4). The third tells a pod
+  how far the counter of all sites' posts has come. A reader of the
+  sites can work that out too, but for the number of a post that was
+  removed.
+
+**The levels.** All eight routes are at the level setup: before anything
+of their own they answer `403 anopod not vouched` to a pod whose
+`vouched` is not set, which for a business pod means that two moderators
+have not approved it yet, and `403 setup not complete` to a pod that has
+not finished its setup. The refusals of a session request (section 3)
+come before both, and so before every answer of a route. A request with
+another pod's signature is refused there, `401 bad signature`. An id in
+a body is 32 bytes in hex, in small or capital letters, or in base64, as
+everywhere (`decodeId`); an id in an answer is small hex. A moment in an
+answer is an ISO string in UTC with milliseconds. A post's running
+number, a mark and a count are whole numbers.
+
+### 42.2 The column, the index, the two functions and the three tables
+
+The anoBox block, the last thing in `db/schema.sql`, behind the business
+sites block, makes three tables, gives `site_follows` one column with
+the trigger that sets it, gives `site_posts` one index, and makes two
+functions that read by that index:
+
+```sql
+CREATE INDEX IF NOT EXISTS site_posts_newest_idx ON site_posts (anopod_id, (- seq)) WHERE removed_at IS NULL;
+
+ALTER TABLE site_follows ADD COLUMN IF NOT EXISTS from_seq BIGINT CHECK (from_seq >= 0);
+
+UPDATE site_follows f
+   SET from_seq = coalesce((SELECT p.seq FROM site_posts p
+                             WHERE p.anopod_id = f.anopod_id AND p.removed_at IS NULL
+                               AND p.created_at <= f.created_at
+                             ORDER BY (- p.seq) LIMIT 1), 0)
+ WHERE f.from_seq IS NULL;
+
+ALTER TABLE site_follows ALTER COLUMN from_seq SET NOT NULL;
+
+CREATE OR REPLACE FUNCTION set_site_follow_from_seq()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW.from_seq IS NULL THEN
+    NEW.from_seq := coalesce((SELECT p.seq FROM site_posts p
+                               WHERE p.anopod_id = NEW.anopod_id AND p.removed_at IS NULL
+                               ORDER BY (- p.seq) LIMIT 1), 0);
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER site_follows_set_from_seq
+  BEFORE INSERT ON site_follows
+  FOR EACH ROW
+  EXECUTE FUNCTION set_site_follow_from_seq();
+
+CREATE TABLE IF NOT EXISTS anobox_folders (
+  folder_id  BYTEA       PRIMARY KEY CHECK (octet_length(folder_id) = 32),
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  name       TEXT        NOT NULL CHECK (char_length(name) BETWEEN 1 AND 40),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS anobox_folders_name_key ON anobox_folders (anopod_id, lower(name));
+
+CREATE TABLE IF NOT EXISTS anobox_posts (
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  post_id    BYTEA       NOT NULL CHECK (octet_length(post_id) = 32),
+  folder_id  BYTEA       CHECK (octet_length(folder_id) = 32),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (anopod_id, post_id)
+);
+
+CREATE TABLE IF NOT EXISTS anobox_marks (
+  anopod_id  BYTEA       PRIMARY KEY CHECK (octet_length(anopod_id) = 32),
+  seen_seq   BIGINT      NOT NULL CHECK (seen_seq >= 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE OR REPLACE FUNCTION anobox_count_new(pod BYTEA, most INTEGER)
+RETURNS INTEGER
+LANGUAGE sql
+STABLE
+SET enable_bitmapscan = off
+SET enable_seqscan = off
+AS $$
+  SELECT count(*)::int
+    FROM (
+      SELECT 1
+        FROM site_follows f
+       CROSS JOIN LATERAL (
+         SELECT 1
+           FROM site_posts p
+          WHERE p.anopod_id = f.anopod_id
+            AND (- p.seq) < - greatest(f.from_seq, coalesce((SELECT m.seen_seq FROM anobox_marks m WHERE m.anopod_id = pod), 0))
+            AND p.removed_at IS NULL
+          ORDER BY (- p.seq)
+          LIMIT most
+       ) above
+       WHERE f.follower_anopod_id = pod
+       LIMIT most
+    ) counted
+$$;
+
+CREATE OR REPLACE FUNCTION anobox_newest(pod BYTEA, below BIGINT, most INTEGER)
+RETURNS TABLE (post_id BYTEA, seq BIGINT, site_id BYTEA, body TEXT, created_at TIMESTAMPTZ, edited_at TIMESTAMPTZ)
+LANGUAGE sql
+STABLE
+ROWS 50
+SET enable_bitmapscan = off
+SET enable_seqscan = off
+AS $$
+  SELECT p.post_id, p.seq, f.anopod_id, p.body, p.created_at, p.edited_at
+    FROM site_follows f
+   CROSS JOIN LATERAL (
+     SELECT sp.post_id, sp.seq, sp.body, sp.created_at, sp.edited_at
+       FROM site_posts sp
+      WHERE sp.anopod_id = f.anopod_id
+        AND (- sp.seq) > - below
+        AND sp.removed_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM anobox_posts x WHERE x.anopod_id = pod AND x.post_id = sp.post_id OFFSET 0)
+      ORDER BY (- sp.seq)
+      LIMIT most
+   ) p
+   WHERE f.follower_anopod_id = pod
+     AND p.seq > f.from_seq
+   ORDER BY p.seq DESC
+   LIMIT most
+$$;
+```
+
+The three tables each have `updated_at` with their trigger,
+`<table>_set_updated_at` (`CREATE OR REPLACE TRIGGER`), which the block
+makes with the table. Every one of the three tables and of their
+columns, the new column of `site_follows` and both functions have their
+`COMMENT ON` in the file. No table has a foreign key, as everywhere. The
+block makes no sequence: the sequences stay three.
+
+**The column `site_follows.from_seq`**, where a follow begins.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `from_seq` | the running number (`site_posts.seq`) of the site's newest post that stood at the moment the follow was written, 0 for a site that had none. The follower's anoBox holds the site's posts with a number above it. Never null and never below 0 (`site_follows_from_seq_check`) |
+
+- The trigger `site_follows_set_from_seq`, with its function
+  `set_site_follow_from_seq`, runs before each insert into
+  `site_follows`. When the insert names no number, it sets the row's
+  `from_seq` to the number of the site's newest standing post, or to 0
+  for a site that has none. `/follow-site` names none: the route's code
+  is as it was (below). The trigger sets the number in the row before
+  the row is written, so no route changes a row of `site_follows`: a
+  follow writes it once, and an unfollow deletes it. The table still has
+  `created_at` alone, by the convention of section 1. The one `UPDATE`
+  that the table ever sees is the block's own fill of the rows of before
+  (below).
+- An insert that names a number keeps it. So a copy of the table's rows
+  into another database, a restore of the data alone, keeps every follow
+  where it began.
+- The trigger passes over a removed post, and that changes nothing: a
+  removed post is handed out nowhere, and no code makes one stand again.
+- The number is exact. `/create-site-post` locks the business pod's row
+  before the post takes its number and holds the lock until the post is
+  committed (41.5). So the posts of one site are committed in the order
+  of their numbers: every post of the site that is committed after the
+  trigger's read has a higher number, and every standing post that was
+  committed before has that number or a lower one. No post falls on the
+  wrong side. Over two sites a post with a lower number can be committed
+  a moment after one with a higher number; 42.4 says what that does to a
+  mark.
+- In the `CREATE TABLE` of `site_follows` (41.2) the column stands after
+  `created_at` and before the key, as `from_seq BIGINT NOT NULL CHECK
+  (from_seq >= 0)`, so that a fresh database and an upgraded one have it
+  in the same place. A database that has the table already gets the
+  column from the three statements above: the `ALTER TABLE` that adds
+  it, the one `UPDATE` that fills it in the rows that are there, and the
+  `SET NOT NULL`.
+- The fill. A follow that was written before the column was there gets
+  the number of the site's newest post of up to the follow's
+  `created_at` that stands on the day of the run. On production no such
+  follow is there when the block first runs, because the sites and the
+  anoBox go out in one update; a database of this Mac or of the rig can
+  hold some. A second run finds no row without a number.
+- Why a number and not a time. 41.2 gave the anoBox the moment of a
+  follow, `created_at`. The rule is kept, and it is written as a number,
+  for two reasons. What every wallet asks every five seconds has to read
+  next to nothing: with a number, the count behind the menu's entry is
+  one look into the index of a site's posts for each site that a pod
+  follows, for the posts above that number. With a time, a pod that has
+  never opened its anoBox and follows a site with many old posts would
+  have every one of them read and compared, every five seconds. And a
+  number is exact, as the point above says.
+
+**POST /follow-site** and **POST /unfollow-site** (setup; 41.4), as they
+are. Neither route's code is changed; their comments are. The row that a
+follow writes now also says where the follow begins, and the database
+sets that by itself. The site's posts of after that moment arrive in the
+caller's anoBox. A post of before it does not arrive, also not when the
+caller followed the site once before. An unfollow deletes the row, as
+before: from that moment the site's posts are in the caller's anoBox no
+more. A post that the caller moved into a folder stays in its folder
+(42.6 says what such a post can still do), and the caller's rows of
+`anobox_posts` are all kept. A follow anew writes a new row with a new
+number, the site's newest standing post of that moment: the posts of
+before do not come back. By the plan the wallet asks once in its
+confirmation box before it sends an unfollow, on a site's page and in
+the anoBox; the two routes themselves ask nobody.
+
+**The index `site_posts_newest_idx`**, on `site_posts (anopod_id, (-
+seq))` for the posts that stand (`WHERE removed_at IS NULL`): a site's
+standing posts, the newest first. It is the index that the anoBox's two
+reads go by, and it is one more entry to write for each new post. A
+removed post gets no entry. The entry that a post had before it was
+removed stays until PostgreSQL has cleaned it away, and a read passes
+over it until then.
+
+The reads that walk a site's posts name `(- seq)`, the number with a
+minus sign, and not `seq` itself, and that is on purpose: no other index
+holds that expression. With plain `seq` PostgreSQL has a second road to
+a site's posts, the index `site_posts_seq_key`, which holds the posts of
+ALL sites by their number. It took that road in a database of few sites,
+and read every site's posts to find the few of one site.
+
+**The two functions**, `anobox_count_new(pod, most)` and
+`anobox_newest(pod, below, most)`: the count of a pod's new posts, which
+`/check-anopod-status` asks for every open wallet every five seconds,
+and the posts of one page of a pod's anoBox. Each walks the index from a
+site's newest post down and stops early: the count after `most` posts in
+all, the list after `most` posts of each followed site. They are the
+first reads that this server's code calls by name and that stand in the
+schema file and not in the code: `countNew` and `listAnoBox` in
+`src/anobox/anobox.queries.js` call them. Every other read that a route
+asks for is a statement of the code. And they are the first functions of
+the schema file that are no trigger's. A trigger's function reads too:
+the block's own looks up a site's newest standing post at every follow,
+by the same index and with no setting.
+
+They are functions for one reason: a function can carry a setting of
+PostgreSQL that holds for that function's own read and for nothing else
+on the server. Each carries two, `enable_bitmapscan = off` and
+`enable_seqscan = off`. Whether a read really stops early is
+PostgreSQL's choice. Without the two settings it is free to gather ALL
+of a site's posts above a number first, through a list of the index's
+entries (a bitmap) or by reading the whole table, and to sort them,
+whenever it expects that to cost a little less than the walk. It did so
+in databases of many small sites and one busy one. The two settings
+forbid nothing: they make those two ways look very dear to PostgreSQL,
+and it takes the walk of the index. It is said here plainly because it
+is the one place of this server where a read is steered.
+
+The two reads were written four times before PostgreSQL's choice was the
+same in every database that was tried. Each earlier way was fast in most
+shapes of a database and slow in one. The plan's part "How the two reads
+are written" tells the four, and the numbers below are the planning
+chat's:
+
+| Way | How the two reads were written | Where it was slow |
+| --- | ------------------------------ | ----------------- |
+| the first | by the plain running number, `seq` | in a database of few sites, where PostgreSQL took the index of all sites' posts: 7.1 milliseconds for the count of a pod that follows one quiet site, on 120,030 posts of 32 sites |
+| the second | by `(- seq)`, with an `ORDER BY` in the count; the count still asked `anobox_posts` for each post | with many small sites and one large one, where all of the large site's posts above the mark were read before the first hundred were counted: 21 milliseconds, on 300,000 posts of 2,001 sites |
+| the third | the test for the pod's own rows taken out of the count, and the list's test kept as a look-up for each post (`OFFSET 0`) | where the average site has fewer than about 300 posts and one site is busy, and PostgreSQL gathered the busy site's posts through a bitmap and sorted them: 19 milliseconds for the count and 49 for a page of fifty, on 300,000 posts of 2,001 sites |
+| the fourth, the one that is built | the third way's statements as two functions of the database, each with the two settings | in no database that was tried: 0.14 milliseconds for the count and 0.62 for the page of fifty, in the database in which the third way was slow |
+
+What the fourth way costs. These two reads are in the schema file, where
+a later change of them is a change of that file. A later version of
+PostgreSQL that finds yet another way to read is not held back by the
+two settings. And one other way is open today and is touched by neither
+setting: the older index of a site's posts, `site_posts_site_seq_idx`,
+with a sort, which reads every post of the site. PostgreSQL did not take
+it in any database that was tried: by its own count it was the dearer of
+the two.
+
+More things in the two statements are there for PostgreSQL and change no
+answer, and the comments in the schema file say so:
+
+- The `ORDER BY` inside the count: with it the walk from a site's newest
+  post down stops at `most`.
+- The `OFFSET 0` in the list's test for the pod's own rows. It keeps the
+  test a look-up for each post that the walk reaches. Put together with
+  the posts in PostgreSQL's own way, the posts lose their order, and all
+  of a site's posts are read before the first is handed out.
+- The place of the follow's `from_seq` in the list: it is held against a
+  post after the walk of each site's newest posts, and not inside it. A
+  site's posts come newest first, so when one is of before the follow,
+  every post after it is too, and nothing is lost. Inside, as a second
+  bound beside `below`, it makes PostgreSQL expect next to no post
+  between the two bounds.
+- `ROWS 50` on `anobox_newest`. It tells PostgreSQL how many rows to
+  expect of the function: 50, the most that `/list-anobox` asks for. It
+  is no bound. Without it PostgreSQL expects a thousand rows of every
+  such function, and plans the statement that calls this one for a
+  thousand.
+- The order in which the statement of `listAnoBox` names its tables:
+  `anopods`, then `business_pods`, then the function, which reads
+  `site_follows`. It is the order in which the schema file locks those
+  tables whole at an update (42.3).
+
+What the two reads still pay for:
+
+- The list passes over the posts at a site's top that the pod itself
+  moved or deleted, one by one. A pod that deleted the newest thousand
+  posts of a site reads a thousand entries to get a page.
+- Both go through each followed site, and the list asks `anobox_posts`
+  once for each post that it reaches. Nothing limits how many sites a
+  pod follows.
+- A removed post has an old entry in the index until PostgreSQL has
+  cleaned it away, and a count passes over those entries.
+
+**The table `anobox_folders`**, a pod's own folders.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `folder_id` | a random id, 32 bytes |
+| `anopod_id` | the pod whose folder it is |
+| `name` | the folder's name as the pod typed it, without the blanks at its ends: 1 to 40 characters, plain text |
+| `created_at`, `updated_at` | when the folder was made, and when it was last renamed, by the trigger `anobox_folders_set_updated_at` |
+
+- One index beside the key, `anobox_folders_name_key`, unique on
+  `(anopod_id, lower(name))`: one pod has no two folders whose names
+  differ only in capital and small letters, as the database's own
+  `lower()` tells them.
+- A row is written by `/create-anobox-folder`, renamed by
+  `/rename-anobox-folder` and deleted by `/delete-anobox-folder`, which
+  takes the folder's rows of `anobox_posts` with it (42.5).
+- A pod has none at first, and at most 50. The route counts them; the
+  table has no such check.
+- The table's check holds the name's length, 1 to 40 characters
+  (`char_length`). What else a name may not be is the route's rule
+  (42.5).
+
+**The table `anobox_posts`**, what a pod did with a post.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `anopod_id` | the pod whose anoBox the row is of |
+| `post_id` | the post: `site_posts.post_id` |
+| `folder_id` | the folder that the pod moved the post into: `anobox_folders.folder_id`. Null for a post that the pod deleted from its anoBox: it is in no list of that pod any more, and stays on its site |
+| `created_at`, `updated_at` | when the row was written, and when it last changed, by the trigger `anobox_posts_set_updated_at` |
+
+- The key is the pod and the post: a pod has at most one row for a post.
+- A row is there only for a post that the pod moved into a folder or
+  deleted from its anoBox. A post that a followed site wrote after the
+  follow began, and that has no row, is in the anoBox itself.
+- Written by `/move-anobox-post` and `/delete-anobox-post` (42.6). A
+  move back to the anoBox deletes the row, so a later move writes a new
+  one. `/delete-anobox-folder` deletes the rows of the posts in its
+  folder (42.5).
+- The row of a deleted post stays for good, also after an unfollow and
+  after the post was removed on its site. Nothing takes a row out by
+  itself.
+- It holds no copy of a post: the post is read from `site_posts`, and
+  one that was removed there is handed out nowhere.
+- No index beside the key. A folder's page and the list of folders read
+  all of a pod's rows: a folder holds what one person put into it by
+  hand.
+
+**The table `anobox_marks`**, how far each pod has seen its anoBox.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `anopod_id` | the pod. It is the key: a pod has one mark |
+| `seen_seq` | the running number (`site_posts.seq`) up to which the pod has seen its anoBox. Never below 0 (`anobox_marks_seen_seq_check`) |
+| `created_at`, `updated_at` | when the pod's first mark was written, and when the mark was last raised, by the trigger `anobox_marks_set_updated_at` |
+
+- One row for each pod whose wallet has sent `/mark-anobox-seen`, or
+  that has moved or deleted a post. A pod without a row has seen
+  nothing: its mark counts as 0.
+- Written by `/mark-anobox-seen` (42.4), and raised by
+  `/move-anobox-post` and `/delete-anobox-post` (42.6). It is never
+  lowered, and never set above the highest number that a post has.
+
+**The rule that ties the marks and the rows together.** No post above a
+pod's mark has a row of that pod in `anobox_posts`. The code keeps the
+rule, not the database: a move into a folder and a delete raise the
+pod's mark to the post's number before they write the post's first row
+(42.6). So the count for the status never asks `anobox_posts`.
+
+Five more places of the file change with the block: the column's line in
+the `CREATE TABLE` of `site_follows` (above), the list of blocks in the
+file's opening comment, one clause in the comment over the business
+sites block, the comment of `site_posts.seq` and the comment of the
+table `site_follows` (42.7).
+
+The block is idempotent: `IF NOT EXISTS` and `OR REPLACE`, an `UPDATE`
+that finds no row without a number the second time, and a `SET NOT NULL`
+that changes nothing on a column that has it. Run on a database that
+holds sites, posts and follows, it leaves every row of `site_follows`,
+`site_posts`, `anopods` and `business_pods` as it was, in every column
+the row had, and a second and a third run change nothing. A database has
+58 tables with it, where it had 55, and `site_follows` has four columns,
+where it had three (42.7 has it as tried). The block does not touch
+`business_pods`, which keeps its 16 columns. The file is applied in the
+role that owns the database, a plain role and no superuser, so the two
+functions are that role's own, as the tables are, and a plain role can
+give a function of its own these two settings (tried, 42.7).
+
+The order of a deploy is the one of 39.8, 40.8 and 41.2: the schema file
+first, on the database, and only then the code. The code of before this
+section names its columns and reads none of the new tables, so it runs
+on a database that has the block: its `/follow-site` writes a row, and
+the trigger gives the row its number (tried, 42.7). The code of this
+section calls `anobox_count_new` at the status of every pod whose setup
+is complete, which every open wallet asks every five seconds, a personal
+anoPod's among them. On a database without the block that call fails
+(`function anobox_count_new(unknown, unknown) does not exist`), and so
+do the reads of the three tables. Tried there: the health page, a
+person's notifications and the list of sites answer `200`, and so does
+the status of a person who has not finished the setup; the status of a
+person whose setup is complete, the anoBox and the folders each answer
+`500` (42.7). So the schema line matters more here than in the sections
+before: without it the status fails, every five seconds, for every open
+wallet of a pod whose setup is complete, where before it failed for a
+business pod's alone.
+
+### 42.3 A post as the anoBox hands it out, and `/list-anobox`
+
+**A post, as it is handed out** by `/list-anobox`:
+
+```
+{ postId, seq, body, pictures: [ { number, width, height } ],
+  createdAt, editedAt,
+  site: { anopodId, username, name, anoCheck, following },
+  canGoBack }
+```
+
+- The first six fields are the post as its own site's list has it
+  (`/list-site-posts`, 41.5): `seq` is the post's running number, `body`
+  the text as it stands now, `pictures` each picture by its number with
+  its width and its height in pixels, and `editedAt` null for a post
+  whose text was never changed. The bytes of a picture are fetched by
+  the picture's address (41.5). The form has no `takenDown`: no removed
+  post is handed out here.
+- `site` is the business whose site the post is on: `anopodId`, the
+  business pod's id, which is the site's id; `username`; `name`, the
+  business's name as two moderators looked at it; and `anoCheck`,
+  `pending` or `checked`, as this server works it out at this read
+  (41.8). `following` says whether the caller follows that site at this
+  moment.
+- `canGoBack` says whether the post stands in the caller's anoBox once
+  it is in no folder: the caller follows its site, and began to before
+  the post was written.
+- In the anoBox's own list `following` and `canGoBack` are true for
+  every post. In a folder's list both are false for a post of a site
+  that the caller no longer follows, and `canGoBack` alone is false for
+  a post of a site that the caller follows anew since after the post.
+- The business's kind and country, its registration number and the
+  person behind it are not in it. Neither is the business's picture: the
+  wallet reads it through `/get-anopod-profile`, as it reads every face
+  (41.1).
+
+A row of `business_pods` that was changed by hand and has no
+`vouched_at` gets null for `anoCheck`, and no error, as on a site
+(41.3).
+
+The code: `postFromRow` and `picturesOf` in
+`src/anobox/anobox.queries.js`.
+
+**POST /list-anobox** (setup), new. Body `{ folderId, before, limit }`,
+all optional; a field that is null counts as left out. Without
+`folderId`: the posts of the caller's anoBox, the newest first. With it:
+the posts that the caller moved into that folder, the newest first.
+`before` is the running number of a post, for the posts older than it;
+`limit` is how many, 20 unless it says another number from 1 to 50. The
+wallet's part is the plan's step 2, which is built after this one. By
+the plan the wallet sends this request when the anoBox page opens, at a
+tap on a chip, at Refresh, at Show and at Show older; nothing sends it
+on a timer.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `folderId` is there and is neither a text nor null |
+| `400 invalid folderId` | `folderId` is a text and no id |
+| `400 invalid before` | `before` is no whole number from 1 up |
+| `400 invalid limit` | `limit` is no whole number from 1 to 50 |
+| `404 folder not found` | the caller has no such folder: nobody has it, or it is another pod's |
+| `200 { posts: [ post ], seenSeq }` | every other case |
+
+- `seenSeq` is the caller's mark as it stands, 0 for a pod that has
+  none: a post with a higher number arrived since the caller last opened
+  the anoBox. The mark is read before the posts. So a post that is
+  written between the two reads is in the list and above the mark, and a
+  page draws it as new.
+- A read marks nothing: only `/mark-anobox-seen` moves the mark (42.4),
+  and a move or a delete of a post (42.6).
+- A page with fewer posts than `limit` is the list's end.
+- A body that is no object is refused by the session's own check, before
+  the route: `400 bad request shape`.
+
+The route writes nothing. How the two lists are read:
+
+- The anoBox's own list. Which posts they are is the database's function
+  `anobox_newest` (42.2), which hands out at most `limit` rows: for each
+  followed site the newest `limit` standing posts below `before` that
+  the caller has not moved or deleted, read from the index, and of them
+  all the newest `limit`. One statement of the code puts each together
+  with the business it is of (`anopods` and `business_pods`) and with
+  its pictures (`site_post_pictures`). One read works through about
+  `limit` posts for each followed site, and through the posts at a
+  site's top that the caller itself moved or deleted.
+- A folder's list: the caller's rows of `anobox_posts` with that folder,
+  each with its post, when the post stands; of them the newest `limit`
+  below `before`. All rows of the folder are read to find them. A post
+  that was removed on its site is left out, and its row stays. A post
+  stays in its folder when the caller no longer follows its site:
+  `following` and `canGoBack` say so.
+- The order of the locks. `db/schema.sql` is run whole, in one
+  transaction, at every update, while this server answers, and some of
+  its statements lock a table whole. Of the tables that the anoBox's
+  reads touch, it locks three whole, in this order: `anopods`,
+  `business_pods`, `site_follows`. Each read of this section takes those
+  three in that order. The statement of the anoBox's list names
+  `anopods` and `business_pods` first, and the function, which reads
+  `site_follows`, takes its locks when it runs; a folder's list names
+  the three in that order too. So a read waits at the first table that
+  an update holds, with nothing held that the update asks for, and the
+  two cannot wait for each other in a ring (tried, 42.7).
+
+The code: `list` and `integerOption` in `src/anobox/anobox.service.js`;
+`listAnoBox`, `listFolderPosts`, `hasFolder` and `seenSeqOf` in
+`src/anobox/anobox.queries.js`.
+
+### 42.4 The mark, `/mark-anobox-seen`, and the status's number
+
+One mark for each pod, kept on this server: the running number up to
+which the pod has seen its anoBox (`anobox_marks.seen_seq`). So a phone
+and a computer show the same number, and opening the anoBox on one
+clears it on the other. No single post is read or unread (decision 10).
+
+**POST /mark-anobox-seen** (setup), new. Body `{ upTo }`: the running
+number of the newest post that the caller's page shows. The caller's
+mark is raised to it. By the plan the wallet sends it by itself, after a
+read of the anoBox's own list that brought a post above the mark.
+
+| Answer | When |
+| ------ | ---- |
+| `400 invalid upTo` | `upTo` is missing or no whole number from 0 up |
+| `200 { seenSeq, anoBoxNew }` | every other case |
+
+- A mark is never lowered: an `upTo` below the mark leaves the mark as
+  it is, and gets the same good answer.
+- A mark is never set above the highest number that a post has, which is
+  the highest `seq` of `site_posts`, removed posts among them, and 0
+  while there is no post. A mark above it would keep posts that are
+  still to come from ever being counted. An `upTo` that is far higher
+  stops there.
+- `seenSeq` is the mark as this request left it. `anoBoxNew` is the
+  number of new posts above the pod's mark as it stands a moment later.
+  For a wallet, which sends the number of the newest post of the anoBox,
+  that is 0 unless a post arrived meanwhile; after a lower `upTo` it is
+  the posts above the mark. By the plan a wallet puts it into its status
+  at once, so that the menu's number is gone before the next status
+  comes.
+- Writes: one statement, the pod's row of `anobox_marks`, its first, or
+  the higher of the two numbers in the place of the one it has (`INSERT
+  ... ON CONFLICT (anopod_id) DO UPDATE SET seen_seq`). The count is a
+  read of its own after it. This route does not lock the caller's row of
+  `anopods`: it is the one route of this section that writes without
+  that lock (42.6).
+- A body that is no object is refused by the session's own check, before
+  the route.
+
+The code: `markSeen` in `src/anobox/anobox.service.js`; `raiseSeen` and
+`countNew` in `src/anobox/anobox.queries.js`.
+
+**POST /check-anopod-status** (session; section 5, 39.6, 40.7 and 41.8),
+one field more. `anoBoxNew`: how many posts of the caller's anoBox have
+a running number above the caller's mark, counted to 100 at the most
+(`NEW_MAX`). By the plan a wallet draws "99+" for 100. Every other field
+is as it was.
+
+- A post that the caller moved into a folder or deleted is not counted:
+  by the rule of 42.2 it is at or below the mark.
+- A pod that has not finished its setup is answered 0, and nothing is
+  read for it: it follows no site (`countNewPosts`).
+- For every other pod it is a sixth read beside the five that were
+  there, in the same `Promise.all`: one call of the function
+  `anobox_count_new` (42.2), which reads `site_follows`, `site_posts`,
+  by the index `site_posts_newest_idx`, and `anobox_marks`, and never
+  `anobox_posts`. For a pod whose mark is up to date it is one look into
+  the index for each followed site, which finds nothing.
+- Every open wallet asks the status every five seconds. So the number
+  reaches a follower's menu within about five seconds of a post, with no
+  request of its own and no timer. Nothing is written for a follower
+  when a site posts, and nobody is notified.
+
+What the number can miss:
+
+- Two sites write side by side, and a post with a lower number can be
+  committed a moment after a post with a higher one. A pod whose page
+  marked the higher one in that moment is handed the other post in the
+  list at its next read, below its mark, and the number never counted
+  it. It takes two followed sites that post within milliseconds of each
+  other, and the pod's page open in that same moment. Left as it is
+  (42.7).
+- A status that a wallet asked for before a mark's answer came can still
+  carry the number of before the mark. By the plan the wallet keeps its
+  own number then, and takes the next status's.
+
+The code: `status` in `src/anopods/anopods.service.js`; `countNewPosts`
+and `NEW_MAX` in `src/anobox/anobox.service.js`; `countNew` in
+`src/anobox/anobox.queries.js`.
+
+### 42.5 The folders
+
+A pod's folders are its own, made by name, and it has none at first
+(decision 9). A folder holds the posts that the pod moved into it.
+
+**A folder, as it is handed out** by `/list-anobox-folders`:
+
+```
+{ folderId, name, posts, cannotGoBack }
+```
+
+- `posts` is how many posts the folder holds that stand on their sites.
+- `cannotGoBack` is how many of those do not stand in the pod's anoBox
+  without their row: the pod does not follow the post's site, or began
+  to only after the post was written. Those are the posts that are gone
+  with the folder when it is deleted (reading 22). By the plan a wallet
+  says that number in its box before a folder is deleted.
+
+**POST /list-anobox-folders** (setup), new. An empty body; the route
+reads nothing of it. The caller's folders, in the order of their names,
+capital and small letters alike.
+
+| Answer | When |
+| ------ | ---- |
+| `200 { folders: [ folder ] }` | always |
+
+- The order is by `lower(name)`, compared by the characters' numbers
+  (`COLLATE "C"`), and then by the folder's id. So it is the same on
+  every server, whatever its own rules for sorting text are.
+- The pod's rows of `anobox_posts` are read once and counted by their
+  folders. A post that was removed on its site is not counted.
+- By the plan the wallet sends it with every read of a list's first page
+  (the page opens, a tap on a chip, Refresh, Show), after a button that
+  changed a folder or that moved or deleted a post in a folder, and when
+  Delete folder is pressed. So a folder's number on a page is always
+  this server's, never the page's own sum.
+
+The code: `listFolders` in `src/anobox/anobox.service.js`, and
+`listFolders` in `src/anobox/anobox.queries.js`, which the service
+imports as `readFolders`.
+
+**A folder's name.** The blanks at the name's ends are taken off, and 1
+to 40 characters have to be left (`folderName`,
+`FOLDER_NAME_MAX_CHARS`).
+
+- A blank at an end is what JavaScript's `trim()` takes off: a space, a
+  tab, a line end, and a line or a paragraph separator among them.
+- Refused, in what is left: a control character, which a line end and a
+  tab are, and a line or a paragraph separator. And a name that is made
+  of blanks and format characters alone, such as zero-width ones.
+- Other characters that show nothing are taken: a folder's name is shown
+  to nobody but its owner.
+- A length is counted in characters, not in bytes and not in the units
+  of a JavaScript string: a character outside the basic plane, such as
+  most emoji, is one character. The table's check counts the same way
+  (`char_length`).
+- Half of such a character never comes this far: a request that holds
+  one has no canonical form, so its signature is refused, `401 bad
+  signature`.
+- "The same name" means: alike but for capital and small letters, as the
+  database's own `lower()` tells them. The code compares no names: the
+  table's unique index does, and the route answers `409` when the write
+  fails on it.
+- A pod can name a folder "anoBox".
+
+**POST /create-anobox-folder** (setup), new. Body `{ name }`.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `name` is missing or no text |
+| `400 invalid name` | a name that is not what it has to be (above) |
+| `403 folder limit reached` | the caller has 50 folders (`FOLDER_LIMIT`) |
+| `409 folder name taken` | the caller has a folder of that name already, capital and small letters alike |
+| `201 { folderId, name }` | the folder is made: its new id, and its name as it was stored |
+
+- Writes, one transaction. With the caller's own row of `anopods` locked
+  (`lockPod`, 17.2), the caller's folders are counted, and at 50 or more
+  nothing is written; then the row of `anobox_folders`. So ten requests
+  at the same moment with room for one make one folder, and nine are
+  refused. The limit of a pod's listings is the model (23.2).
+
+**POST /rename-anobox-folder** (setup), new. Body `{ folderId, name }`:
+a folder of the caller's and its new name, as for a new folder.
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `folderId` or `name` is missing or no text |
+| `400 invalid folderId` | the id is no id |
+| `400 invalid name` | as for a new folder |
+| `404 folder not found` | the caller has no such folder |
+| `409 folder name taken` | another folder of the caller's has that name |
+| `200 { folderId, name }` | every other case |
+
+- A rename to the same name in other letters is taken: the row that
+  changes is the folder's own.
+- Writes, one transaction: the caller's row of `anopods` locked, then
+  the one `UPDATE` of the folder's row. Two renames at the same moment
+  that would swap two names come one after the other, and each is told
+  that its name is taken. Neither ends in an error of the server.
+
+**POST /delete-anobox-folder** (setup), new. Body `{ folderId }`. The
+folder is deleted, and the posts in it are in no folder any more.
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `folderId` is missing or no text |
+| `400 invalid folderId` | the id is no id |
+| `404 folder not found` | the caller has no such folder |
+| `200 { folderId, deleted: true }` | every other case |
+
+- Each post of the folder whose `canGoBack` is true is back in the
+  caller's anoBox, at its old place: its row is gone, and the anoBox is
+  worked out without it.
+- A post whose `canGoBack` is false is in no list of the caller's any
+  more: it is gone with the folder (reading 22). The post stays on its
+  site. The answer does not say how many posts went which way.
+  `/list-anobox-folders` says it beforehand, as `cannotGoBack`.
+- Writes, one transaction: the caller's row of `anopods` locked; then
+  the pod's rows of `anobox_posts` with that folder are deleted, and
+  then the folder's row. A move of a post into that folder at the same
+  moment comes before it or after it, never in between: no post is left
+  in a folder that is gone.
+
+The code: `createFolder`, `renameFolder`, `deleteFolder` and
+`folderName` in `src/anobox/anobox.service.js`; `countFolders`,
+`insertFolder`, `updateFolderName`, `hasFolder` and `deleteFolderRows`
+in `src/anobox/anobox.queries.js`; `lockPod` in
+`src/anos-accounts/anos-accounts.queries.js`; `isUniqueViolation` in
+`src/db/transaction.js`.
+
+### 42.6 A post moved, moved back and deleted
+
+**Which posts a pod holds.** A pod holds a post when the post stands on
+its site and is in the pod's anoBox or in a folder of the pod's
+(`findHeldPost`). In the anoBox means: the pod follows the post's site,
+the post's number is above the follow's `from_seq`, and the pod has no
+row for the post.
+
+| The post | Held | `canGoBack` |
+| -------- | ---- | ----------- |
+| in the pod's anoBox, with no row | yes | true |
+| in a folder, and the pod follows its site since before the post | yes | true |
+| in a folder, and the pod no longer follows its site, or follows it anew since after the post | yes | false |
+| deleted from the pod's anoBox: a row that names no folder | no | |
+| never arrived, and no row: a post of a site that the pod does not follow, or of before the follow | no | |
+| removed on its site, or no such post | no | |
+
+**POST /move-anobox-post** (setup), new. Body `{ postId, folderId }`: a
+post that the caller holds, and the folder it goes into, or `null` for
+back to the anoBox.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `postId` is missing or no text, or `folderId` is neither a text nor null; a `folderId` that is left out is neither |
+| `400 invalid postId` | the post's id is no id |
+| `400 invalid folderId` | `folderId` is a text and no id |
+| `404 folder not found` | the caller has no such folder |
+| `404 post not found` | the caller does not hold the post: no such post stands, the caller deleted it from its anoBox, or it never arrived there |
+| `409 post cannot go back` | `folderId` is null, the post is in a folder, and its `canGoBack` is false |
+| `200 { postId, folderId }` | the post is in that folder, or, for null, in the anoBox; `folderId` is null then |
+
+- A post that is in the anoBox and is moved "back to the anoBox", and a
+  post that is moved into the folder it is in, get the good answer and
+  change nothing.
+- A post can go from one folder into another, also a post whose
+  `canGoBack` is false.
+- A post that goes back stands at its old place in the anoBox: its row
+  is deleted, and the anoBox is worked out without it.
+- A refusal writes no row.
+
+**POST /delete-anobox-post** (setup), new. Body `{ postId }`: a post
+that the caller holds, in the anoBox or in a folder. From then on it is
+in no list of the caller's, and nothing brings it back. The post itself
+stays on its site, and in the anoBox of everybody else who follows that
+site.
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `postId` is missing or no text |
+| `400 invalid postId` | the id is no id |
+| `404 post not found` | as for `/move-anobox-post` |
+| `200 { postId, deleted: true }` | every other case |
+
+- Delete has no trash (reading 23). The row stays for good, with no
+  folder named, so that the post does not arrive again. A second delete,
+  a move and a move back of a deleted post are each `404 post not
+  found`.
+- By the plan the wallet asks once in its confirmation box before it
+  sends a delete. The route asks nobody, and nobody is told.
+
+**The writes of both, and the lock on the pod's own row.** One
+transaction each. First the caller's own row of `anopods` is locked
+(`lockPod`, 17.2): two requests of one pod about its posts and folders
+come one after the other. Five routes of this section take that lock
+before they read or write a post's place or a folder: these two,
+`/rename-anobox-folder` and `/delete-anobox-folder`, and
+`/create-anobox-folder` before it counts. So a delete that was answered
+stays a delete. A delete and a move of the same post at the same moment
+come in one order or the other: every delete is answered `200`, and the
+move is answered `200` when it ran first and `404 post not found` when
+the delete had. Inside the lock, in this order: the folder is looked up,
+the post is looked up, the mark is raised when it has to be (below), and
+the post's row is written, changed or deleted (`INSERT ... ON CONFLICT
+(anopod_id, post_id) DO UPDATE SET folder_id`, or the `DELETE` of the
+row).
+
+**A move and a delete raise the mark.** A post that goes from the anoBox
+into a folder, and a post that is deleted from the anoBox itself, get
+their first row in `anobox_posts`. Before that row is written, the
+caller's mark is raised to the post's number (`raiseSeen`, on the
+transaction's client). Every post up to that number then counts as seen,
+on every site that the pod follows: a pod that does something with a
+post has had the anoBox in front of it. That keeps the rule of 42.2,
+which lets the count for the status leave the pod's own rows unread. A
+move from folder to folder, a move back and the delete of a post that is
+in a folder raise nothing: such a post has its row already.
+
+In a wallet the raise changes nothing, since by the plan the page sends
+its mark right after it has read the anoBox, before a person can press a
+button. It shows only when a mark could not be sent. Three posts
+arrived, the mark failed, and the pod deletes the middle one: the mark
+then stands at that post. The status counts the one newer post, and the
+older one counts as seen with the deleted one, though the pod did
+nothing with it. That is meant.
+
+The code: `movePost` and `deletePost` in `src/anobox/anobox.service.js`;
+`findHeldPost`, `putPostRow`, `deletePostRow`, `hasFolder` and
+`raiseSeen` in `src/anobox/anobox.queries.js`.
+
+### 42.7 The files, what is left as it is, and notes from the build
+
+**The files.** Four new files and eight changed ones, and the two
+papers. All twelve are the plan's. One sentence more in a comment of one
+of them, and two clauses more here, came on the user's word after the
+build's report (the notes below).
+
+- `src/anobox/`, new, in the form of every feature folder.
+  `anobox.queries.js`: the count of the new posts (`countNew`), the mark
+  read and raised (`seenSeqOf`, `raiseSeen`), the anoBox's own list and
+  a folder's (`listAnoBox`, `listFolderPosts`), where a post is for a
+  pod (`findHeldPost`), a post's row written and deleted (`putPostRow`,
+  `deletePostRow`), and the folders listed, looked up, counted, made,
+  renamed and deleted (`listFolders`, `hasFolder`, `countFolders`,
+  `insertFolder`, `updateFolderName`, `deleteFolderRows`). `countNew`
+  and `listAnoBox` call the two functions of the schema file; every
+  other read is a statement there. `anobox.service.js`: the eight
+  routes' checks, the numbers of the feature as constants, and
+  `countNewPosts`, which the status asks. `anobox.handlers.js` and
+  `anobox.router.js`: the eight routes.
+- `src/app.js`: the anoBox router, mounted after the sites router.
+- `src/anopods/anopods.service.js`: the status's sixth read and its new
+  field, `anoBoxNew`, and the comment of `status`.
+- `src/sites/sites.queries.js`: one comment, at `insertFollow`, on who
+  sets the new column. No line of code: `/follow-site` is as it was.
+- Four files by comments alone, each a place that the anoBox leans on or
+  uses: `src/sites/sites.service.js`, the comments of `follow` and of
+  `unfollow`, on what a follow and an unfollow do to an anoBox;
+  `src/sites/posts.service.js` and
+  `src/business/business-pods.queries.js`, one comment each, on the lock
+  around a post's write, which is what makes a follow's number exact;
+  and `src/anos-accounts/anos-accounts.queries.js`, the comment of
+  `lockPod`, which now names the five routes of this section that lock a
+  pod's own row. And on the user's word one sentence more in
+  `src/business/business-pods.queries.js`, in the comment of
+  `workedOutColumns`: `src/anobox/` takes the worked-out columns from
+  there too.
+- `db/schema.sql`, six places: the file's opening comment, whose list of
+  the blocks that alter a table that already exists now names the anoBox
+  block; one clause in the comment over the business sites block; the
+  comment of `site_posts.seq`; the column in the `CREATE TABLE` of
+  `site_follows`; the comment of the table `site_follows`; and the
+  anoBox block at the end, behind the comment of
+  `business_reports.updated_at`.
+- `README.md`, eleven places: the opening, which gets one paragraph; the
+  row of `npm run db:setup`; the row of the level setup; in the
+  Endpoints table eight new rows and the rows of `/check-anopod-status`,
+  `/follow-site` and `/unfollow-site`; the paragraph under that table;
+  in the list of tables three new rows and the row of `site_follows`;
+  and in the Layout a new line `anobox/`.
+- Here: forty-two dated clauses in sections 1, 2, 4, 5, 39, 40 and 41,
+  which the notes below count, one new heading in section 4, and this
+  section.
+
+Nothing else changes: not `package.json`, not `package-lock.json`, not
+`scripts/`, not `network/`, not `joy/shared-memory.md`, not
+`.example.env`, and no file of `src/` beside the eleven above. Three new
+tables, one new column with its trigger, one new index, two functions,
+eight new routes and one more field of the status; no setting, no npm
+package and no kind of notification.
+
+**What is left as it is.** The plan's part "What it does not do", and
+what its readers found and the plan left (its reading 42), as far as
+they are this server's:
+
+- No copy of a post for a pod. A post that its business deletes, or that
+  a moderator takes down, is gone from every anoBox and every folder.
+  The user knows this: it was in the planning chat's first message.
+- An unfollow cannot be taken back. The site's posts leave the anoBox,
+  and a follow anew starts at the site's newest post. The ones in
+  folders stay. All of them are still on the site.
+- Delete has no trash, and a deleted post cannot be brought back into an
+  anoBox. Its row stays in the database for good.
+- A post that cannot go back to the anoBox is kept in its folder alone,
+  and it is gone from the pod's lists when its folder is deleted
+  (reading 22).
+- No earlier posts. A pod that starts to follow a site gets what the
+  site writes from then on. The site's own list has the rest.
+- No single post is read or unread (decision 10). A mark clears the
+  number for every post up to it, and a move or a delete of a post above
+  the mark does the same (42.6).
+- Nothing rings. A new post writes no notification (decision 11).
+- Personal sites' posts are not in it: personal sites are a later plan.
+  `anobox_posts` and `anobox_marks` go by a post's id and by
+  `site_posts.seq`. A personal site's posts get into the anoBox when
+  they have a running number from the same counter, or that plan says
+  how the two lists are put in one order.
+- No likes, comments or stickers on a post, and no report of a post from
+  an anoBox: a report is sent about a business, from its site (41.7).
+- The number can miss a post by a hair (42.4).
+- The number is counted to 100.
+- Nothing limits how many posts a pod keeps in folders, and a folder has
+  no folders inside it. A folder's page and the list of folders read all
+  of that pod's rows of `anobox_posts`.
+- The rows of `anobox_posts` are never taken out by themselves. The row
+  of a deleted post stays for good, also after an unfollow and after the
+  post was removed on its site.
+- Nothing limits how many sites a pod follows, as before this section,
+  and the count and the list go through each followed site. In the
+  planning chat's trial on a database of 1,200,000 posts, for a pod with
+  1,000 follows the count took 0.93 milliseconds, a page of twenty 19
+  and a page of fifty 46.
+- The list passes over the posts at a site's top that the pod itself
+  moved or deleted, one by one. In the same trial a pod with 74,519 rows
+  of its own, all of one site's newest posts, waited 118 milliseconds
+  for a page.
+- The one-time fill of the follows' numbers reads, for each follow of
+  before, every post that its site wrote since. On the real database
+  there is no follow when the block first runs.
+- A follow of a site whose row of `business_pods` is gone from the
+  database would take places on a page of the anoBox that the list then
+  leaves empty, under a number that counts them. No code deletes such a
+  row. Found by the plan's fourth reading of this server's code.
+- A site that was taken away by hand keeps its posts in the anoBoxes
+  meanwhile (42.1).
+- A second window of the same wallet is not kept in step by this server.
+  What one window changed, the other meets at its next request: as a
+  list without the post, or as `404 folder not found` or `404 post not
+  found`.
+- No timer runs on this server for the anoBox, and no wallet reads
+  anything every five seconds that it did not read before: the status
+  has one number more.
+
+And what the build leaves as it is:
+
+- The table of section 2 keeps its rows of before, and section 5 has no
+  entry for the eight routes. The routes stand in 42.3 to 42.6, and
+  section 2 and section 5 each have a dated clause that names them.
+- The table of the columns of `site_follows` in 41.2 keeps its three
+  rows. The fourth column has its clause under that table's points, and
+  its row is in 42.2.
+- The sentences that call an earlier block the last thing in
+  `db/schema.sql` keep their words, as 41.10 left them. The sentence of
+  41.2 on the business sites block got its clause, by the plan's list.
+  The anoBox block now stands at the file's end.
+- 41.2 and 41.5 say of `seq` that over all sites a later post has a
+  higher number. That tells the moment at which a number is taken; it is
+  not this step's to change, and the plan's list has no entry for it. In
+  which order two sites' posts are committed is in 42.2 and 42.4, and in
+  the comment of `site_posts.seq`, which this step words anew.
+- The head of `scripts/setup-db.sh` says that the schema file never
+  changes a table that already exists. That was untrue before this plan,
+  which adds one more column that way. Left as it is, as 41.10 left it.
+- `.example.env` is opened by no chat, and this section has no setting.
+- The database keeps the old words of two comments, those of
+  `site_posts.seq` and of the table `site_follows`, until the schema
+  line of the deploy, which this section needs anyway.
+
+**Notes from the build.**
+
+#### Build 1, the masterpod (2026-11-30)
+
+Built from `~/Desktop/Z-TestNet/forclaude/anobox-plan-1.md`, its section
+1 and its appendix A, on main at a6ff384, the working tree clean, in a
+build chat of its own. No new npm package and no test script in the
+repo. Nothing was deployed, and nothing left this Mac: every call of the
+trials went to 127.0.0.1.
+
+The deploy of this step is a part of the plan's section 5, and it does
+not go out alone: it waits for the one update of the business pods, the
+license, the sites and the anoBox. That update waits until every
+validator runs version 4 (40.9) and until the image scanner is switched
+on (41.10); this plan adds nothing to that list. Its order, after the
+commit is on GitHub's `main`: first the schema line on the leader,
+before any server is restarted with the new code; then, on prod1, prod2
+and prod3, one at a time and the leader last, the pull and the restart,
+and after each restart a look at the new route. This step has no
+settings line and no `npm ci`. Its steps fall together with those of
+sections 39, 40 and 41: one schema line, with the number of the last
+`db/schema.sql`, which is this step's file, and one restart of each
+server. The list of steps, each with what it prints when right, came
+with the build's report.
+
+What the plan left open and how it was decided:
+
+- The code is the plan's, letter for letter, but for one sentence of a
+  comment that came later, on the user's word (below). The plan's own
+  script (`edits.py` in its tools folder) read the nineteen places and
+  the four new files out of the plan and put them into the files of
+  a6ff384: "12 files written: 19 places in 8 files, 4 new files." Every
+  Old stood exactly once. The same script then said of the working
+  folder: "All 12 named files are the original with their places put
+  in." And of the plan against the planning chat's kept list of places:
+  "The same: 12 files, 19 places, letter for letter".
+- The comparison with the tried copy. The planning chat kept the code
+  that ran in its trials as one patch. On a copy of a6ff384 `git apply
+  --check` took the patch, and the twelve files that it makes were the
+  twelve files of the working folder, byte for byte (`cmp`). The build
+  did not read the patch to write anything. Since the user's word on the
+  three places (below), eleven of the twelve are the tried copy's bytes:
+  `src/business/business-pods.queries.js` differs from it in one
+  sentence of a comment.
+- The number and the date. The plan's code cites this section as "spec
+  section 42", and one comment of this server's code names a part: 42.3
+  for a post's form. By the plan the wallet's code names 42.5 for a
+  folder's. The plan says BUILD-DATE for the day: 2026-11-30, the day of
+  this build, which is also the day of the plan's FINAL.
+- The shape of this section is the one of section 41, with the seven
+  parts that the plan numbers. Each request that this server answers
+  stands with its body and its answers as the plan's part "How it works"
+  has them: its request 1 in 42.3, its request 2 and its request 9, the
+  status, in 42.4, its requests 5 to 8 in 42.5, its requests 3 and 4 in
+  42.6, and its request 10, a follow and an unfollow as they are, in
+  42.2. A table of answers here has the route's `400 bad request shape`
+  where a caller can meet one. `/list-anobox-folders` has none.
+  `/mark-anobox-seen` has one in its code (`markSeen`) that can never be
+  reached, so its table leaves it out: a body that is no object is
+  refused by the session's check before the route.
+- The dated clauses: forty-two, each in brackets, each beginning "Since
+  2026-11-30, section 42", the old words beside them unchanged. The
+  plan's list (`documentation-places.md` in its tools folder, part 1.2)
+  names thirty-nine places, and each of them has its clause. Where
+  entries stand together they share one: the two of section 2, the two
+  on the statements of 41.2, the three on the table `site_follows` in
+  41.2, and the two on the upgrade trial in 41.10. That makes
+  thirty-four, one of them under the new heading of section 4. The other
+  six stand at sentences that the list has under "Not sure" and that the
+  planning chat answered at the list's top with a clause: who is handed
+  a business's facts in 39.10 (its point 13), what a `paid_until` that
+  is set to NULL by hand does, in 40.8 and in 41.1 (point 7), the
+  indexes of `site_posts` in 41.2 (point 5), the form of a post in 41.5
+  (point 12), and the sentence of 41.10 on what a wallet reads every
+  five seconds (point 4). That makes forty. The last two came on the
+  user's word, at the two sentences of section 41 that the list does not
+  name (below). By section: 1 (2), 2 (1), 4 (3, one of them under the
+  new heading), 5 (2), 39 (5), 40 (6) and 41 (23).
+- Eleven of the thirty-nine are marked "Dated" in the list: six notes of
+  the build of section 41, two points of its lists of what is left as it
+  is, one line of its list of files, the opening's sentence on the plan
+  after it, and the sentence of 41.2 on what was tried on a database
+  without the block. Each got its clause, as the plan asks and as 41.10
+  did.
+- Six places are marked "Untrue" in the list, five here and one in the
+  README. Each got its clause beside the old words. Two of the six are
+  the same sentence, on what a pod keeps private, in section 1 here and
+  in the README's opening, and the planning chat's answer (point 2)
+  reads those two as incomplete: a pod's folders, what it moved or
+  deleted, and its mark are the pod's own, are handed to nobody else,
+  and are kept readable, so the two sentences do not turn false as a
+  whole.
+- Section 4 got one heading for the three tables, with its clause under
+  it, as the five tables of the sites have one.
+- In `README.md` the rows were changed in place, as that file is kept:
+  it tells what is built today. Its eleven places are the twelve of the
+  list's part 1.1: the two entries on the opening share the one new
+  paragraph.
+- Where the plan's text and the plan's code differ, this section follows
+  the code. The plan's text says that each of the new things has its
+  words in the schema file as a `COMMENT ON`. The three tables, their
+  columns, the new column and the two functions have one; the index and
+  the trigger have their words in the block's opening comment alone. The
+  plan's section 1 names five things of `db/schema.sql`, where its
+  appendix has six places: the sixth is the comment of the table
+  `site_follows`. The plan's text says that `seenSeq` is a post's number
+  that the pod's own wallet sent; by the code it can also be the highest
+  number of all sites' posts (42.1). The answer at the top of the plan's
+  list says that "never changed" stays true of a row of `site_follows`;
+  the plan's code words the table's comment anew, "No route updates a
+  row", because the block's own fill changes the rows of before once,
+  and this section says it the code's way. The plan's part "What was
+  tried" says of a site whose license ran out, and of one that was taken
+  away by hand, that they keep their posts "in the list and in the
+  number alike"; its trial holds the list, and the number stood at 0
+  either way (below). And inside the plan's text one number stands
+  twice: its reading 42 gives 72,638 posts for the page that took 118
+  milliseconds, and the planning chat's kept print gives 74,519. The
+  plan file is not the build's to change, and these were told to the
+  user in the build's report.
+- Three places that the plan and its list name no fix for. This step
+  made each of them say less than is true. In 41.8 here: "Three things
+  read them", with its table of who reads the word. `/list-anobox` is a
+  fourth reader now, as `site.anoCheck`. In 41.3 here:
+  `workedOutColumns`, "which the status and the reports read too". The
+  anoBox's two lists read it too. And in
+  `src/business/business-pods.queries.js`, the comment of
+  `workedOutColumns`, which named `src/sites/` alone as taking the
+  columns from there: `src/anobox/` does so too. The second read found
+  all three (below). The build left each as it was, listed the three in
+  its report and asked in one line. The user, 2026-11-30: "Yes, bring
+  them in line". So the three were brought in line: a dated clause
+  behind the table of 41.8, a dated clause behind the sentence of 41.3,
+  and one sentence more in the comment, with no line of code changed.
+  None of the three is in `db/schema.sql`, so that file's check number
+  and the schema line of the deploy are as they were. Every check below
+  ran again on the final files.
+
+The checks of the plan's 1.1, each with what it printed:
+
+- `git status --short` first, before anything was put in: nothing, on
+  main at a6ff384. (No kept print holds that look: the kept prints begin
+  after the places were put in.) `node --check` on the eleven changed
+  and new files of `src/`: clean, on Node 24.22.0.
+- The kept trials, each from a scratch copy of the working folder, on a
+  PostgreSQL 17.11 that was started for this build alone: a data folder
+  of its own in the build chat's scratch folder, listening on 127.0.0.1
+  port 59731 and nowhere else, with no socket file. A database made from
+  the copy's `db/schema.sql` has 58 tables, and one from the file of
+  a6ff384 has 55. This Mac's own PostgreSQL on port 5432 was not
+  touched, and `scripts/setup-db.sh` was not run.
+- `anobox-trial.mjs`, run by `run-anobox-trial.sh`: the copy's whole app
+  over real HTTP on 127.0.0.1, and beside it the code of a6ff384 on the
+  same database; passkeys from a device made in Node, and requests
+  signed as the wallet signs them. A license is "paid" there by writing
+  the pod's date into its row, and the image scanner is off. 141 lines
+  "ok", none "BAD", and the last line "141 checks, everything as
+  expected". What the 141 hold is in the plan's part "What was tried",
+  point 1. In the order of the trial's parts:
+  - the three tables, the column with its trigger and the index on a
+    fresh database, a comment on each of the three tables, on each of
+    their columns and on the new column, and 58 tables in all;
+  - who is answered: each of the eight routes refuses a pod that is not
+    vouched, a pod that has not finished its setup, and a request with a
+    wrong signature; the status of a pod that has not finished its setup
+    counts nothing;
+  - the anoBox of a pod that follows no site: no post, a mark of 0, and
+    no folder;
+  - what arrives, and from when: a post of before the follow does not
+    arrive, and the follow's row holds the number of the site's newest
+    post; the posts of two followed sites come in one list; a post is
+    handed out as its own site hands it out, with the site's facts
+    added, field for field; a business pod has an anoBox, and its own
+    posts are not in it;
+  - the list in pieces, by `limit` and by `before`, to its end, and each
+    wrong value of each field refused with its own words;
+  - the mark: raised, never lowered, and stopped at the newest post's
+    number; the number in the status and the mark's own answer say the
+    same; a mark is one pod's;
+  - a post that changes on its site: a changed text, a post that its
+    business deletes and a post that a moderator takes down;
+  - the folders: the names that are taken and the names that are
+    refused, the same name in other letters refused for one pod and
+    taken for another, the list in the order of the names, a rename, and
+    another pod's folder "not found" at the rename, at the move and at
+    the folder's delete;
+  - a post moved into a folder, into another, into the same one again
+    and back, and each refusal, with no row written;
+  - a post deleted from an anoBox, and from a folder;
+  - an unfollow and a follow anew: the post in a folder stays and cannot
+    go back, `409 post cannot go back`;
+  - a folder deleted: its posts that can go back are in the anoBox
+    again, and the one that cannot has left with it;
+  - a folder deleted while a post is moved into it, twenty times: no
+    post was ever left in a folder that is gone, and both ways of the
+    race came about;
+  - 49 folders and ten more at the same moment: one is made and nine are
+    refused;
+  - a follow while its site is writing 80 posts: the pod's anoBox holds
+    exactly the posts above the follow's number;
+  - 120 posts arrived, and the status says 100; the list of both sites'
+    posts, read in pieces of fifty, has every post once;
+  - a site whose license ran out, and a site that was taken away by
+    hand: both keep their posts in the anoBox's list. The trial holds
+    the number at 0 before and after, since its pod had seen every post,
+    so it cannot tell whether the number counts them: that is read in
+    the code, and seen in a look of the build's own (below);
+  - the code of a6ff384 on this database: none of the new routes, a
+    status without the number, and a `/follow-site` whose row the
+    trigger gives its number;
+  - a delete and a move of the same post at the same moment, forty
+    times: every delete was answered `200`, and no deleted post was in a
+    list afterwards;
+  - a follow of a site whose newest posts were removed begins at the
+    newest post that stands, and at 0 for a site whose every post was
+    removed;
+  - a move and a delete raise the mark, and in the whole database of the
+    trial no row of `anobox_posts` names a post above its pod's mark;
+  - two renames at the same moment that would swap two names, twenty
+    times: each of the forty was told `409 folder name taken`;
+  - a read of the anoBox, and of a folder, while a second connection
+    holds the three tables as an update of the schema does: the read
+    waited and then answered, and the update never waited for the read.
+- That trial's print against the planning chat's kept print. Parts of it
+  differ from run to run by the trial's own nature: the ids, the
+  moments, the ports, the run's letters in a username, the database's
+  name and the process's number in Node's two warning lines; the order
+  of the server's own log lines of requests that were sent at the same
+  moment; how many such lines there are in the two parts where a delete
+  races a move, which goes by how often each order of the race came
+  about; and how a third race went, the follow that is sent while its
+  site writes 80 posts. With those made the same or left aside, the
+  print is the kept print, line for line. In the first of the build's
+  runs 56 of the 80 posts were answered before the follow was sent, the
+  follow begins at 71, and 23 posts arrived; in the planning chat's kept
+  run 53, 67 and 27.
+- `upgrade-trial.sh`: the copy's schema file on a database that the file
+  of a6ff384 built and in which the code of a6ff384 made four people,
+  two business pods, three posts and two follows over HTTP, one follow
+  written between the first post and the second. Its last line:
+  "everything as expected", and with the ids and the health page's two
+  numbers made the same its print is the kept print, line for line. The
+  file went over the database three times, each time in one transaction,
+  the third time over rows of the three new tables. No row of
+  `site_follows`, `site_posts`, `anopods` or `business_pods` changed in
+  a column it had; 55 tables became 58, and `site_follows` has four
+  columns. The follow that was written between the first post and the
+  second got the first post's number, 1; the follow of a site with no
+  post got 0; one post that was put in by hand, which stood when the
+  follow was written and was removed since, with the highest number of
+  all, was passed over. The upgraded database and one built from the
+  copy's file alone have the same description, line for line (`pg_dump
+  --schema-only`, 6,383 lines). The code of a6ff384 then made the same
+  world once more on the upgraded database, and the trigger gave its
+  follows their numbers, 5 and 0. The new tables and the new column
+  refused a folder with no name, a name of 41 characters, a second
+  folder of the same pod with the same name in other letters, a second
+  row for the same pod and post, a mark below 0, a second mark of the
+  same pod, and a follow's number set to nothing or below 0. A follow
+  that was written with a number of its own kept it. And this section's
+  code on a database that has NOT had the file: the health page, a
+  person's notifications and the list of sites answered `200`, and so
+  did the status of a person who has not finished the setup; the status
+  of a person whose setup is complete, the anoBox and the folders
+  answered `500`.
+- `equal-trial.mjs`: forty small random worlds of forty pods each, made
+  so that the edges meet often. For every pod the count, pages of the
+  list, a walk through all pages, the folders with their numbers, each
+  folder's pages, and where twelve posts are, each held against what the
+  rows themselves say, worked out in plain JavaScript. Its print is the
+  kept print, byte for byte: "40 random worlds of 40 pods each: 122572
+  comparisons of the code's answers with the tables themselves, 0
+  differ". With the word `wrong`, in five worlds, a wrong rule is put
+  into the plain computation on purpose, and the trial finds it: "370 of
+  15314 comparisons differ", the kept print again.
+- `timing.mjs`, three times, the middle one of 21 runs of each read; the
+  numbers are this Mac's, of the first of the build's runs. On 400,000
+  posts of 200 sites, for five pods that each follow all 200, the count
+  took 0.16 to 0.34 milliseconds, a page of twenty posts 2.5 to 4.4, and
+  fifty posts from the middle of the list 5.1 to 9.0. On 120,030 posts
+  of 32 sites of very different sizes the count took 0.14 to 0.20 and a
+  page of twenty 0.32 to 0.58; written the first way, the count took up
+  to 6.9 and the page up to 13. On 300,000 posts of one site of 200,000
+  and 2,000 of 50, with 5,000 pods that have each deleted about 60
+  posts, the count took 0.15 to 0.19, a page of twenty 0.39 to 0.91 and
+  a page of fifty 0.53 to 1.8; as they stood at the plan's second
+  reading, the count took up to 21 and the page of fifty up to 26. Every
+  count of all three stayed under a millisecond, as the plan asks.
+- `shapes-trial.mjs`: thirteen databases, filled one after the other,
+  each with one busy site among many small ones. For five pods in each,
+  the count and three pages of the list were run twice, as a plain
+  statement and through the function, and the plan inside the function
+  was read with PostgreSQL's own module `auto_explain`. Its last line:
+  "everything as expected". In all 260 reads the function walked the
+  index of a site's standing posts and read no more posts than it hands
+  on. Left to choose, PostgreSQL read otherwise in 165 of them, in 10 of
+  the 13 shapes. The numbers of the first of the build's runs: left to
+  choose, up to 101,130 posts for one read, up to 41 milliseconds for a
+  count and 74 for a page; through the functions a count took 0.10 to
+  0.16 milliseconds in every shape, and a page with its businesses and
+  its pictures 0.33 to 0.85. The trial took 78 seconds in that run.
+- `lock-order-trial.mjs`: its print is the kept print, byte for byte.
+  The schema file, run on a database that holds it already, locks 16
+  tables whole, and of the tables that the anoBox's reads touch these,
+  in this order: `anopods`, `business_pods`, `site_follows`. Each of the
+  6 reads takes them in that order. A page of the anoBox takes
+  `anopods`, `business_pods`, `site_post_pictures`, and then, inside its
+  function, `site_follows`, `site_posts`, `anobox_posts`. The count
+  takes `site_follows`, `site_posts`, `anobox_marks`.
+- `count-routes.mjs`: the whole app, loaded with no server
+  (`createApp()`, with made-up database settings and a host that does
+  not exist), has 146 routes, 4 of them by `GET`. On the code of
+  a6ff384: 138, 4 of them by `GET`. The 146 are the 138 and the eight of
+  this section, and none of the 138 is missing. The print is the
+  planning chat's kept print, byte for byte.
+- No walk in the rig: by the plan the walk is the wallet's check, and
+  this server alone has no page to walk.
+
+Beyond 1.1, with nothing kept in the repo:
+
+- The masterpod's two lines of the plan's section 5, which a person
+  pastes on a server at the deploy, each taken from the plan's own text
+  and run against stand-ins. The planning chat's kept trial of those
+  lines needs the wallet too, so the build ran the masterpod's half of
+  it by a script of its own. The look at the schema gave `58`, `4`, `1`,
+  `2` and `0`: the tables, the columns of `site_follows`, the new index,
+  the two functions, and no mark yet. On a database that the schema file
+  did not reach it gave `55`, `3`, `0`, `0` and an error. The look at
+  the new route gave `{"error":"bad request shape"}` from the copy, and
+  a line that begins `{"error":"Not Found"` from the code of a6ff384.
+  The copy on a database of before gave `{"error":"bad request shape"}`
+  too: that look asks no table, so it tells the code and not the schema,
+  which the first look tells.
+- The schema line of the deploy, in the form that stops on a wrong file,
+  with the number of this step's `db/schema.sql` (2,687 lines, sha256
+  `f9d4a7b3c42b44128265bf80a0faa298597bc458b65a6cc29207be52ae627b53`),
+  against a stand-in of the leader: a database owned by the role
+  `masterpodsoftware`, a plain role and no superuser, that the file of
+  a6ff384 built. It printed `OK`, then `55`, then 724 short lines, then
+  `58` and `masterpodsoftware`. With the file of a6ff384 in the new
+  file's place it printed `FAILED`, ended with code 1 and left 55
+  tables. A second run printed the same lines with `58` twice. On a
+  stand-in that the file of df1d026 built, a database of before section
+  39, it printed `48` and then `58`: the one schema line of the update
+  carries the blocks of sections 39, 40 and 41 and this section's.
+  Afterwards `site_follows` had four columns and `business_pods` still
+  16, the two functions were that plain role's own, each with its two
+  settings, and the role's own call of the count answered.
+- A look of the build's own at what the count reads, after the second
+  read (below): on a scratch database that held the schema file and
+  nothing else, in a transaction that was rolled back, with no row of
+  `business_pods` and none of `anopods`, a pod that follows a site of
+  two posts was counted 2 by `anobox_count_new`, and `anobox_newest`
+  handed on both posts. So neither function asks whether a business pod
+  has a site, a paid license or a row at all. The statement of the
+  anoBox's list then leaves out a post whose business has no row, which
+  is the point of the plan's fourth reading above.
+
+The checks of 1.1 ran once on the code alone, before the papers were
+written, and the two lines of the plan and the schema line right after
+them. That first run had one thing bad, in the build's own comparison of
+a print and not in the code: it held the HTTP trial's print against the
+kept print line by line, and three kinds of lines differ from run to
+run: the race's, the order of the server's own log lines, and the run's
+letters in a username. The comparison was mended to make those the same,
+as told above. All of it, 1.1 and beyond, then ran in one go with the
+papers in the working folder, on a fresh scratch copy of it: nothing
+bad. The run after the second read's mends had the same one thing bad
+again, for a fourth kind of line: in that run one round more of a delete
+and a move went the move's way, so the server wrote one log line fewer
+than in the kept print. The comparison was mended once more, to leave
+the number of those lines aside, and held against the prints of every
+run so far. Then all of it ran again: nothing bad. And it ran a last
+time after the three places were brought in line on the user's word, on
+the files as they are committed: nothing bad. In every one of the runs
+each trial itself passed.
+
+Not tried by the build:
+
+- The wallet and the rig. The walk through the new page is the plan's
+  step 2, and it needs this step's code.
+- Nothing on a server, nothing on Linux, nothing through PgBouncer or
+  this server's own doormen, and not PostgreSQL 16, which this server's
+  database servers run: this Mac has 17. That holds for the two
+  functions and their two settings too. By the plan both versions have
+  the two settings, and neither lets a setting of a function outlast the
+  function's call.
+- More than one masterpod of this code at once. Production runs three on
+  one database; every trial ran one of this code, and the HTTP trial one
+  of a6ff384 beside it.
+- A pod with many thousands of moved or deleted posts, and a pod that
+  follows thousands of sites. The kept timing has 500 moved posts and
+  200 followed sites; the larger numbers above are the planning chat's,
+  from a second reader's database that is not kept.
+- What the plan's four readings of this server's code tried beyond the
+  kept trials: the two settings after an error, a cancel or a timeout
+  inside a function; databases that were never analyzed, or just
+  updated; and a dump of the database that comes back through a restore.
+  They are told in the plan's part "What was tried", point 8.
+- The list of folders with fifty folders, for its size.
+- `.example.env`: no chat opens it.
+
+A second read. A second reader, with the code, the plan, the plan's list
+of places and what the checks printed, and with none of the build's
+conclusions, held this section, the forty clauses and the README's
+changed places against the code, the plan and the prints. It found no
+wrong status, no wrong words of a refusal, no wrong order of checks, no
+wrong field, limit, column, key, index or trigger and no wrong number
+from a print. It held the SQL of 42.2 against the schema file line for
+line, and the 21 pieces of the user's words and of the planning chat's
+picks against the plan's part "Decided", letter for letter. It counted
+for itself the clauses and their sections, the README's places, the
+eight routes with their 35 rows of answers, the three tables with their
+columns, keys, checks and indexes, and the files. It found two sentences
+that were false as they stood, ten that said a little more or a little
+less than the code, the plan or a print does, two counts that read
+wrong, three places outside the plan's list that this step leaves short,
+and eight small things. The two false ones: 42.1 said that `seenSeq`
+tells a pod nothing new, where a mark that is sent above every post's
+number stops at the highest number of all sites' posts and is handed
+out; and this part told of a last whole run before that run was made.
+Among the ten: three places said that a row of `site_follows` is never
+changed, where the block's own fill changes the rows of before once;
+42.1 and this part said "tried" of the number for a site whose license
+ran out or that was taken away by hand, where the trial holds that
+number at 0 either way; 42.4 said of every mark that its `anoBoxNew` is
+0 unless a post arrived, which holds for the number that a wallet sends;
+42.2 called the two functions the first reads of the schema file, where
+a trigger's function reads too; and three clauses pointed to this
+section for the 16 columns of `business_pods`, which it did not tell.
+Each was mended before the commit, and the look of the build's own at
+the count came from it. The three places outside the list went to the
+user and were then brought in line (above). What was mended after the
+second read, and the two clauses and the comment that came on the user's
+word, were read by the build alone. The second reader ran no trial, did
+not read the wallet's part of the plan, and read sections 6 to 38 of
+this file by word alone. It also named, as false or loose before this
+step: the head of `scripts/setup-db.sh` (above), one sentence of the
+opening comment of `db/schema.sql` and one of the comment over its
+business sites block, two sentences of the README, and the empty lines
+inside three of the README's tables, of which 41.10 names the two in the
+table of levels. Left as they are.

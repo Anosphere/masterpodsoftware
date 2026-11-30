@@ -9,8 +9,8 @@
 -- idempotent ALTERs of the appointments block and of the recovery,
 -- attestation, marketplace, wallet memory, case chat, seen position,
 -- first key blob, chat change, message edit, Joy search, Joy picture,
--- notification number, Joy upload, business pods, business license and
--- business sites blocks at the end.
+-- notification number, Joy upload, business pods, business license,
+-- business sites and anoBox blocks at the end.
 -- After changing this file, rebuild the local database from scratch with
 --
 --   npm run db:reset
@@ -2253,7 +2253,9 @@ COMMENT ON COLUMN business_pods.paid_until IS 'The date the pod''s license is pa
 -- leaves them in the table, where no route reads them.
 --
 -- site_follows is who follows which site. A follow is one tap and asks
--- nobody: a business site is public.
+-- nobody: a business site is public. (Since spec section 42 a row also
+-- says where the follow begins for the follower's anoBox: from_seq, a
+-- column of the anoBox block.)
 --
 -- business_reports is the reports that people send about a business from
 -- its site. A report is open until one moderator closes it, as upheld or
@@ -2329,7 +2331,7 @@ CREATE OR REPLACE TRIGGER site_posts_set_updated_at
 COMMENT ON TABLE  site_posts            IS 'One row per post of a site (spec section 41), with its text in the clear. Written by /create-site-post. A row is never deleted: the owner''s /delete-site-post and a moderator''s /take-down-site-post write removed_at and removed_by, and no route hands a removed post or its pictures out, but for the owner''s own list, which still shows a post that a moderator took down, without its pictures. Stand-alone; no foreign keys.';
 COMMENT ON COLUMN site_posts.post_id    IS 'Random id, 32 raw bytes. It is part of the address of each of the post''s pictures.';
 COMMENT ON COLUMN site_posts.anopod_id  IS 'The site the post is on: the id of its business pod.';
-COMMENT ON COLUMN site_posts.seq        IS 'The post''s running number: the next value of the counter site_post_seq, taken by the column''s default when the row is written. Over all sites a later post has a higher number. A site''s posts are handed out in the order of this number, the highest first.';
+COMMENT ON COLUMN site_posts.seq        IS 'The post''s running number: the next value of the counter site_post_seq, taken by the column''s default when the row is written. A post that is written later takes a higher number, over all sites. Within one site that is also the order in which the posts are committed (the business pod''s row lock, spec 41.5); over two sites a post with a lower number can be committed after one with a higher number. A site''s posts are handed out in the order of this number, the highest first. Since spec section 42 the number is also where a follow begins (site_follows.from_seq) and what a pod''s mark is held against (anobox_marks.seen_seq).';
 COMMENT ON COLUMN site_posts.body       IS 'The post''s text as the owner typed it, 0 to 5000 characters, plain text. Empty for a post of pictures alone. /edit-site-post replaces it.';
 COMMENT ON COLUMN site_posts.edited_at  IS 'When the text was last changed by /edit-site-post; null for a post that was never changed.';
 COMMENT ON COLUMN site_posts.removed_at IS 'When the post was removed; null while it stands. Set with removed_by (site_posts_removed_check).';
@@ -2361,13 +2363,14 @@ CREATE TABLE IF NOT EXISTS site_follows (
   anopod_id          BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
   follower_anopod_id BYTEA       NOT NULL CHECK (octet_length(follower_anopod_id) = 32),
   created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  from_seq           BIGINT      NOT NULL CHECK (from_seq >= 0),
   PRIMARY KEY (anopod_id, follower_anopod_id),
   CONSTRAINT site_follows_not_own_check
     CHECK (anopod_id <> follower_anopod_id)
 );
 CREATE INDEX IF NOT EXISTS site_follows_follower_idx ON site_follows (follower_anopod_id, created_at DESC);
 
-COMMENT ON TABLE  site_follows                    IS 'Who follows which site (spec section 41), one row per site and follower. Written by /follow-site and deleted by /unfollow-site. A row is never updated. Stand-alone; no foreign keys.';
+COMMENT ON TABLE  site_follows                    IS 'Who follows which site (spec section 41), one row per site and follower. Written by /follow-site and deleted by /unfollow-site. No route updates a row. Since spec section 42 a row also carries from_seq, where the follow begins for the follower''s anoBox: a trigger sets it at the insert, and the anoBox block filled it once in the rows that were there before the column. Stand-alone; no foreign keys.';
 COMMENT ON COLUMN site_follows.anopod_id          IS 'The site that is followed: the id of its business pod.';
 COMMENT ON COLUMN site_follows.follower_anopod_id IS 'The pod that follows it, never the site''s own (site_follows_not_own_check).';
 COMMENT ON COLUMN site_follows.created_at         IS 'When the pod began to follow the site. Set by default, never changed.';
@@ -2410,3 +2413,275 @@ COMMENT ON COLUMN business_reports.closed_by          IS 'The moderator pod that
 COMMENT ON COLUMN business_reports.closed_at          IS 'When the report was closed; null while it is open.';
 COMMENT ON COLUMN business_reports.created_at         IS 'When the report was sent. Set by default, never changed.';
 COMMENT ON COLUMN business_reports.updated_at         IS 'When the row last changed. Maintained by the business_reports_set_updated_at trigger.';
+
+-- ---------------------------------------------------------------------------
+-- The anoBox block (spec section 42): three new tables, one column of
+-- site_follows with the trigger that sets it, one index on site_posts, and
+-- two functions that read by that index.
+--
+-- A pod's anoBox is where the posts of the sites it follows arrive: the
+-- posts that a followed site wrote after the pod began to follow it, the
+-- newest first. Nothing copies a post for a follower. A post is stored
+-- once, in site_posts, and a pod's anoBox is worked out when it is asked
+-- for, from site_follows and site_posts. So a post that its owner deleted
+-- or that a moderator took down is gone from every anoBox at once, and an
+-- unfollow takes a site's posts out of the follower's anoBox.
+--
+-- site_follows.from_seq says where a follow begins: the running number of
+-- the site's newest post that stands at the moment the follow is written,
+-- 0 for a site that has none. The follower's anoBox holds the site's posts
+-- with a number above it. A trigger sets it at the insert, so /follow-site
+-- names no such column. The number is exact, because a site's posts are
+-- written one after the other: /create-site-post locks the business pod's
+-- row before the post takes its number and holds the lock until the post
+-- is committed (spec 41.5), so every post of the site that is committed
+-- after the trigger's read has a higher number. A removed post never
+-- stands again, so it does not matter that the trigger passes it over.
+--
+-- site_posts_newest_idx is the index that the anoBox's reads go by: a
+-- site's standing posts, the newest first. It is on (anopod_id, (- seq))
+-- and gets no entry for a removed post. The reads that walk a site's
+-- posts name (- seq), the number with a minus sign, and not seq itself,
+-- and that is on purpose: no other index holds that expression, so
+-- PostgreSQL cannot take site_posts_seq_key for them, which holds the
+-- posts of ALL sites by their number. With plain seq it took that index
+-- in a database of few sites, and read every site's posts to find the
+-- few of one site.
+--
+-- anobox_count_new and anobox_newest are those two reads: the count of a
+-- pod's new posts, which /check-anopod-status asks for every open wallet
+-- every five seconds, and one page of a pod's anoBox. Each walks the
+-- index from a site's newest post down and stops after a few posts. They
+-- are functions, and not statements of the code as every other read of
+-- this server is, for one reason: a function can carry a setting. Each
+-- carries enable_bitmapscan = off and enable_seqscan = off, which hold
+-- for that function's own read and for nothing else. Without them
+-- PostgreSQL is free to gather ALL of a site's posts above a number
+-- first, through a bitmap of the index or by reading the whole table,
+-- and to sort them, whenever it expects that to cost a little less; it
+-- did so in databases of many small sites and one busy one, for a busy
+-- site's posts of years. The two settings forbid nothing: they make those
+-- two ways look very dear to PostgreSQL. One more way to gather all of a
+-- site's posts is touched by neither, the index site_posts_site_seq_idx
+-- with a sort. PostgreSQL has not been seen to take it: there it has to
+-- read every post of the site, where the walk reads a few, and it counts
+-- that as the dearer of the two.
+--
+-- anobox_folders is a pod's own folders, each with a name.
+--
+-- anobox_posts holds a row for one pod and one post only when the pod did
+-- something with the post: moved it into a folder (folder_id is set), or
+-- deleted it from its anoBox (folder_id is null). A post that a followed
+-- site wrote after the follow began, and that has no row, is in the anoBox
+-- itself. Moving a post back to the anoBox deletes its row.
+--
+-- anobox_marks is one number for each pod, "seen up to here": the running
+-- number of the newest post that the pod's anoBox held when the pod last
+-- opened it, or of a newer post that the pod has moved or deleted since.
+-- /check-anopod-status counts the posts of a pod's anoBox above it, for
+-- the number on the wallet's menu.
+--
+-- One rule ties the two together, and the code keeps it, not the
+-- database: no post above a pod's mark has a row of that pod in
+-- anobox_posts. A move into a folder and a delete raise the pod's mark to
+-- the post's number before they write the post's first row; every post up
+-- to that number then counts as seen, on every site the pod follows. So
+-- the count for the status never asks anobox_posts.
+--
+-- The code of before this block names its columns and reads none of the
+-- new tables, so it runs on a database that has the block: its
+-- /follow-site writes a row, and the trigger gives the row its number.
+-- The code of this block reads from_seq, the three tables and the two
+-- functions, so the block goes onto a database before that code runs. Stand-alone:
+-- no foreign keys. Idempotent: IF NOT EXISTS and OR REPLACE, an UPDATE
+-- that finds no row without a number the second time, and a SET NOT NULL
+-- that changes nothing on a column that has it.
+-- ---------------------------------------------------------------------------
+
+CREATE INDEX IF NOT EXISTS site_posts_newest_idx ON site_posts (anopod_id, (- seq)) WHERE removed_at IS NULL;
+
+ALTER TABLE site_follows ADD COLUMN IF NOT EXISTS from_seq BIGINT CHECK (from_seq >= 0);
+
+-- A follow that was written before the column was there gets its number
+-- from its own moment: the site's newest post of up to then that stands
+-- on the day of this run.
+UPDATE site_follows f
+   SET from_seq = coalesce((SELECT p.seq FROM site_posts p
+                             WHERE p.anopod_id = f.anopod_id AND p.removed_at IS NULL
+                               AND p.created_at <= f.created_at
+                             ORDER BY (- p.seq) LIMIT 1), 0)
+ WHERE f.from_seq IS NULL;
+
+ALTER TABLE site_follows ALTER COLUMN from_seq SET NOT NULL;
+
+-- Gives a new follow the running number of the site's newest standing
+-- post. An insert that names a number of its own keeps it: so a copy of
+-- the table's rows into a new database (a restore of the data alone)
+-- keeps every follow where it began.
+CREATE OR REPLACE FUNCTION set_site_follow_from_seq()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW.from_seq IS NULL THEN
+    NEW.from_seq := coalesce((SELECT p.seq FROM site_posts p
+                               WHERE p.anopod_id = NEW.anopod_id AND p.removed_at IS NULL
+                               ORDER BY (- p.seq) LIMIT 1), 0);
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER site_follows_set_from_seq
+  BEFORE INSERT ON site_follows
+  FOR EACH ROW
+  EXECUTE FUNCTION set_site_follow_from_seq();
+
+COMMENT ON COLUMN site_follows.from_seq IS 'Where the follow begins (spec section 42): the running number (site_posts.seq) of the site''s newest post that stood at the moment the follow was written, 0 for a site that had none. The follower''s anoBox holds the site''s posts with a number above it. Set by the site_follows_set_from_seq trigger at the insert when the insert names no number, and /follow-site names none; never changed. A row that was there when the column was added got the number of the site''s newest post of up to its created_at that stood on that day.';
+
+CREATE TABLE IF NOT EXISTS anobox_folders (
+  folder_id  BYTEA       PRIMARY KEY CHECK (octet_length(folder_id) = 32),
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  name       TEXT        NOT NULL CHECK (char_length(name) BETWEEN 1 AND 40),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS anobox_folders_name_key ON anobox_folders (anopod_id, lower(name));
+
+CREATE OR REPLACE TRIGGER anobox_folders_set_updated_at
+  BEFORE UPDATE ON anobox_folders
+  FOR EACH ROW
+  WHEN (OLD.* IS DISTINCT FROM NEW.*)
+  EXECUTE FUNCTION set_updated_at();
+
+COMMENT ON TABLE  anobox_folders            IS 'The folders of a pod''s anoBox (spec section 42), one row per folder. A pod makes its own folders, by name, and has none at first. Written by /create-anobox-folder, renamed by /rename-anobox-folder, deleted by /delete-anobox-folder, which takes the folder''s rows of anobox_posts with it. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anobox_folders.folder_id  IS 'Random id, 32 raw bytes.';
+COMMENT ON COLUMN anobox_folders.anopod_id  IS 'The pod whose folder it is.';
+COMMENT ON COLUMN anobox_folders.name       IS 'The folder''s name as the pod typed it, without the blanks at its ends: 1 to 40 characters, plain text, with no control character and no line or paragraph separator in it, and not made of blanks and format characters alone. One pod has no two folders whose names differ only in capital and small letters, as the database''s lower() tells them (anobox_folders_name_key).';
+COMMENT ON COLUMN anobox_folders.created_at IS 'When the folder was made. Set by default, never changed.';
+COMMENT ON COLUMN anobox_folders.updated_at IS 'When the folder was last renamed. Maintained by the anobox_folders_set_updated_at trigger.';
+
+CREATE TABLE IF NOT EXISTS anobox_posts (
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  post_id    BYTEA       NOT NULL CHECK (octet_length(post_id) = 32),
+  folder_id  BYTEA       CHECK (octet_length(folder_id) = 32),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (anopod_id, post_id)
+);
+
+CREATE OR REPLACE TRIGGER anobox_posts_set_updated_at
+  BEFORE UPDATE ON anobox_posts
+  FOR EACH ROW
+  WHEN (OLD.* IS DISTINCT FROM NEW.*)
+  EXECUTE FUNCTION set_updated_at();
+
+COMMENT ON TABLE  anobox_posts            IS 'What a pod did with a post of its anoBox (spec section 42), one row per pod and post, and only for a post that the pod moved into a folder or deleted from its anoBox. A post that a followed site wrote after the follow began, and that has no row here, is in the pod''s anoBox itself. Written by /move-anobox-post and /delete-anobox-post, which raise the pod''s mark (anobox_marks) to the post''s number before a post''s first row is written: no post above a pod''s mark has a row here. A move back to the anoBox deletes the row, and so does /delete-anobox-folder for the rows of its folder. It holds no copy of a post: the post is read from site_posts, and one that was removed there is handed out nowhere. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anobox_posts.anopod_id  IS 'The pod whose anoBox the row is of.';
+COMMENT ON COLUMN anobox_posts.post_id    IS 'The post: site_posts.post_id.';
+COMMENT ON COLUMN anobox_posts.folder_id  IS 'The folder the pod moved the post into: anobox_folders.folder_id. Null for a post that the pod deleted from its anoBox: it is in no list of that pod any more, and stays on its site.';
+COMMENT ON COLUMN anobox_posts.created_at IS 'When the row was written: the pod moved or deleted the post and had no row for it. A move back to the anoBox deletes the row, so a later move writes a new one. Set by default, never changed.';
+COMMENT ON COLUMN anobox_posts.updated_at IS 'When the row last changed: the post went to another folder, or was deleted. Maintained by the anobox_posts_set_updated_at trigger.';
+
+CREATE TABLE IF NOT EXISTS anobox_marks (
+  anopod_id  BYTEA       PRIMARY KEY CHECK (octet_length(anopod_id) = 32),
+  seen_seq   BIGINT      NOT NULL CHECK (seen_seq >= 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE OR REPLACE TRIGGER anobox_marks_set_updated_at
+  BEFORE UPDATE ON anobox_marks
+  FOR EACH ROW
+  WHEN (OLD.* IS DISTINCT FROM NEW.*)
+  EXECUTE FUNCTION set_updated_at();
+
+COMMENT ON TABLE  anobox_marks            IS 'How far each pod has seen its anoBox (spec section 42), one row per pod that has sent /mark-anobox-seen, or has moved or deleted a post. /check-anopod-status counts the posts of the pod''s anoBox with a running number above seen_seq: the number on the wallet''s menu. Written by /mark-anobox-seen, and raised by /move-anobox-post and /delete-anobox-post to the number of a post that gets its first row in anobox_posts, so that no post above a pod''s mark has a row of that pod there. A pod without a row has seen nothing. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anobox_marks.anopod_id  IS 'The pod.';
+COMMENT ON COLUMN anobox_marks.seen_seq   IS 'The running number (site_posts.seq) up to which the pod has seen its anoBox. Raised by /mark-anobox-seen, and by a move and a delete of a post above it; never lowered, and never above the highest number a post has.';
+COMMENT ON COLUMN anobox_marks.created_at IS 'When the pod''s first mark was written. Set by default, never changed.';
+COMMENT ON COLUMN anobox_marks.updated_at IS 'When the mark was last raised. Maintained by the anobox_marks_set_updated_at trigger.';
+
+-- The count of a pod's new posts, to `most` at the most: the standing
+-- posts of the sites the pod follows that have a running number above the
+-- follow's from_seq and above the pod's mark. It does not ask whether the
+-- pod moved or deleted one of them: by the code's rule no post above a
+-- pod's mark has a row of that pod in anobox_posts. The ORDER BY in the
+-- part is there for PostgreSQL and not for the answer: with it the walk
+-- from a site's newest post down stops at `most`. For a pod whose mark is
+-- up to date it is one look into the index for each followed site.
+CREATE OR REPLACE FUNCTION anobox_count_new(pod BYTEA, most INTEGER)
+RETURNS INTEGER
+LANGUAGE sql
+STABLE
+SET enable_bitmapscan = off
+SET enable_seqscan = off
+AS $$
+  SELECT count(*)::int
+    FROM (
+      SELECT 1
+        FROM site_follows f
+       CROSS JOIN LATERAL (
+         SELECT 1
+           FROM site_posts p
+          WHERE p.anopod_id = f.anopod_id
+            AND (- p.seq) < - greatest(f.from_seq, coalesce((SELECT m.seen_seq FROM anobox_marks m WHERE m.anopod_id = pod), 0))
+            AND p.removed_at IS NULL
+          ORDER BY (- p.seq)
+          LIMIT most
+       ) above
+       WHERE f.follower_anopod_id = pod
+       LIMIT most
+    ) counted
+$$;
+
+-- One page of a pod's anoBox: the newest `most` posts with a running
+-- number below `below`, over all the sites the pod follows, the newest
+-- first, each with the site it is on. For each followed site the newest
+-- `most` standing posts that the pod has not moved or deleted are read
+-- from the index, and the newest `most` of them all are kept. The posts at
+-- a site's top that the pod itself moved or deleted are passed over one
+-- by one.
+--
+-- Two things in it are there for PostgreSQL and change no answer. The
+-- OFFSET 0 keeps the test for the pod's own rows a look-up for each post
+-- that the walk reaches: put together with the posts in PostgreSQL's own
+-- way, the posts lose their order, and all of a site's posts are read
+-- before the first is handed out. And the follow's from_seq is held
+-- against a post after the walk, not inside it: a site's posts come
+-- newest first, so when one is of before the follow, every post after it
+-- is too, and nothing is lost; inside, as a second bound beside `below`,
+-- it makes PostgreSQL expect next to no post between the two bounds.
+--
+-- ROWS tells PostgreSQL how many rows to expect of the function: 50,
+-- which is the most that /list-anobox asks for. It is no bound. Without
+-- it PostgreSQL expects a thousand rows of every such function, and
+-- plans the statement that calls this one for a thousand.
+CREATE OR REPLACE FUNCTION anobox_newest(pod BYTEA, below BIGINT, most INTEGER)
+RETURNS TABLE (post_id BYTEA, seq BIGINT, site_id BYTEA, body TEXT, created_at TIMESTAMPTZ, edited_at TIMESTAMPTZ)
+LANGUAGE sql
+STABLE
+ROWS 50
+SET enable_bitmapscan = off
+SET enable_seqscan = off
+AS $$
+  SELECT p.post_id, p.seq, f.anopod_id, p.body, p.created_at, p.edited_at
+    FROM site_follows f
+   CROSS JOIN LATERAL (
+     SELECT sp.post_id, sp.seq, sp.body, sp.created_at, sp.edited_at
+       FROM site_posts sp
+      WHERE sp.anopod_id = f.anopod_id
+        AND (- sp.seq) > - below
+        AND sp.removed_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM anobox_posts x WHERE x.anopod_id = pod AND x.post_id = sp.post_id OFFSET 0)
+      ORDER BY (- sp.seq)
+      LIMIT most
+   ) p
+   WHERE f.follower_anopod_id = pod
+     AND p.seq > f.from_seq
+   ORDER BY p.seq DESC
+   LIMIT most
+$$;
+
+COMMENT ON FUNCTION anobox_count_new(BYTEA, INTEGER) IS 'How many posts of a pod''s anoBox have a running number above the pod''s mark, counted to the second argument at the most (spec section 42): the number on the wallet''s menu, which /check-anopod-status asks for. It walks site_posts_newest_idx for each followed site and never asks anobox_posts. It carries two settings that keep PostgreSQL to that walk.';
+COMMENT ON FUNCTION anobox_newest(BYTEA, BIGINT, INTEGER) IS 'One page of a pod''s anoBox (spec section 42): the newest posts below a running number, at most as many as the third argument says, over all the sites the pod follows, without the posts that the pod moved or deleted. Read by /list-anobox. It walks site_posts_newest_idx for each followed site, and carries two settings that keep PostgreSQL to that walk.';

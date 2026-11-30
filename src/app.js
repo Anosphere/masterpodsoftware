@@ -1,6 +1,7 @@
 import cors from 'cors';
 import express from 'express';
 import { alertsRouter } from './alerts/alerts.router.js';
+import { anoboxRouter } from './anobox/anobox.router.js';
 import { anopodsRouter } from './anopods/anopods.router.js';
 import { anosAccountsRouter } from './anos-accounts/anos-accounts.router.js';
 import { attestingRouter } from './attesting/attesting.router.js';
@@ -59,6 +60,7 @@ export function createApp() {
   app.use(businessRouter); // owns a business pod's /request-business-vouch and the moderators' /list-business-vouch-requests, /approve-business-pod, /decline-business-pod
   app.use(licenseRouter); // owns the two routes of the business license: the validators' /check-fund-payment and a business pod's /check-business-license
   app.use(sitesRouter); // owns the fourteen routes of the business sites: thirteen from /list-sites to /take-down-site-post, and GET /site-post-picture/:postId/:number
+  app.use(anoboxRouter); // owns the eight routes of the anoBox, /list-anobox to /delete-anobox-folder
   app.use(securityRouter); // owns /add-to-security-bucket-one, /add-to-security-bucket-two, /list-security-records
   app.use(chatRouter); // owns the eighteen chat routes, /create-chat-room to /get-chat-public-keys
   app.use(stickersRouter); // owns /list-stickers and GET /sticker-picture/:set/:number

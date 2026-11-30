@@ -149,7 +149,10 @@ export async function create(anopod, body) {
   // The write. The scan can take its seconds, so the license and the
   // day's count are read once more here, with the pod's row locked: two
   // posts of one site come one after the other at this lock, and the
-  // hundred holds for posts that are sent at the same moment too.
+  // hundred holds for posts that are sent at the same moment too. Since
+  // spec section 42 the anoBox leans on it as well: the lock is taken
+  // before the post takes its running number and is held until the
+  // commit, and that is what makes a follow's from_seq exact.
   const postId = randomId();
   return withTransaction(async (client) => {
     const row = await lockBusinessPod(client, anopod.anopodId);

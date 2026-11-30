@@ -40,7 +40,8 @@ const ANO_CHECK_WINDOW = "interval '3 months'";
  * second approval, vouched_at, or, once a report about the business was
  * upheld (spec section 41), from ano_check_from. src/sites/ reads a site's
  * row with a join and takes the columns from here, so the rule stands in
- * one place.
+ * one place. Since spec section 42 src/anobox/ does the same for the
+ * business above a post.
  */
 export function workedOutColumns(prefix = '') {
   const checkedAt = `coalesce(${prefix}ano_check_from, ${prefix}vouched_at) + ${ANO_CHECK_WINDOW}`;
@@ -115,7 +116,11 @@ export async function findBusinessPod(anopodId, db = pool) {
  * two of them at the same moment come one after the other and the second
  * sees what the first wrote. Since spec section 41 the write of a site's
  * post and the closing of a report about the business lock the row this
- * way too (src/sites/).
+ * way too (src/sites/). Since spec section 42 a follower's anoBox leans
+ * on the lock around a post's write: it is taken before the post takes
+ * its running number and held until the post is committed, so a site's
+ * posts are committed in the order of their numbers, and the number a
+ * follow begins at (site_follows.from_seq) is exact.
  */
 export async function lockBusinessPod(client, anopodId) {
   const { rows } = await client.query(`SELECT ${COLUMNS} FROM business_pods WHERE anopod_id = $1 FOR UPDATE`, [anopodId]);
