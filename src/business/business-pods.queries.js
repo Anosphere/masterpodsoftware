@@ -14,6 +14,11 @@ import { toHex } from '../util/ids.js';
  * date the pod is paid until. It is read here with every row and written
  * by src/license/license.queries.js.
  *
+ * And it holds ano_check_from (spec section 41): the moment the three
+ * months of "pending anoCheck" run from once a report about the business
+ * was upheld. It is read here with every row and written here, by
+ * restartAnoCheck, for src/sites/reports.service.js.
+ *
  * Reads take an optional `db` (a client inside a transaction; the pool by
  * default). Writes take the transaction's client first.
  */
@@ -21,18 +26,35 @@ import { toHex } from '../util/ids.js';
 /**
  * How long a vouched business pod is "pending anoCheck" before it is
  * "anoChecked" (spec 39.6), as PostgreSQL adds it to the time of the second
- * approval. Nothing runs on that day: both columns below are worked out
- * each time a row is read.
+ * approval or, since spec section 41, to ano_check_from when a report
+ * about the business was upheld. Nothing runs on that day: both columns
+ * below are worked out each time a row is read.
  */
 const ANO_CHECK_WINDOW = "interval '3 months'";
+
+/**
+ * The columns that are worked out at every read of a business_pods row,
+ * for a statement that reads the table under `prefix` ('' for the table
+ * alone, 'b.' for a join that names it b): ano_checked_at and ano_checked
+ * (spec 39.6), and active (spec section 40). The three months run from the
+ * second approval, vouched_at, or, once a report about the business was
+ * upheld (spec section 41), from ano_check_from. src/sites/ reads a site's
+ * row with a join and takes the columns from here, so the rule stands in
+ * one place.
+ */
+export function workedOutColumns(prefix = '') {
+  const checkedAt = `coalesce(${prefix}ano_check_from, ${prefix}vouched_at) + ${ANO_CHECK_WINDOW}`;
+  return `${checkedAt} AS ano_checked_at,
+       coalesce(now() >= ${checkedAt}, false) AS ano_checked,
+       coalesce(now() < ${prefix}paid_until, false) AS active`;
+}
 
 const COLUMNS = `anopod_id, kind, country, registration_number,
        person_anopod_id, requested_at,
        first_approved_by, first_approved_at, second_approved_by, vouched_at,
        declined_by, declined_at, created_at, updated_at,
-       vouched_at + ${ANO_CHECK_WINDOW} AS ano_checked_at,
-       coalesce(now() >= vouched_at + ${ANO_CHECK_WINDOW}, false) AS ano_checked,
-       paid_until, coalesce(now() < paid_until, false) AS active`;
+       paid_until, ano_check_from,
+       ${workedOutColumns()}`;
 
 /**
  * A business_pods row in camelCase. Byte columns stay Buffers.
@@ -40,7 +62,9 @@ const COLUMNS = `anopod_id, kind, country, registration_number,
  * is not vouched; anoChecked says whether that moment has come. paidUntil
  * is the date the pod's license is paid until (spec section 40), null for
  * a pod that has bought nothing; active says whether that date is still
- * ahead, by the database's clock at the read.
+ * ahead, by the database's clock at the read. anoCheckFrom is the moment
+ * the three months run from once a report about the business was upheld
+ * (spec section 41), null for a business that no upheld report names.
  */
 function businessRow(row) {
   return {
@@ -62,6 +86,7 @@ function businessRow(row) {
     anoChecked: row.ano_checked,
     paidUntil: row.paid_until,
     active: row.active,
+    anoCheckFrom: row.ano_check_from,
   };
 }
 
@@ -88,7 +113,9 @@ export async function findBusinessPod(anopodId, db = pool) {
  * The same row on `client`, locked until the transaction ends, or null. A
  * request, an approval and a decline each read the row this way first, so
  * two of them at the same moment come one after the other and the second
- * sees what the first wrote.
+ * sees what the first wrote. Since spec section 41 the write of a site's
+ * post and the closing of a report about the business lock the row this
+ * way too (src/sites/).
  */
 export async function lockBusinessPod(client, anopodId) {
   const { rows } = await client.query(`SELECT ${COLUMNS} FROM business_pods WHERE anopod_id = $1 FOR UPDATE`, [anopodId]);
@@ -139,6 +166,16 @@ export async function writeDecline(client, anopodId, moderatorId) {
      WHERE anopod_id = $1`,
     [anopodId, moderatorId],
   );
+}
+
+/**
+ * Starts the pod's three months again on `client` (spec section 41): the
+ * moment they run from becomes now. Called when a moderator upholds a
+ * report about the business. A pod that was "anoChecked" is "pending
+ * anoCheck" again from this moment, for three months.
+ */
+export async function restartAnoCheck(client, anopodId) {
+  await client.query('UPDATE business_pods SET ano_check_from = now() WHERE anopod_id = $1', [anopodId]);
 }
 
 /**

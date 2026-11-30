@@ -26,9 +26,9 @@ const server = app.listen(env.port, () => {
   // Who answers Joy, the wallet's AI, and with which model, or that she
   // is off (src/joy/joy.answer.js, spec section 36).
   console.log(whoAnswersJoy());
-  // Whether a public room's picture is drawn again and judged before it is
-  // stored, and where the two servers are called (src/pictures/scanner.js,
-  // spec section 38).
+  // Whether a public room's picture and the pictures of a site's post are
+  // drawn again and judged before they are stored, and where the two
+  // servers are called (src/pictures/scanner.js, spec sections 38 and 41).
   console.log(whetherPicturesAreScanned());
   // The two names a passkey is checked under (src/auth/webauthn.js, spec
   // section 39): a personal anoPod's and a business pod's.

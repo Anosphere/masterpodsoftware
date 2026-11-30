@@ -13,6 +13,10 @@ import { isObject } from './is-object.js';
  * picture that is uploaded for a public room is not the one that is
  * stored: its type is the type of the bytes as they are sent, and on a
  * pass the JPEG that the redraw server drew from them is stored.
+ * A picture of a site's post (spec section 41) is plaintext too and goes
+ * the same way: with the scanner on, the redrawn JPEG is stored. It is
+ * the second picture, after a sticker's, that does not leave this server
+ * inside JSON: GET /site-post-picture hands out its bytes.
  */
 
 /** The three content types a pod may upload. */
@@ -65,7 +69,8 @@ export function encodeImage(row) {
  * Since 2026-11-28 (spec section 38) the image scanner also asks it about
  * the JPEG that the redraw server hands back, with the calling route's
  * own most pixels a side, and does not send the reason back
- * (src/pictures/scanner.js).
+ * (src/pictures/scanner.js). Also for each picture of a site's post
+ * (spec section 41), which is stored in the clear.
  */
 export function pictureProblem({ contentType, bytes }, maxSide) {
   const size = imageSize(contentType, bytes);

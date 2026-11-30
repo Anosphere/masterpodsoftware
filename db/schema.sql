@@ -9,8 +9,8 @@
 -- idempotent ALTERs of the appointments block and of the recovery,
 -- attestation, marketplace, wallet memory, case chat, seen position,
 -- first key blob, chat change, message edit, Joy search, Joy picture,
--- notification number, Joy upload, business pods and business license
--- blocks at the end.
+-- notification number, Joy upload, business pods, business license and
+-- business sites blocks at the end.
 -- After changing this file, rebuild the local database from scratch with
 --
 --   npm run db:reset
@@ -373,7 +373,9 @@ CREATE TABLE IF NOT EXISTS notifications (
                         'passkeyAdded',
                         'transferWaiting', 'recoveryMoveWaiting', 'recoveryCaseOpened',
                         'alertSettingsChanged',
-                        'businessVouchApproved', 'businessVouchDeclined', 'businessPodApproved')),
+                        'businessVouchApproved', 'businessVouchDeclined', 'businessPodApproved',
+                        'businessReportUpheld', 'businessReportDismissed',
+                        'sitePostTakenDown', 'anoCheckRestarted')),
   reference_id        BYTEA       NOT NULL CHECK (octet_length(reference_id) = 32),
   read_at             TIMESTAMPTZ,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -390,8 +392,8 @@ CREATE OR REPLACE TRIGGER notifications_set_updated_at
 COMMENT ON TABLE  notifications                     IS 'One row per event a pod should hear about, written inside the transaction of the event it reports. Read, never deleted.';
 COMMENT ON COLUMN notifications.notification_number IS 'Random id, 32 raw bytes.';
 COMMENT ON COLUMN notifications.anopod_id           IS 'The pod notified.';
-COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved.';
-COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved).';
+COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted.';
+COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted).';
 COMMENT ON COLUMN notifications.read_at             IS 'When the phone marked it read; null while unread.';
 COMMENT ON COLUMN notifications.created_at          IS 'When the row was inserted. Set by default, never changed.';
 COMMENT ON COLUMN notifications.updated_at          IS 'When the row last changed. Maintained by the notifications_set_updated_at trigger.';
@@ -1062,7 +1064,9 @@ COMMENT ON COLUMN attestor_events.created_at IS 'When the row was inserted: the 
 -- 2026-11-18, to passkeyAdded (spec section 19) and, on 2026-11-21, to
 -- transferWaiting, recoveryMoveWaiting, recoveryCaseOpened and
 -- alertSettingsChanged (spec section 25), and to businessVouchApproved,
--- businessVouchDeclined and businessPodApproved (spec section 39).
+-- businessVouchDeclined and businessPodApproved (spec section 39), and to
+-- businessReportUpheld, businessReportDismissed, sitePostTakenDown and
+-- anoCheckRestarted (spec section 41).
 -- Idempotent: a
 -- drop-and-add of the check under its one name, as the challenges check
 -- above.
@@ -1077,7 +1081,9 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check
                   'passkeyAdded',
                   'transferWaiting', 'recoveryMoveWaiting', 'recoveryCaseOpened',
                   'alertSettingsChanged',
-                  'businessVouchApproved', 'businessVouchDeclined', 'businessPodApproved'));
+                  'businessVouchApproved', 'businessVouchDeclined', 'businessPodApproved',
+                  'businessReportUpheld', 'businessReportDismissed',
+                  'sitePostTakenDown', 'anoCheckRestarted'));
 
 
 -- The marketplace block (2026-11-06): chat_rooms.listing_id, the listing a
@@ -2082,6 +2088,9 @@ COMMENT ON COLUMN joy_usage.uploads IS 'The pictures the pod sent Joy that day, 
 -- can ask again. From vouched_at the pod is "pending anoCheck", and three
 -- months later it is "anoChecked": nothing is stored for that and nothing
 -- runs on that day, the answer is worked out from vouched_at each time.
+-- (Since spec section 41 a report about the business that a moderator
+-- upheld starts the three months again: they then run from
+-- ano_check_from, a column of the business sites block.)
 --
 -- The check on anopods.last_name is widened from 1 to 100 characters to 0
 -- to 100, for a business pod's empty last name; the CREATE TABLE above
@@ -2116,6 +2125,7 @@ CREATE TABLE IF NOT EXISTS business_pods (
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
   paid_until          TIMESTAMPTZ,
+  ano_check_from      TIMESTAMPTZ,
   CONSTRAINT business_pods_registration_check
     CHECK ((kind = 'registered') = (registration_number IS NOT NULL)),
   CONSTRAINT business_pods_request_check
@@ -2137,7 +2147,7 @@ CREATE OR REPLACE TRIGGER business_pods_set_updated_at
   WHEN (OLD.* IS DISTINCT FROM NEW.*)
   EXECUTE FUNCTION set_updated_at();
 
-COMMENT ON TABLE  business_pods                     IS 'One row per business pod (spec section 39), written with the pod''s anopods row by /create-anopod. Having a row here is what makes an anoPod a business pod. It holds the business''s facts, which never change, where the pod''s vouching by the moderators stands and, since spec section 40, until when its license is paid. The business''s name is the pod''s anopods.first_name. Stand-alone; no foreign keys.';
+COMMENT ON TABLE  business_pods                     IS 'One row per business pod (spec section 39), written with the pod''s anopods row by /create-anopod. Having a row here is what makes an anoPod a business pod. It holds the business''s facts, which never change, where the pod''s vouching by the moderators stands, since spec section 40 until when its license is paid, and since spec section 41 from when its three months run after a report about it was upheld. The business''s name is the pod''s anopods.first_name. Stand-alone; no foreign keys.';
 COMMENT ON COLUMN business_pods.anopod_id           IS 'The business pod: the id of its anopods row.';
 COMMENT ON COLUMN business_pods.kind                IS 'solo for a person who runs a business as themselves, registered for a business that is registered with a government. Given at /create-anopod, never changed.';
 COMMENT ON COLUMN business_pods.country             IS 'The business''s country as the person picked it: two capital letters (ISO 3166-1 alpha-2). The server keeps no list of countries. Never changed.';
@@ -2147,7 +2157,7 @@ COMMENT ON COLUMN business_pods.requested_at        IS 'When the open request wa
 COMMENT ON COLUMN business_pods.first_approved_by   IS 'The moderator pod that gave the request its first approval; null until then, and again after a decline.';
 COMMENT ON COLUMN business_pods.first_approved_at   IS 'When the first approval was given.';
 COMMENT ON COLUMN business_pods.second_approved_by  IS 'The moderator pod that gave the second approval, never the one that gave the first (business_pods_second_approval_check); null until the pod is vouched.';
-COMMENT ON COLUMN business_pods.vouched_at          IS 'When the second approval was given, which is when anopods.vouched was set for the pod. From this moment the pod is "pending anoCheck", and three months later "anoChecked"; both are worked out from this column each time they are asked.';
+COMMENT ON COLUMN business_pods.vouched_at          IS 'When the second approval was given, which is when anopods.vouched was set for the pod. From this moment the pod is "pending anoCheck", and three months later "anoChecked"; both are worked out each time they are asked, from this column or, once a report about the business was upheld (spec section 41), from ano_check_from.';
 COMMENT ON COLUMN business_pods.declined_by         IS 'The moderator pod that last declined a request of this pod; null when none was ever declined. Kept when the pod asks again.';
 COMMENT ON COLUMN business_pods.declined_at         IS 'When that decline was made.';
 COMMENT ON COLUMN business_pods.created_at          IS 'When the row was inserted, with the pod. Set by default, never changed.';
@@ -2207,3 +2217,196 @@ COMMENT ON COLUMN license_prices.created_at IS 'When the row was written. Set by
 ALTER TABLE business_pods ADD COLUMN IF NOT EXISTS paid_until TIMESTAMPTZ;
 
 COMMENT ON COLUMN business_pods.paid_until IS 'The date the pod''s license is paid until (spec section 40); null for a pod that has bought nothing. The pod is active while it is ahead: nothing is stored for that and nothing runs when it passes. Written by /check-business-license from a count of the pod''s license payments on the chain, and only ever to a later date. It can be worked out again at any time from the chain and license_prices alone: set to NULL by hand, the next count writes it anew.';
+
+-- ---------------------------------------------------------------------------
+-- The business sites block (spec section 41): five new tables, one counter,
+-- one column of business_pods, and the notifications check widened.
+--
+-- A business pod has a site: a page of its own that every anoPod with a
+-- finished setup can read and follow. Nothing makes a site. A business pod
+-- has one from its first paid license on, which is the moment its
+-- business_pods.paid_until is set, and it keeps it when the license runs
+-- out. The site shows what the pod's two rows hold (the business's name,
+-- its picture, its kind and its country, and whether it is "pending
+-- anoCheck" or "anoChecked") and three things of its own: a few lines about
+-- the business, its posts, and how many follow it.
+--
+-- sites holds the few lines. A row is written the first time the owner
+-- saves them; a business pod without a row has a site all the same, with
+-- no lines.
+--
+-- site_posts is one row for each post: its text, in the clear, and the
+-- counter's number, which is the order the posts were written in, over all
+-- sites. A post is never taken out of the table. The owner's delete and a
+-- moderator's take-down both write removed_at and removed_by, and from
+-- then on no route hands the post or its pictures out, with one
+-- exception: the owner's own list still shows a post that a moderator took
+-- down, marked, without its pictures. removed_by tells the two apart: the
+-- site's own pod, or a moderator's.
+--
+-- site_post_pictures is the pictures of a post, at most four, in the
+-- clear. With the image scanner on (spec section 38) each is the JPEG that
+-- the redraw server drew from the upload and the AI server passed. A
+-- picture is handed out by its address alone, with nothing signed, as a
+-- sticker's is: GET /site-post-picture/<post id>/<number>. The owner's
+-- delete of a post deletes its pictures' rows; a moderator's take-down
+-- leaves them in the table, where no route reads them.
+--
+-- site_follows is who follows which site. A follow is one tap and asks
+-- nobody: a business site is public.
+--
+-- business_reports is the reports that people send about a business from
+-- its site. A report is open until one moderator closes it, as upheld or
+-- as dismissed. One person has one open report about one business at a
+-- time (the partial unique index). An upheld report starts the business's
+-- three months again: it writes business_pods.ano_check_from, the moment
+-- the three months of "pending anoCheck" run from. While that column is
+-- null they run from vouched_at, the second approval.
+--
+-- The notifications check is widened by four kinds, in the one drop-and-add
+-- above and in the CREATE TABLE: businessReportUpheld and
+-- businessReportDismissed tell the person who sent a report how it was
+-- closed; sitePostTakenDown and anoCheckRestarted tell a business that a
+-- moderator took one of its posts down, and that its three months have
+-- started again.
+--
+-- The code of before this block names its columns and reads none of the
+-- new tables, so it runs on a database that has the block. The code of
+-- this block reads ano_check_from whenever it reads a business pod's row,
+-- a business pod's /check-anopod-status among them, so the block goes
+-- onto a database before that code runs. Stand-alone: no foreign keys.
+-- Idempotent: IF NOT EXISTS and OR REPLACE.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE business_pods ADD COLUMN IF NOT EXISTS ano_check_from TIMESTAMPTZ;
+
+COMMENT ON COLUMN business_pods.ano_check_from IS 'The moment the three months of "pending anoCheck" run from, when a report about the business was upheld (spec section 41): the moment the newest such report was closed. Null for a business that no upheld report names; its three months run from vouched_at. Written by /close-business-report.';
+
+CREATE TABLE IF NOT EXISTS sites (
+  anopod_id  BYTEA       PRIMARY KEY CHECK (octet_length(anopod_id) = 32),
+  about      TEXT        NOT NULL CHECK (char_length(about) BETWEEN 0 AND 1000),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE OR REPLACE TRIGGER sites_set_updated_at
+  BEFORE UPDATE ON sites
+  FOR EACH ROW
+  WHEN (OLD.* IS DISTINCT FROM NEW.*)
+  EXECUTE FUNCTION set_updated_at();
+
+COMMENT ON TABLE  sites            IS 'The few lines a business writes about itself on its site (spec section 41), one row per site that has some. A row is written by the owner''s first /set-site-about; a business pod without a row has a site all the same. In the clear and public. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN sites.anopod_id  IS 'The site: the id of the business pod it belongs to. A pod has one site.';
+COMMENT ON COLUMN sites.about      IS 'The few lines, as the owner typed them: 0 to 1000 characters, plain text.';
+COMMENT ON COLUMN sites.created_at IS 'When the lines were first saved. Set by default, never changed.';
+COMMENT ON COLUMN sites.updated_at IS 'When the lines last changed. Maintained by the sites_set_updated_at trigger.';
+
+CREATE SEQUENCE IF NOT EXISTS site_post_seq;
+
+COMMENT ON SEQUENCE site_post_seq IS 'The counter of the posts of all sites (spec section 41). site_posts.seq takes its next value, by the column''s default, when a post is written. A number is taken when the row is written, a moment before its transaction is committed. No route reads the counter itself.';
+
+CREATE TABLE IF NOT EXISTS site_posts (
+  post_id    BYTEA       PRIMARY KEY CHECK (octet_length(post_id) = 32),
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  seq        BIGINT      NOT NULL UNIQUE DEFAULT nextval('site_post_seq'),
+  body       TEXT        NOT NULL CHECK (char_length(body) BETWEEN 0 AND 5000),
+  edited_at  TIMESTAMPTZ,
+  removed_at TIMESTAMPTZ,
+  removed_by BYTEA       CHECK (octet_length(removed_by) = 32),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT site_posts_removed_check
+    CHECK ((removed_at IS NULL) = (removed_by IS NULL))
+);
+CREATE INDEX IF NOT EXISTS site_posts_site_seq_idx ON site_posts (anopod_id, seq DESC);
+
+CREATE OR REPLACE TRIGGER site_posts_set_updated_at
+  BEFORE UPDATE ON site_posts
+  FOR EACH ROW
+  WHEN (OLD.* IS DISTINCT FROM NEW.*)
+  EXECUTE FUNCTION set_updated_at();
+
+COMMENT ON TABLE  site_posts            IS 'One row per post of a site (spec section 41), with its text in the clear. Written by /create-site-post. A row is never deleted: the owner''s /delete-site-post and a moderator''s /take-down-site-post write removed_at and removed_by, and no route hands a removed post or its pictures out, but for the owner''s own list, which still shows a post that a moderator took down, without its pictures. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN site_posts.post_id    IS 'Random id, 32 raw bytes. It is part of the address of each of the post''s pictures.';
+COMMENT ON COLUMN site_posts.anopod_id  IS 'The site the post is on: the id of its business pod.';
+COMMENT ON COLUMN site_posts.seq        IS 'The post''s running number: the next value of the counter site_post_seq, taken by the column''s default when the row is written. Over all sites a later post has a higher number. A site''s posts are handed out in the order of this number, the highest first.';
+COMMENT ON COLUMN site_posts.body       IS 'The post''s text as the owner typed it, 0 to 5000 characters, plain text. Empty for a post of pictures alone. /edit-site-post replaces it.';
+COMMENT ON COLUMN site_posts.edited_at  IS 'When the text was last changed by /edit-site-post; null for a post that was never changed.';
+COMMENT ON COLUMN site_posts.removed_at IS 'When the post was removed; null while it stands. Set with removed_by (site_posts_removed_check).';
+COMMENT ON COLUMN site_posts.removed_by IS 'The pod that removed the post: the site''s own pod when the owner deleted it, a moderator''s pod when a moderator took it down. The owner is still shown a post that a moderator took down, marked so.';
+COMMENT ON COLUMN site_posts.created_at IS 'When the post was written. Set by default, never changed.';
+COMMENT ON COLUMN site_posts.updated_at IS 'When the row last changed. Maintained by the site_posts_set_updated_at trigger.';
+
+CREATE TABLE IF NOT EXISTS site_post_pictures (
+  post_id      BYTEA       NOT NULL CHECK (octet_length(post_id) = 32),
+  number       SMALLINT    NOT NULL CHECK (number BETWEEN 1 AND 4),
+  content_type TEXT        NOT NULL CHECK (content_type IN ('image/jpeg', 'image/png', 'image/webp')),
+  image        BYTEA       NOT NULL CHECK (octet_length(image) BETWEEN 1 AND 600000),
+  width        INTEGER     NOT NULL CHECK (width BETWEEN 1 AND 720),
+  height       INTEGER     NOT NULL CHECK (height BETWEEN 1 AND 720),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (post_id, number)
+);
+
+COMMENT ON TABLE  site_post_pictures              IS 'The pictures of a site''s posts (spec section 41), at most four for a post. In the clear and public, like the post. Written with the post by /create-site-post and never changed; handed out by GET /site-post-picture/<post id>/<number>, to anybody who has that address, while the post stands. Deleted when the owner deletes the post (/delete-site-post); kept, and read by no route, when a moderator took the post down. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN site_post_pictures.post_id      IS 'The post the picture belongs to: site_posts.post_id.';
+COMMENT ON COLUMN site_post_pictures.number       IS 'The picture''s place in its post, 1 to 4.';
+COMMENT ON COLUMN site_post_pictures.content_type IS 'image/jpeg, image/png or image/webp. With the image scanner on (spec section 38) every picture is stored as image/jpeg.';
+COMMENT ON COLUMN site_post_pictures.image        IS 'The picture''s bytes: as uploaded, or with the image scanner on (spec section 38) the JPEG that the redraw server drew from them. At most 720 pixels wide and high and at most 600,000 bytes.';
+COMMENT ON COLUMN site_post_pictures.width        IS 'The picture''s width in pixels, as its own header names it. A list of posts hands it out, so that a page can keep the picture''s place before the picture has come.';
+COMMENT ON COLUMN site_post_pictures.height       IS 'The picture''s height in pixels, as its own header names it.';
+COMMENT ON COLUMN site_post_pictures.created_at   IS 'When the row was inserted, with its post. Set by default, never changed.';
+
+CREATE TABLE IF NOT EXISTS site_follows (
+  anopod_id          BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  follower_anopod_id BYTEA       NOT NULL CHECK (octet_length(follower_anopod_id) = 32),
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (anopod_id, follower_anopod_id),
+  CONSTRAINT site_follows_not_own_check
+    CHECK (anopod_id <> follower_anopod_id)
+);
+CREATE INDEX IF NOT EXISTS site_follows_follower_idx ON site_follows (follower_anopod_id, created_at DESC);
+
+COMMENT ON TABLE  site_follows                    IS 'Who follows which site (spec section 41), one row per site and follower. Written by /follow-site and deleted by /unfollow-site. A row is never updated. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN site_follows.anopod_id          IS 'The site that is followed: the id of its business pod.';
+COMMENT ON COLUMN site_follows.follower_anopod_id IS 'The pod that follows it, never the site''s own (site_follows_not_own_check).';
+COMMENT ON COLUMN site_follows.created_at         IS 'When the pod began to follow the site. Set by default, never changed.';
+
+CREATE TABLE IF NOT EXISTS business_reports (
+  report_id          BYTEA       PRIMARY KEY CHECK (octet_length(report_id) = 32),
+  anopod_id          BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  reporter_anopod_id BYTEA       NOT NULL CHECK (octet_length(reporter_anopod_id) = 32),
+  words              TEXT        NOT NULL CHECK (char_length(words) BETWEEN 1 AND 2000),
+  outcome            TEXT        CHECK (outcome IN ('upheld', 'dismissed')),
+  closed_by          BYTEA       CHECK (octet_length(closed_by) = 32),
+  closed_at          TIMESTAMPTZ,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT business_reports_not_own_check
+    CHECK (anopod_id <> reporter_anopod_id),
+  CONSTRAINT business_reports_closed_check
+    CHECK ((outcome IS NULL) = (closed_by IS NULL) AND (outcome IS NULL) = (closed_at IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS business_reports_one_open_key
+  ON business_reports (anopod_id, reporter_anopod_id) WHERE outcome IS NULL;
+CREATE INDEX IF NOT EXISTS business_reports_open_idx
+  ON business_reports (created_at) WHERE outcome IS NULL;
+CREATE INDEX IF NOT EXISTS business_reports_closed_idx
+  ON business_reports (anopod_id, outcome) WHERE outcome IS NOT NULL;
+
+CREATE OR REPLACE TRIGGER business_reports_set_updated_at
+  BEFORE UPDATE ON business_reports
+  FOR EACH ROW
+  WHEN (OLD.* IS DISTINCT FROM NEW.*)
+  EXECUTE FUNCTION set_updated_at();
+
+COMMENT ON TABLE  business_reports                    IS 'The reports that people send about a business from its site (spec section 41), one row per report. Written by /report-business; closed by one moderator with /close-business-report. Open while outcome is null. A row is never deleted. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN business_reports.report_id          IS 'Random id, 32 raw bytes.';
+COMMENT ON COLUMN business_reports.anopod_id          IS 'The business pod the report is about.';
+COMMENT ON COLUMN business_reports.reporter_anopod_id IS 'The pod that sent the report, never the business itself (business_reports_not_own_check). One pod has one open report about one business at a time (business_reports_one_open_key).';
+COMMENT ON COLUMN business_reports.words              IS 'What is wrong, in the reporter''s own words: 1 to 2000 characters, plain text, read by the moderators.';
+COMMENT ON COLUMN business_reports.outcome            IS 'How a moderator closed the report: upheld or dismissed; null while it is open. An upheld report starts the business''s three months again (business_pods.ano_check_from).';
+COMMENT ON COLUMN business_reports.closed_by          IS 'The moderator pod that closed the report; null while it is open.';
+COMMENT ON COLUMN business_reports.closed_at          IS 'When the report was closed; null while it is open.';
+COMMENT ON COLUMN business_reports.created_at         IS 'When the report was sent. Set by default, never changed.';
+COMMENT ON COLUMN business_reports.updated_at         IS 'When the row last changed. Maintained by the business_reports_set_updated_at trigger.';

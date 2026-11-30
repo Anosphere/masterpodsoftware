@@ -175,7 +175,8 @@ export async function prepareAsk(anopod, body) {
   // picture is. Null when the message carries none.
   // (decodeImage and pictureProblem, the two functions that read a room's
   // upload. The image scanner of spec section 38 is for a room's picture
-  // alone: this picture is not drawn again and not judged.)
+  // and, since spec section 41, for the pictures of a site's post: this
+  // picture is not drawn again and not judged.)
   const sent = body.messages[body.messages.length - 1].upload;
   let upload = null;
   if (sent !== undefined) {

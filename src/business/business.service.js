@@ -24,7 +24,9 @@ import {
  * vouches the pod. One moderator can decline, and the pod can ask again.
  * From the second approval the pod is "pending anoCheck", and three months
  * later "anoChecked": nothing runs on that day, the answer is worked out
- * from the moment of the second approval each time it is asked.
+ * from the moment of the second approval each time it is asked. (Since
+ * spec section 41 a report about the business that a moderator upheld
+ * starts the three months again, from the moment the report was closed.)
  *
  * Here: the checks of the business's facts for /create-anopod, the pod's
  * own request, the moderators' three routes, and the `business` of
@@ -112,7 +114,9 @@ export function businessFactsOf(business) {
  * `person` is the personal anoPod of the open request or, once the pod is
  * vouched, of the request that was approved. `approvals` is 0, 1 or 2.
  * `anoCheck` is null until the pod is vouched, then pending, and checked
- * from `anoCheckedAt` on. `paidUntil` and `active` are the pod's license
+ * from `anoCheckedAt` on, which is three months after the second approval
+ * or, since spec section 41, after the newest report about the business
+ * that a moderator upheld. `paidUntil` and `active` are the pod's license
  * (spec section 40): the date it is paid until, as its row has it, and
  * whether that date is still ahead. No validator is asked for them here;
  * /check-business-license brings the date up to date.

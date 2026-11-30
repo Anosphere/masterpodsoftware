@@ -322,7 +322,8 @@ export const env = Object.freeze({
 
   // The image scanner (src/pictures/scanner.js, spec section 38): the
   // address of the redraw server and the address of the AI server, on the
-  // private network. Both set: a public room's picture is drawn again and
-  // judged before it is stored. Neither set: the scanner is off.
+  // private network. Both set: a public room's picture and the pictures of
+  // a site's post (spec section 41) are drawn again and judged before they
+  // are stored. Neither set: the scanner is off.
   scanner: readScanner(),
 });

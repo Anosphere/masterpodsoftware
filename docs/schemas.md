@@ -60,6 +60,17 @@ backup code, backup code rotation, several passkeys, several sessions).
   `image` of such an upload are then those of the bytes as sent, and
   the picture that `/get-chat-room-picture` hands out for it is
   `image/jpeg`.)
+  (Since 2026-11-30, section 41, a picture of a post on a business site
+  is plaintext too and is looked into the same way, with limits of its
+  own: at most 720 pixels wide and high, at most 600,000 bytes, and at
+  most four in one post. The pictures of a post come in the one JSON
+  request of `/create-site-post`, each in this form. With the image
+  scanner on each is drawn again and judged as a room's picture is, and
+  the redrawn JPEG is what is stored. And a sticker's picture is no
+  longer the one picture that does not travel inside JSON: a post's
+  picture is the answer of a `GET` too, `/site-post-picture/<post
+  id>/<number>`, the bytes themselves with the type they are stored
+  under. 41.5.)
 - Every table has `created_at`, and `updated_at` with the `set_updated_at`
   trigger unless the rows never change (then `created_at` only). (Since
   2026-11-19, section 21, one table is an exception: a `chat_room_members`
@@ -70,6 +81,11 @@ backup code, backup code rotation, several passkeys, several sessions).
   (Since 2026-11-29, section 40, a second table is such an exception: a
   row of `license_prices` changes when a price that is still ahead is
   written again, and the table has `created_at` only, 40.8.)
+  (Since 2026-11-30, section 41, three of the five tables of the
+  business sites have `updated_at` with the trigger, `sites`,
+  `site_posts` and `business_reports`, and two have `created_at` only,
+  `site_post_pictures` and `site_follows`. Those two are no exception:
+  a row of either is written and deleted and never changed. 41.2.)
 - Errors are `{ error: '<reason>' }` with `400` for a bad shape or value,
   `401` for anything wrong with the signature or the session, `403` for a
   caller who may not do this, `404` for a thing that does not exist, `409`
@@ -94,6 +110,14 @@ backup code, backup code rotation, several passkeys, several sessions).
   the business's picture where a person has the selfie. The kind of the
   business, its country and its registration number are not in the
   profile and are not ciphertext: 39.10 says who is handed them.)
+  (Since 2026-11-30, section 41, three more things reach this server in
+  the clear and are kept in the clear, and none of them is a thing that
+  a pod keeps private: the few lines that a business writes about
+  itself on its site and its posts with their pictures, which every
+  anoPod that has finished its setup can read, and the words of a
+  report about a business, which the moderators read. And a site hands
+  the business's kind and country to every such anoPod, 41.3. The
+  registration number is on no site.)
 
 ## 2. Who may call what
 
@@ -125,6 +149,16 @@ above does not hold them either. `/check-fund-payment` is at level none:
 a validator sends it, unsigned, as it sends `/get-anos-account` (40.3).
 `/check-business-license` is at level setup, and it is for a business
 pod alone (40.4).)
+(Since 2026-11-30, section 41, there are fourteen more routes, and the
+table above does not hold them either. `GET /site-post-picture/<post
+id>/<number>` is at level none and has no body at all, as a sticker's
+picture (41.5). Ten are at level setup: `/list-sites`, `/get-site`,
+`/list-site-posts`, `/follow-site`, `/unfollow-site`,
+`/report-business`, `/set-site-about`, `/create-site-post`,
+`/edit-site-post` and `/delete-site-post` (41.3 to 41.5 and 41.7); the
+last four answer a site's own business pod alone. And the level
+`moderator` has three more: `/list-business-reports`,
+`/close-business-report` and `/take-down-site-post` (41.7).)
 
 ## 3. Request signing and the session
 
@@ -188,6 +222,10 @@ every value stays unique without a 2.6 KB index entry.
 database as on a fresh one: the first price of the business license,
 into `license_prices` while that table is empty. And it adds one column
 to `business_pods` by an `ALTER TABLE`. 40.8.)
+(Since 2026-11-30, section 41, it adds a second column to
+`business_pods` that way, `ano_check_from`, and it makes a third
+sequence, `site_post_seq`. Its five new tables come as every new table
+does. 41.2.)
 
 ```sql
 -- Refuses UPDATE and DELETE on append-only tables.
@@ -447,6 +485,10 @@ pod's: `businessVouchApproved`, `businessVouchDeclined` and
 `businessPodApproved`, 39.8. Both lists of `db/schema.sql`, the `CREATE
 TABLE` and the ALTER pair, hold the same twenty-four kinds; the list
 above shows the twenty-one of before.)
+(Since 2026-11-30, section 41, there are four more kinds, the business
+sites': `businessReportUpheld`, `businessReportDismissed`,
+`sitePostTakenDown` and `anoCheckRestarted`, 41.9. Both lists of
+`db/schema.sql` hold the same twenty-eight kinds.)
 
 `seq` (added 2026-11-25, section 34) is the notification's running number:
 a `BIGINT`, `NOT NULL`, whose default takes the next value of the counter
@@ -871,6 +913,10 @@ in 39.8.)
 (Since 2026-11-29, section 40, a row holds one thing more: `paid_until`,
 the moment the pod's license is paid until, null for a pod that has
 bought nothing. The column is in 40.8.)
+(Since 2026-11-30, section 41, a row holds one thing more again:
+`ano_check_from`, the moment the three months of "pending anoCheck" run
+from once a moderator upheld a report about the business, null for a
+business that no upheld report names. The column is in 41.2.)
 
 ### license_prices
 
@@ -879,6 +925,18 @@ prices of the business license: one row for each price, what one month
 costs from which moment on. The schema file itself writes the first
 row, into an empty table, and after it only `scripts/license-price.js`
 writes the table. The table and its columns are in 40.8.)
+
+### sites, site_posts, site_post_pictures, site_follows, business_reports
+
+(Since 2026-11-30, section 41, there are five more tables, the business
+sites'. `sites` holds the few lines that a business writes about itself
+on its site. `site_posts` holds the posts, one row each, with the text
+and a running number from the counter `site_post_seq`; a post that is
+deleted or taken down keeps its row, marked. `site_post_pictures` holds
+the pictures of the posts, at most four for a post. `site_follows`
+holds who follows which site. `business_reports` holds the reports that
+people send about a business, and how a moderator closed each. All of
+it is in the clear. The tables and their columns are in 41.2.)
 
 ## 5. Routes
 
@@ -896,6 +954,15 @@ moderators' `/list-business-vouch-requests`, `/approve-business-pod` and
 (Since 2026-11-29, section 40, two more routes are told in section 40
 and have no entry here: the validators' `/check-fund-payment` (none,
 40.3) and a business pod's `/check-business-license` (setup, 40.4).)
+(Since 2026-11-30, section 41, fourteen more routes are told in section
+41 and have no entry here, and one of them is a second `GET` with no
+body, `/site-post-picture/<post id>/<number>` (none, 41.5). The others:
+`/list-sites` and `/get-site` (setup, 41.3); `/set-site-about`,
+`/follow-site` and `/unfollow-site` (setup, 41.4); `/list-site-posts`,
+`/create-site-post`, `/edit-site-post` and `/delete-site-post` (setup,
+41.5); `/report-business` (setup, 41.7); and the moderators'
+`/list-business-reports`, `/close-business-report` and
+`/take-down-site-post` (41.7).)
 
 A "profile" in an answer is
 `{ anopodId, username, firstName, lastName, vouched, isSeed, isSuperSeed }`;
@@ -1127,6 +1194,8 @@ before, the newest 100. The checks in their order and the two statements
 are in 34.3.
 (Since 2026-11-29, section 39, `kinds` is a list of 1 to 24 of the kind
 names: the three kinds of a business pod are among them, 39.8.)
+(Since 2026-11-30, section 41, it is a list of 1 to 28 of the kind
+names: the four kinds of the business sites are among them, 41.9.)
 
 ### POST /mark-notifications-read (session)
 
@@ -1605,6 +1674,9 @@ number that cannot be one).
 Answer: `200` with the picture's bytes as they are stored and
 `Content-Type: image/webp`. This is the one answer of this server that is
 not JSON. The route writes nothing.
+(Since 2026-11-30, section 41, a second answer of this server is not
+JSON: a post's picture, `GET /site-post-picture/<post id>/<number>`,
+41.5.)
 
 ### POST /create-listing (setup)
 
@@ -1930,6 +2002,15 @@ first of the two moderators' approvals, `businessVouchDeclined` for a
 decline, and `businessPodApproved` for the second approval. A business
 pod never gets a row of the kind `vouched`. They stand in 39.8, not in
 the table above.)
+(Since 2026-11-30, section 41, there are twenty-eight kinds, and `KINDS`
+has them. The four new ones are the business sites'.
+`businessReportUpheld` and `businessReportDismissed` go to the pod that
+sent a report about a business, with that business pod's `anopod_id` as
+the `reference_id`. `sitePostTakenDown` goes to the business pod whose
+post a moderator took down, with the post's `post_id`. And
+`anoCheckRestarted` goes to the business pod whose three months started
+again, with its own `anopod_id`. They stand in 41.9, not in the table
+above.)
 
 ## 7. Client crypto
 
@@ -2364,6 +2445,11 @@ wallet spec, section 11.
   room's picture is also drawn again by the redraw server and judged by
   the AI server before it is stored, and the same check then reads the
   header of the redrawn JPEG.)
+  (Since 2026-11-30, section 41, the pictures of a post on a business
+  site are stored in the clear too, and are shown to every anoPod that
+  has finished its setup and to whoever holds a picture's address. Each
+  is checked the same way, with 720 pixels, and with the image scanner
+  on each is drawn again and judged before it is stored.)
 - `imageSize(contentType, bytes)` reads the header only: nothing is
   decoded, no package is added, and no read goes past the end of the
   bytes. JPEG: `FF D8`, then the segments up to the first frame header
@@ -2580,6 +2666,11 @@ routes, of a business pod's approval: `/list-business-vouch-requests`,
 `/approve-business-pod` and `/decline-business-pod`, 39.5. They ask for
 the appointment as the six do. No keyholder is in their path, so nothing
 asks for the stake there.)
+(Since 2026-11-30, section 41, the level `moderator` has three more
+again, of the business sites: `/list-business-reports`,
+`/close-business-report` and `/take-down-site-post`, 41.7. They ask for
+the appointment as the nine before them do. No keyholder is in their
+path either, so nothing asks for the stake there.)
 
 ### 12.3 Tables
 
@@ -5136,6 +5227,9 @@ business pod paid into the fund. It is shaped like this one. Among what
 differs: only the first three URLs of the list are tried, one read is
 one question or more for each account, one whole read has ten seconds,
 and everything of one read comes from one validator. 40.6.)
+(Since 2026-11-30, section 41, the two calls to the redraw server and
+to the AI server are also made from `/create-site-post`, once for each
+picture of a post, one picture after the other. 41.5.)
 
 The snapshot, `src/dao/snapshot.js` `takeSnapshot()`: the stakes (null
 passed through); `findPodsForAccounts` (15.8) maps the accounts to pods;
@@ -6792,7 +6886,8 @@ Written by `/add-passkey` inside the transaction of the insert, as section
 6's are. The wallet's label for it links to its Passkeys page (the
 wallet's spec). With it there are seventeen kinds. (Since 2026-11-21,
 section 25, there are twenty-one.) (Since 2026-11-29, section 39, there
-are twenty-four.)
+are twenty-four.) (Since 2026-11-30, section 41, there are
+twenty-eight.)
 
 ### 19.5 Files
 
@@ -11080,6 +11175,8 @@ image/webp` and the `Content-Length`. This is the one answer of this
 server that is not JSON; a refusal is JSON like every other, `{ "error":
 "no sticker" }`. An address with a part more or a part less, and a `POST`
 to it, get the plain `404 Not Found` of every unknown route.
+(Since 2026-11-30, section 41, a second answer of this server is not
+JSON: a post's picture, 41.5.)
 
 The answer carries no keep time (`Cache-Control`). The wallet's server
 program adds the year when it hands the picture to a phone, and marks an
@@ -15679,6 +15776,9 @@ field that is absent, or `null`, is not named.
 (Since 2026-11-29, section 39, `kinds` is a list of 1 to 24 kind names,
 each one of the twenty-four kinds: the three of a business pod are among
 them, 39.8.)
+(Since 2026-11-30, section 41, `kinds` is a list of 1 to 28 kind names,
+each one of the twenty-eight kinds: the four of the business sites are
+among them, 41.9.)
 
 Checks, in order:
 
@@ -19320,6 +19420,9 @@ runs no schema line for them (38.6). The validators, the
 keyholders, the signing servers, the doormen and the wallet's own server
 program are not touched. Nothing above this section changes except the
 items in 38.5.
+(Since 2026-11-30, section 41, a public room's picture is no longer the
+only picture that goes this way: every picture of a post on a business
+site does, 41.5.)
 
 ### 38.1 The rule
 
@@ -19332,6 +19435,9 @@ this server's):
   would turn a new person away. Not a picture that a member sends Joy
   (section 37). The user: "I suppose if it's private we don't need to
   check it". Asked with those reasons; the user: "agree."
+  (Since 2026-11-30, section 41, every picture of a post on a business
+  site goes through the scanner too, by `/create-site-post`. A selfie
+  and a picture that a member sends Joy still do not.)
 - A server of its own draws the picture again and hands it back to this
   server, and this server asks the AI server itself (decision 3). The
   user: "what if I get a new server, like a VM to stand between the
@@ -19348,6 +19454,9 @@ this server's):
   (decision 8). Both lines: on. Neither: a room's picture is taken as
   before, unchecked. One without the other stops this server at its
   start. The user: "agree."
+  (Since 2026-11-30, section 41, the same two lines switch the check of
+  a post's pictures. Neither: a post's pictures are stored as they
+  came, unchecked.)
 - Both new servers are on the private network of prod1, prod2 and prod3,
   with no password, no certificate and no DNS name (decision 7). The
   user: "agree." So on the servers the two calls are plain HTTP to a
@@ -19367,6 +19476,8 @@ this server's):
 - Said for later plans (decision 17): a site's picture may be 720 pixels
   a side. The scanner itself picks no size: each route names its own two
   limits when it calls `scanPicture` (38.2).
+  (Since 2026-11-30, section 41, that later plan is built: a post's
+  picture has at most 720 pixels a side and at most 600,000 bytes.)
 
 The plan's own readings (its readings 18 to 23, 36 and 46). The user was
 given them in the plan's draft twice and raised nothing against them:
@@ -19411,6 +19522,12 @@ and 100,000 for a room's picture. It returns `{ picture: { contentType:
 it. Otherwise it returns `{ refusal }`, what the route answers: the
 result of `refuse(status, reason)` (`src/util/result.js`). A later
 plan's route calls it the same way, with its own two limits.
+(Since 2026-11-30, section 41, there is that second caller:
+`/create-site-post` calls it with 720 and 600,000, once for each
+picture of a post, one picture after the other. One picture still takes
+20 seconds at the most. A post sends its next picture only while it has
+been with the scanner for at most 8 seconds, so a whole post is
+answered inside 28 seconds, under the 30 that the doormen wait. 41.5.)
 
 Both calls are made with `fetch`, Node's own, as `src/alerts/email.js`
 makes its call. No package.
@@ -19533,6 +19650,12 @@ nothing is written. On a pass the route's one write stores the redrawn
 picture: the type `image/jpeg` and the redrawn bytes, in the place of
 the room's old picture. With the scanner off neither call is made, and
 the route stores the uploaded type and bytes, as before this section.
+(Since 2026-11-30, section 41, a second route answers with the
+scanner's refusals, `/create-site-post`. It names the picture by its
+place in the post: `422 picture <n> stopped: <rule>`, `400 invalid
+picture <n>: image could not be read` and `400 invalid picture <n>:
+image must be at most 600000 bytes`. `503 picture check unavailable`
+names no picture. 41.5 has its table.)
 
 | What happened | The answer to the phone | Stored |
 | --- | --- | --- |
@@ -19692,8 +19815,12 @@ The plan's part "What it does not do", as far as it is this server's:
 - Only a public room's picture is scanned. A selfie and a picture that a
   member sends Joy are not. A room's picture that was stored before the
   switch stays as it is, unchecked.
+  (Since 2026-11-30, section 41, the pictures of a post on a business
+  site are scanned too.)
 - While either of the two servers is down, no room picture can be set.
   Nothing else of this server is touched.
+  (Since 2026-11-30, section 41, no post with a picture can be written
+  then either. A post of text alone goes through.)
 - Nobody can ask for a second look. A stop leaves one line in this
   server's log, with the rule and nothing of the sender. The picture is
   gone.
@@ -19716,6 +19843,8 @@ The plan's part "What it does not do", as far as it is this server's:
   log says so at each try and not before: the line at the start says
   `on` by the settings alone and calls neither server. Nobody is told
   otherwise.
+  (Since 2026-11-30, section 41, a business pod's post with a picture
+  is refused then as well, with the same lines in this server's log.)
 - The rig on the development Mac does not get the two programs by this
   plan (decision 13). Its masterpod runs with the scanner off, by its
   settings.
@@ -20062,6 +20191,10 @@ new kinds of notification, and every passkey check done under the name
 of the pod's kind. No new npm package. The validators, the keyholders,
 the doormen and the signing servers are not changed. Nothing above this
 section changes except the items in 39.11.
+(Since 2026-11-30, section 41, the three months of this opening can
+start again: a report about the business that a moderator upholds
+starts them anew, so a pod that was "anoChecked" can be "pending
+anoCheck" once more. 41.8.)
 
 ### 39.1 The rule
 
@@ -20115,6 +20248,11 @@ far as they are this server's):
   `/check-business-license` is for a business pod alone, and
   `/check-fund-payment` says yes only for an account of a business pod,
   40.3 and 40.4.)
+  (Since 2026-11-30, section 41, the routes of the business sites ask
+  it too. `/set-site-about`, `/create-site-post`, `/edit-site-post` and
+  `/delete-site-post` answer a business pod alone. And a site is a
+  business pod's: the reads, a follow and a report find none under the
+  id of a personal anoPod. 41.1.)
 - A lost passkey of a business pod is handled "Probably as personal
   recovery is." (decision 19).
 - A business pod is outside the seeds' vouching (decision 67): "I agree,
@@ -20194,6 +20332,10 @@ decision 67). Both stand in the plan that the user marked final.
 - "pending anoCheck" and "anoChecked" are worked out from the moment of
   the second approval each time they are asked. Nothing runs on the day
   (reading 29).
+  (Since 2026-11-30, section 41, they are worked out from the moment of
+  the newest report about the business that a moderator upheld, when
+  there is one, and from the second approval when there is none. Still
+  nothing runs on the day. 41.8.)
 - `/send-vouch-request` refuses a business pod, so no seed can vouch for
   one, and a seed's approval of a vouch request that a business pod has
   is refused too (readings 24 and 60).
@@ -20540,6 +20682,9 @@ who approved before, and also one whose own anoPod the request names:
 the rule against one's own business is the approval's alone. The pod
 stays, not vouched, and can send `/request-business-vouch` again, naming
 the same anoPod or another.
+(Since 2026-11-30, section 41, a like rule stands at a second place: a
+moderator cannot close a report about a business that the moderator is
+the person behind, nor a report that the moderator sent, 41.7.)
 
 The code: `listVouchRequests`, `approve` and `decline` in
 `src/business/business.service.js`; `namedRequest` there reads the
@@ -20587,6 +20732,14 @@ business: { kind, name, country, registrationNumber,
   or null for a pod that has bought nothing, and `active`, true while
   that moment is ahead. Both come from the same read of the pod's row,
   so a business pod costs no read more. 40.7.)
+- (Since 2026-11-30, section 41, `anoCheckedAt` is three months after
+  `ano_check_from` once that column is set, which a moderator who
+  upholds a report about the business does, and three months after
+  `vouched_at` while it is null: `coalesce(ano_check_from, vouched_at)
+  + interval '3 months'`. So after an upheld report the moment is
+  later, and a pod that read `checked` reads `pending` again. The two
+  fields keep their names. Still nothing is stored for the two words;
+  the new start is stored. 41.8.)
 
 Every time is an ISO string or null. The other fields of the answer are
 as before. `vouchCount`, which counts seeds' vouches, is 0 for a
@@ -20696,6 +20849,15 @@ null for a pod that has bought nothing. In the `CREATE TABLE` it stands
 after `updated_at` and before the named checks, and a live database gets
 it by an `ALTER TABLE` of the business license block. It has no check,
 so the named checks stay five. 40.8.)
+(Since 2026-11-30, section 41, the table has a sixteenth column,
+`ano_check_from TIMESTAMPTZ`: the moment the three months run from once
+a moderator upheld a report about the business, null for a business
+that no upheld report names. So the three months of the row of
+`vouched_at` above run from this column when it is set. In the `CREATE
+TABLE` it stands after `paid_until` and before the named checks, and a
+live database gets it by an `ALTER TABLE` of the business sites block.
+It has no check and no index, so the named checks stay five. 41.2 and
+41.8.)
 
 - Having a row here is what makes an anoPod a business pod (39.2). The
   row is written with the pod's `anopods` row, by `/create-anopod`
@@ -20764,6 +20926,11 @@ the phone: that is for the four kinds of the security alerts (section
 25). The wallet's Notifications page puts the three into its last
 group, whose filter reads "Approval" in a business pod's wallet (the
 wallet's spec).
+(Since 2026-11-30, section 41, there are four more kinds, twenty-eight
+in all, and `kinds` of `/list-notifications` takes a list of 1 to 28
+names, 41.9. By the plan of that section the wallet's Notifications
+page gets one filter more, Sites, which stands after that group and
+holds the four: the group of the three is then no longer the last.)
 
 **The setting.**
 
@@ -20888,6 +21055,16 @@ anoPod a business pod named: the business pod itself; every moderator
 while the request is open; and, once the pod is approved, the same
 moderators and attestors on its cases. No route hands them to anybody
 else. The person named is told nothing by this server.
+(Since 2026-11-30, section 41, two more places hand out some of them. A
+site hands the business's kind and country, with whether it is "pending
+anoCheck" or "anoChecked" and whether its license is paid, to every
+anoPod that has finished its setup, once the business pod has paid a
+license: `/list-sites` and `/get-site`, 41.3. The registration number
+and the personal anoPod are on no site. And the moderators' list of
+reports hands all of them, the registration number and the personal
+anoPod among them, to every moderator but the person behind the
+business, while a report about the business is open:
+`/list-business-reports`, 41.7.)
 
 ### 39.11 The files, what is left as it is, and notes from the build
 
@@ -20994,6 +21171,12 @@ as it is this server's:
   somebody shows that a business pod is a fake, the only way today is a
   line of SQL by hand. What the moderators do with a complaint that
   holds belongs to the plan that builds the complaints, the sites' plan.
+  (Since 2026-11-30, section 41, that plan is built. A report that a
+  moderator upholds starts the three months again, by the route
+  `/close-business-report` and the column `ano_check_from`, with no
+  line of SQL by hand, and a moderator can take a single post down.
+  Still nothing takes an approval away, and no route closes a whole
+  site. 41.7 and 41.8.)
 - The kind, the name, the country, the number and, once the pod is
   vouched, the personal anoPod cannot be changed. Nothing ties a
   business pod to what later happens to the personal anoPod it named.
@@ -21143,6 +21326,8 @@ The checks of the plan's 1.1, each with what it printed:
   was not run. The scratch PostgreSQL was stopped afterwards.
   (Since 2026-11-29, section 40, a database made from `db/schema.sql`
   has 50 tables: `license_prices` is the one more, 40.8.)
+  (Since 2026-11-30, section 41, it has 55: the five tables of the
+  business sites are the more, 41.2.)
 - `service-trial.mjs`: the copy's whole app over real HTTP on
   127.0.0.1, with production's two passkey names and four addresses as
   plain settings of the process, passkeys from a device made in Node
@@ -21179,6 +21364,8 @@ The checks of the plan's 1.1, each with what it printed:
   empty first name were refused.
   (Since 2026-11-29, section 40, `business_pods` has 15 columns:
   `paid_until` is the one more, 40.8.)
+  (Since 2026-11-30, section 41, it has 16: `ano_check_from` is the one
+  more, 41.2.)
 - The whole app, loaded with no server (`createApp()`, with made-up
   database settings and a host that does not exist). With neither
   `RP_ID` nor `BUSINESS_RP_ID`: 122 routes, both names `localhost`.
@@ -21191,6 +21378,8 @@ The checks of the plan's 1.1, each with what it printed:
   counted as not there.
   (Since 2026-11-29, section 40, the app has 124 routes: these 122,
   `/check-fund-payment` and `/check-business-license`, 40.9.)
+  (Since 2026-11-30, section 41, the app has 138 routes: those 124 and
+  the fourteen of the business sites, 41.10.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -21222,6 +21411,9 @@ Beyond 1.1, with nothing kept in the repo:
   database that has the business license block: `business_pods` has one
   column more. The license has a look of its own for its part of the
   deploy, 40.9.)
+  (Since 2026-11-30, section 41, that look gives `16` on a database
+  that has the business sites block. The sites have a look of their own
+  for their part of the deploy, 41.10.)
 - The schema line of the deploy, in the form that stops on a wrong
   file, with the number of this step's `db/schema.sql` (2,152 lines,
   sha256
@@ -21237,6 +21429,11 @@ Beyond 1.1, with nothing kept in the repo:
   and it makes 50 tables. The schema line of the one update takes the
   number of the file that is on GitHub's `main` that day; what the line
   printed with this step's file is in 40.9.)
+  (Since 2026-11-30, section 41, `db/schema.sql` is another file again:
+  2,412 lines, sha256
+  `81acdaf44bc6e4e42b55aca238f1535112f1f491cfb8282beb1bc26ebca1bf53`,
+  and it makes 55 tables. What the schema line printed with that file
+  is in 41.10.)
 
 All of it, 1.1 and beyond, ran once more in one go after this section
 was written and mended, on a fresh scratch copy of the working folder:
@@ -21461,6 +21658,12 @@ nothing runs when a date passes. In this plan no gate of this server
 reads it: a business pod that is not paid can log in, hold anos, chat,
 use Joy and the marketplace, and pay. What an inactive pod loses
 belongs to the plan of the sites (40.9).
+(Since 2026-11-30, section 41, gates of this server read it. A business
+pod that is not paid cannot set the few lines of its site, cannot write
+a post and cannot change a post's text: each is refused `403 license
+not paid`. Its site stays up and says `active: false`, and it can still
+delete a post. Everything that the sentence above lists stays open to
+it. 41.6.)
 
 ### 40.2 The record of prices, the first price and the script
 
@@ -22005,6 +22208,10 @@ WHERE NOT EXISTS (SELECT 1 FROM license_prices);
 ALTER TABLE business_pods ADD COLUMN IF NOT EXISTS paid_until TIMESTAMPTZ;
 ```
 
+(Since 2026-11-30, section 41, the business license block is no longer
+the last thing in `db/schema.sql`: the business sites block stands
+after it, 41.2.)
+
 **The table `license_prices`.**
 
 | Column | What it holds |
@@ -22039,6 +22246,11 @@ ALTER TABLE business_pods ADD COLUMN IF NOT EXISTS paid_until TIMESTAMPTZ;
   chain and `license_prices`: set to NULL by hand, the next count
   writes it anew. A write of it moves the row's `updated_at`, by the
   table's trigger.
+  (Since 2026-11-30, section 41, a business pod has its site while this
+  column is set. So the first write of it gives the pod its site. And
+  the line by hand that sets it to NULL takes the site away, with its
+  posts and its followers left in their tables, until the pod's License
+  page is next read and the count writes the date anew. 41.1.)
 - The comment of the table `business_pods` gains one clause, that a row
   also holds until when the pod's license is paid.
 
@@ -22048,6 +22260,8 @@ business pods, it leaves every row of `business_pods` and of `anopods`
 as it was, in every column the row had, and a second run changes
 nothing. A database has 50 tables with it, where it had 49, and
 `business_pods` has 15 columns, where it had 14 (40.9 has it as tried).
+(Since 2026-11-30, section 41, a database has 55 tables with the
+business sites block, and `business_pods` has 16 columns. 41.2.)
 
 The order of a deploy is the one of 39.8: the schema file first, on the
 database, and only then the code. The code of before this section names
@@ -22132,6 +22346,9 @@ that the question has no limit of its own is read in the code.
   sites, where a business first has something that can be switched off.
   This plan gives that plan the date, `active` in the status, and
   `active` on every read of the pod's whole row.
+  (Since 2026-11-30, section 41, that plan is built, and it reads
+  `active`: a pod that is not paid cannot set its site's few lines,
+  write a post or change a post's text. 41.6.)
 - No timer. This server looks at the chain only when the business pod's
   wallet asks. A person who closes the wallet before the payment is
   written has paid, and the payment is written all the same; but the
@@ -22333,6 +22550,8 @@ The checks of the plan's 1.1, each with what it printed:
   of 2b4954d has 49. This Mac's own PostgreSQL on port 5432 was not
   touched, and `scripts/setup-db.sh` was not run. The scratch
   PostgreSQL was stopped afterwards.
+  (Since 2026-11-30, section 41, a database made from `db/schema.sql`
+  has 55 tables, 41.2.)
 - `count-check.mjs`, the arithmetic alone, with no database. Its last
   line: "everything as expected", and its print is the planning chat's
   kept print, byte for byte. `addMonths` against a second one written
@@ -22386,11 +22605,15 @@ The checks of the plan's 1.1, each with what it printed:
   applied to three records. A record with two prices kept both. A
   record from which the first price had been taken out by hand, with a
   later one left, got no row. An empty record got the first price.
+  (Since 2026-11-30, section 41, `business_pods` has 16 columns and the
+  database 55 tables after the schema file of that section, 41.10.)
 - The whole app, loaded with no server (`createApp()`, with made-up
   database settings and a host that does not exist): 124 routes. On the
   code of 2b4954d: 122. The 124 are the 122 and two more, `POST
   /check-business-license` and `POST /check-fund-payment`, and none of
   the 122 is missing.
+  (Since 2026-11-30, section 41, the app has 138 routes: these 124 and
+  the fourteen of the business sites, 41.10.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -22408,6 +22631,9 @@ Beyond 1.1, with nothing kept in the repo:
   2027-03-01T00:00:00.000Z one month costs 2 anos.` with that price
   marked `(ahead)`, then `Taken out: the price from
   2027-03-01T00:00:00.000Z.`
+  (Since 2026-11-30, section 41, that look at the schema gives `16` and
+  `2026-11-29 1000000` on a database that has the business sites block:
+  `business_pods` has one column more.)
 - The schema line of the deploy, in the form that stops on a wrong
   file, with the number of this step's `db/schema.sql` (2,209 lines,
   sha256
@@ -22421,6 +22647,11 @@ Beyond 1.1, with nothing kept in the repo:
   a database of before section 39, it printed `48` and then `50`: the
   one schema line of the update carries the block of section 39 and
   this section's.
+  (Since 2026-11-30, section 41, `db/schema.sql` is another file again,
+  2,412 lines, and its schema line prints `55` as its second number of
+  tables: `50` and then `55` on a database that this section's file
+  built, and `48` and then `55` on one of before section 39. The one
+  schema line of the update carries the three blocks. 41.10.)
 
 All of it, 1.1 and beyond, ran once more in one go after this section
 was written and mended, and again after the five places were brought in
@@ -22486,3 +22717,1771 @@ that a personal anoPod that is not vouched is refused at
 `bad shape` (40.6); and three sentences above this section that this
 step made say less than is true, which then went to the user with the
 two comments (above).
+
+## 41. Business sites (2026-11-30)
+
+Design settled 2026-11-27 in the design talk of the business pods
+addition, on 2026-11-28 and 2026-11-29 in the planning of the image
+scanner and of the sign-up, and on 2026-11-29 and 2026-11-30 in a
+planning chat of its own, and written as a plan
+(`~/Desktop/Z-TestNet/forclaude/business-sites-plan-1.md`, FINAL,
+2026-11-30, on the user's word "Yes, final"). The work note of the plan
+is
+`~/Desktop/Z-TestNet/forclaude/notes/project-business-sites-plan.md`.
+It is plan 5 of that addition, whose design is
+`~/Desktop/Z-TestNet/forclaude/business-pods-proposal-1.md`; its parts 8
+to 12 are the badge, the sites, the posts, the inbox and the pictures.
+Where the plan differs from that file, the plan's part "Decided" says
+so, and the file is not changed. What it is: a business pod that has
+paid its license has a site, a page of its own that every anoPod with a
+finished setup can read and follow. Nothing has to be made. The site
+shows the business as two moderators approved it, says whether it is
+"pending anoCheck" or "anoChecked", and holds a few lines that the
+business writes about itself and its posts, the newest first. A post is
+a text and up to four pictures, and with the image scanner of section 38
+switched on each picture goes through it before it is stored. A button
+on a site, Report business, sends a person's words to the moderators.
+One moderator
+closes a report as upheld or dismissed, and an upheld report starts the
+business's three months as "pending anoCheck" again. A moderator can
+take a single post down. While a business's license is not paid, its
+site stays up and says so, and the business can write nothing new on
+it. The user, 2026-11-27: "We will also be adding a new tab, called
+sites. These are public sites that can be business or personal." And:
+"A business site can get followers. And then you will receive updates
+from that business when they post updates." Three steps: this server
+(this section, step 1), the wallet (its spec, step 2: two new pages,
+one more entry in every menu, a second list on the moderators' page
+"Business pods", a sixth filter on the Notifications page, one more
+sentence on the License page, and a second door in the wallet's own
+server, for a post's picture) and the papers outside the two programs
+(step 3). The wallet's step is built after this one: its walk needs
+this server's code. Nothing of the plan goes live alone. By the user's
+word the business pods, the fee and the sites are deployed as one
+update, and the plan after this one goes out with them: the anoBox,
+which the design calls the Inbox, where the new posts of followed sites
+arrive. The plan's section 5 has this plan's part of that deploy, and
+41.10 has this step's. The image scanner has to be switched on by then:
+with it off, a post's picture is stored unchecked (41.5). What this
+server gets: five new tables, one counter, one new column of
+`business_pods`, fourteen new routes in a new folder, four more kinds
+of notification, and a second caller of the image scanner. No new
+setting and no new npm package. The redraw program, the AI server's
+program, the validators, the doormen, the signing servers and the
+keyholders are not changed. Nothing above this section changes except
+the items in 41.10.
+
+### 41.1 What a site is, and who has one
+
+Decided by the user (the plan's decisions 1 to 19 and 53, as far as
+they are this server's):
+
+- Sites (decision 1): "We will also be adding a new tab, called sites.
+  These are public sites that can be business or personal." This plan
+  builds the business sites. Personal sites are a later plan.
+- A site is followed (decision 2): "A business site can get followers.
+  And then you will receive updates from that business when they post
+  updates." This server keeps who follows which site. Where the updates
+  arrive is the plan after this one, the anoBox.
+- Who reads a site (decision 3): "Public means that every logged-in
+  anoPod can read it. For business sites, yes, for personal, no."
+- A site's posts are not encrypted by a wallet (decision 4): "Right,
+  we'll need public post tables that aren't encrypted." And: "Public
+  sites can be encrypted however our disks does ,but personal will be
+  like the chats encrypt." So the text and the pictures of a post lie in
+  the clear in this server's tables.
+- How often a site posts (decision 5): "People can unfollow sites that
+  bother them. So we don't really need to set a limit, maybe a high one
+  to stop weird spammers, but if they post too much people will just
+  unfollow them." The plan's number for the high one is 100 posts of a
+  site in 24 hours (its reading 26).
+- The pictures are checked (decision 6): "We're making the safety
+  viewer right now, so it will be ready for sites. We can plan it in."
+- The badge (decision 7): "They get a verified business badge, earned
+  after 3 months of no complaints."
+- A complaint goes to a moderator (decision 8): "Right, we'll need a
+  complaint that the moderator reviews." And of what an upheld
+  complaint does: "Complaints we'll deal with later." Decision 17
+  settles it.
+- A picture of a post has up to 720 pixels (decision 9): "For sites
+  we'll want 720 at times, although most post and what not probably
+  will be 320."
+- The two words (decision 10): "Two moderators approve, and they become
+  a pending anoCheck bussiness account. We leave a three month window
+  for someone to reveal to us that they're fakes before we call them
+  anoChecked."
+- Where the moderators get a report (decision 11): "Probably a new
+  section in the moderator part of the wallet called businessPods. Here
+  they'll receive their approval request and complaints. It can be
+  simple."
+- The button (decision 12): "On the business site we could have a
+  report business button. This would fill out a report and send it to
+  the moderators."
+- A moderator writes in an ordinary chat (decision 13): "The moderator
+  will reach out to this person via chat ... they can do that in the
+  chat box we don't need special tooling for that." So this server has
+  no route for that talk: the list of reports hands a moderator the two
+  people, and the chat is the chat that is there.
+- One update (decision 14): "This is all going to roll out together as
+  one big update. So the fee and sites and the business pods will all
+  come live at one time."
+- Two plans, and the Inbox has a name (decision 15). The planning chat
+  asked whether the sites and the Inbox are one plan or two, and picked
+  two. The user: "1. That sounds good, I do want to add that I want to
+  call the inbox the anoBox."
+- What a business pod loses while its license is not paid (decision
+  16). The planning chat's pick: "its site stays up and says that the
+  business is not active at the moment; it cannot post and cannot
+  change a post; its old posts, its followers and its place in the list
+  stay." The user: "2. Yes, that's correct". 41.6.
+- A report that holds (decision 17). The planning chat's pick: "one
+  moderator closes a report as upheld or dismissed; an upheld report
+  starts the three months again; a moderator can take a single post
+  down. A whole site is not closed by a button." The user: "3. That
+  sounds good". 41.7 and 41.8.
+- A post's picture is fetched by its address (decision 18), with no
+  login for a business site, as a sticker's is today. The user:
+  "Alright, let's go with your address method for both then, I think
+  that's the simplest and easiest, and we can always change it later."
+  "Both" is the business sites and the personal sites of a later plan.
+- The plan is final (decision 53): "Yes, final", the user's answer to
+  the planning chat's question "Is the business sites plan final as it
+  stands?".
+
+The plan's own readings, as far as they are this server's. None of
+them is the user's word. Its points 20 to 23 were told in the planning
+chat's first message and not objected to. Its readings 24 to 52 are
+details of the build, told for the first time with the plan's draft,
+and the plan became final with them in it (decision 53).
+
+- A post is a text and up to four pictures (point 21), and it has no
+  sticker (reading 24). Stickers come with the plan of likes and
+  comments.
+- A business pod has a site from its first paid license on and keeps it
+  for good, paid or not. One that has never paid has none. A pod has
+  one site, and the site's id is the pod's id (reading 25).
+- The numbers, each a constant in this server's code (reading 26): the
+  few lines at most 1,000 characters; a post's text at most 5,000; at
+  most 4 pictures in a post; a picture at most 720 pixels wide and high
+  and at most 600,000 bytes; at most 100 posts of a site in 24 hours;
+  a report's words at most 2,000 characters; the list of sites 50 at a
+  time and a site's posts 20 at a time.
+- 600,000 bytes hold every picture that the redraw server can write
+  for 720 by 720 pixels (reading 27): the heaviest one, of random
+  points, had 369,725 bytes in the planning chat's trial.
+- A post's pictures go through the image scanner one after the other,
+  and a post's next picture is sent only in the post's first 8 seconds
+  with the scanner (reading 28). 41.5.
+- While its license is not paid a business can still delete a post:
+  that takes something away and writes nothing new (reading 29).
+- A post that is deleted or taken down stays in the database, marked.
+  Nothing hands it out again, but for the owner's own list, which still
+  shows a post that a moderator took down, without its pictures. The
+  pictures of a post that its owner deleted are deleted with it
+  (reading 30).
+- The sites that a pod follows come from `/list-sites` with `followed:
+  true`. There is no route of their own for them (reading 31).
+- Four new kinds of notification (reading 32). 41.9.
+- A moderator cannot close a report that the moderator sent, nor one
+  that a business pod of the moderator's own sent, and is not handed a
+  report about a business that the moderator is the person behind
+  (reading 33).
+- One pod has one open report about one business at a time (reading
+  34). A report's card says how many reports about the business were
+  closed before (reading 35). Each upheld report starts the three
+  months anew, the second one too (reading 36).
+- The list's order is the most followed first, then the newest business
+  pod first. The search goes by the business's name and by its
+  username, anywhere in either, capital and small letters alike
+  (reading 37).
+- A business pod can follow other sites and report another business,
+  as every anoPod that has finished its setup can. It cannot follow or
+  report itself (reading 41).
+- A moderator takes a post down with no report needed (reading 42).
+- The moderators' list holds the 50 oldest open reports and says how
+  many are open in all (reading 45).
+- A site says on which day a business becomes anoChecked only while the
+  business is pending. The business pod's own status keeps the day
+  (reading 46).
+- The license and the day's hundred are read twice for a new post:
+  before its pictures go to the image scanner, and again when the post
+  is written, with the business pod's row locked (reading 47).
+- A site in a list comes without its few lines (reading 50).
+
+**Who has a site.** A site has no table that says it is there, and no
+route makes one. A business pod has a site while its
+`business_pods.paid_until` is set, in the future or in the past
+(`HAS_SITE` in `src/sites/sites.queries.js`, and `hasSite` in
+`src/sites/sites.service.js`). `/check-business-license` sets that
+column when it counts the pod's first license payment (40.5), and it
+only ever moves it to a later date. So:
+
+| The pod | Its site |
+| ------- | -------- |
+| a business pod whose license is paid | it has one, and `active` is true |
+| a business pod whose license ran out | it has one, with all that was on it, and `active` is false (41.6) |
+| a business pod that two moderators approved and that has never paid | none: `404 site not found` |
+| a business pod that is not approved yet | none; it cannot pay before it is approved (40.3) |
+| a personal anoPod | none: `404 site not found` |
+
+The one way a site goes away again is by hand: a `paid_until` that is
+set to NULL in the database, which 40.8 gives as the way to take a
+wrong date back, takes the pod's site away until the pod's License page
+is next read and the count writes the date anew. The site's rows stay
+in their tables meanwhile: the few lines, the posts, the pictures, the
+followers and the reports.
+
+**What a site shows.** It comes from four places: the pod's row of
+`anopods` (the username, and the business's name, which is the row's
+`first_name`), its row of `business_pods` (the kind, the country, the
+second approval, the three months and the license), its row of `sites`
+when it has one (the few lines), and `site_follows` (how many follow
+it). The business's picture is the pod's row of `public_selfies`. No
+route of this section hands that picture out: the wallet reads it
+through `/get-anopod-profile`, as it reads every face. A site has no
+name and no picture of its own, and no route changes the pod's.
+
+**Who can read what.**
+
+- A site, its few lines and its posts: every anoPod that has finished
+  its setup, a business pod among them. Nobody without an anoPod, but
+  for a single picture whose address they hold (41.5).
+- Who follows a site: nobody. A site says how many follow it, and a pod
+  is told whether it follows a site itself.
+- A report: the moderators, while it is open, but for a moderator who
+  is the person behind the reported business. The pod that sent it is
+  told how it was closed. The business is told nothing of a report but
+  that one was upheld, and never by whom it was sent.
+- A post that a moderator took down: its text stays readable for its
+  own business, marked, without pictures. Nobody else is handed it.
+- A post's running number goes to every reader. Two posts' numbers tell
+  how many posts all sites wrote between them.
+- This server's database holds all of it in the clear: the texts, the
+  pictures, who follows what, and who reported whom in which words.
+
+**The levels.** Ten of the fourteen routes are at the level setup:
+before anything of their own they answer `403 anopod not vouched` to a
+pod whose `vouched` is not set, which for a business pod means that two
+moderators have not approved it yet, and `403 setup not complete` to a
+pod that has not finished its setup. Three are at the level moderator
+and answer `403 not a moderator` to everybody else; they ask for the
+appointment alone, as the nine moderator routes before them do, and
+nothing asks for a stake. One is at the level none, a `GET` with no
+body. The refusals of a session request (section 3) come before every
+answer of a route of the first two levels. An id in a body is 32 bytes
+in hex, in small or capital letters, or in base64, as everywhere
+(`decodeId`). A moment in an answer is an ISO string in UTC with
+milliseconds.
+
+### 41.2 The tables, the counter and the column
+
+The business sites block, the last thing in `db/schema.sql`, makes five
+tables and one counter and adds one column to `business_pods`:
+
+```sql
+ALTER TABLE business_pods ADD COLUMN IF NOT EXISTS ano_check_from TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS sites (
+  anopod_id  BYTEA       PRIMARY KEY CHECK (octet_length(anopod_id) = 32),
+  about      TEXT        NOT NULL CHECK (char_length(about) BETWEEN 0 AND 1000),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE SEQUENCE IF NOT EXISTS site_post_seq;
+
+CREATE TABLE IF NOT EXISTS site_posts (
+  post_id    BYTEA       PRIMARY KEY CHECK (octet_length(post_id) = 32),
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  seq        BIGINT      NOT NULL UNIQUE DEFAULT nextval('site_post_seq'),
+  body       TEXT        NOT NULL CHECK (char_length(body) BETWEEN 0 AND 5000),
+  edited_at  TIMESTAMPTZ,
+  removed_at TIMESTAMPTZ,
+  removed_by BYTEA       CHECK (octet_length(removed_by) = 32),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT site_posts_removed_check
+    CHECK ((removed_at IS NULL) = (removed_by IS NULL))
+);
+CREATE INDEX IF NOT EXISTS site_posts_site_seq_idx ON site_posts (anopod_id, seq DESC);
+
+CREATE TABLE IF NOT EXISTS site_post_pictures (
+  post_id      BYTEA       NOT NULL CHECK (octet_length(post_id) = 32),
+  number       SMALLINT    NOT NULL CHECK (number BETWEEN 1 AND 4),
+  content_type TEXT        NOT NULL CHECK (content_type IN ('image/jpeg', 'image/png', 'image/webp')),
+  image        BYTEA       NOT NULL CHECK (octet_length(image) BETWEEN 1 AND 600000),
+  width        INTEGER     NOT NULL CHECK (width BETWEEN 1 AND 720),
+  height       INTEGER     NOT NULL CHECK (height BETWEEN 1 AND 720),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (post_id, number)
+);
+
+CREATE TABLE IF NOT EXISTS site_follows (
+  anopod_id          BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  follower_anopod_id BYTEA       NOT NULL CHECK (octet_length(follower_anopod_id) = 32),
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (anopod_id, follower_anopod_id),
+  CONSTRAINT site_follows_not_own_check
+    CHECK (anopod_id <> follower_anopod_id)
+);
+CREATE INDEX IF NOT EXISTS site_follows_follower_idx ON site_follows (follower_anopod_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS business_reports (
+  report_id          BYTEA       PRIMARY KEY CHECK (octet_length(report_id) = 32),
+  anopod_id          BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  reporter_anopod_id BYTEA       NOT NULL CHECK (octet_length(reporter_anopod_id) = 32),
+  words              TEXT        NOT NULL CHECK (char_length(words) BETWEEN 1 AND 2000),
+  outcome            TEXT        CHECK (outcome IN ('upheld', 'dismissed')),
+  closed_by          BYTEA       CHECK (octet_length(closed_by) = 32),
+  closed_at          TIMESTAMPTZ,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT business_reports_not_own_check
+    CHECK (anopod_id <> reporter_anopod_id),
+  CONSTRAINT business_reports_closed_check
+    CHECK ((outcome IS NULL) = (closed_by IS NULL) AND (outcome IS NULL) = (closed_at IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS business_reports_one_open_key
+  ON business_reports (anopod_id, reporter_anopod_id) WHERE outcome IS NULL;
+CREATE INDEX IF NOT EXISTS business_reports_open_idx
+  ON business_reports (created_at) WHERE outcome IS NULL;
+CREATE INDEX IF NOT EXISTS business_reports_closed_idx
+  ON business_reports (anopod_id, outcome) WHERE outcome IS NOT NULL;
+```
+
+The three tables with `updated_at` each have their trigger,
+`<table>_set_updated_at` (`CREATE OR REPLACE TRIGGER`), which the block
+makes with the table.
+Every table, every column and the counter has its `COMMENT ON` in the
+file. No table has a foreign key, as everywhere.
+
+**The table `sites`**, the few lines of a site.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `anopod_id` | the site: the id of the business pod it belongs to. A pod has one site |
+| `about` | the few lines, as the owner typed them: 0 to 1,000 characters, plain text |
+| `created_at`, `updated_at` | when the lines were first saved, and when they last changed, by the trigger `sites_set_updated_at` |
+
+- A row is written by the owner's first `/set-site-about` (41.4). A
+  business pod without a row has a site all the same, with no lines.
+- No route deletes a row. An empty text is stored as an empty text.
+
+**The counter `site_post_seq`** numbers the posts of all sites. No
+route reads the counter itself: `site_posts.seq` takes its next value,
+by the column's default, when a post's row is written. A number is
+taken when the row is written, a moment before its transaction is
+committed, so a number can be missing for good when a write is rolled
+back.
+
+**The table `site_posts`**, one row for each post.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `post_id` | a random id, 32 bytes. It is part of the address of each of the post's pictures |
+| `anopod_id` | the site the post is on: the id of its business pod |
+| `seq` | the post's running number, from the counter. Over all sites a later post has a higher number, and a site's posts are handed out in the order of this number, the highest first |
+| `body` | the post's text as the owner typed it, 0 to 5,000 characters, in the clear. Empty for a post of pictures alone. `/edit-site-post` replaces it |
+| `edited_at` | when the text was last changed; null for a post that was never changed |
+| `removed_at`, `removed_by` | when the post was removed, and by which pod: the site's own pod when the owner deleted it, a moderator's pod when a moderator took it down. Both null while the post stands, and set together (`site_posts_removed_check`) |
+| `created_at`, `updated_at` | as every table has them; `updated_at` by the trigger `site_posts_set_updated_at` |
+
+- A row is never deleted. The owner's `/delete-site-post` and a
+  moderator's `/take-down-site-post` write `removed_at` and
+  `removed_by`. From then on no route hands the post or its pictures
+  out, with one exception: the owner's own list still shows a post that
+  a moderator took down, marked, without its pictures. `removed_by`
+  tells the two apart.
+- A row holds its last text, also once the post is removed. An edit
+  keeps no earlier text.
+- One index beside the two keys, on `(anopod_id, seq DESC)`, for a
+  site's list of posts.
+
+**The table `site_post_pictures`**, the pictures of the posts.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `post_id` | the post the picture belongs to |
+| `number` | the picture's place in its post, 1 to 4 |
+| `content_type` | `image/jpeg`, `image/png` or `image/webp`. With the image scanner on every picture is stored as `image/jpeg` |
+| `image` | the picture's bytes, at most 600,000: as uploaded, or with the image scanner on the JPEG that the redraw server drew from them |
+| `width`, `height` | the picture's size in pixels, as its own header names it, each at most 720. A list of posts hands both out, so that a page can keep the picture's place before the picture has come |
+| `created_at` | when the row was written, with its post |
+
+- The rows of a post are written with the post, in its transaction, and
+  never changed. The table has `created_at` alone, by the convention of
+  section 1.
+- The owner's delete of a post deletes its pictures' rows, in the
+  transaction that marks the post. A moderator's take-down leaves them
+  in the table, where no route reads them.
+- The key is the post and the number. The table's checks hold what the
+  route holds: a fifth picture, a picture of 721 pixels and one of more
+  than 600,000 bytes are refused by the table too.
+
+**The table `site_follows`**, who follows which site.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `anopod_id` | the site that is followed: the id of its business pod |
+| `follower_anopod_id` | the pod that follows it, never the site's own (`site_follows_not_own_check`) |
+| `created_at` | when the pod began to follow the site |
+
+- A follow writes a row and an unfollow deletes it. A row is never
+  changed, so the table has `created_at` alone.
+- One index beside the key, on `(follower_anopod_id, created_at DESC)`,
+  for the list of the sites that a pod follows.
+- The plan after this one, the anoBox, reads this table: by that plan a
+  person's anoBox holds the posts that a followed site wrote after the
+  person began to follow. An unfollow and a new follow start a new
+  moment.
+
+**The table `business_reports`**, the reports about a business.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `report_id` | a random id, 32 bytes |
+| `anopod_id` | the business pod that the report is about |
+| `reporter_anopod_id` | the pod that sent the report, never the business itself (`business_reports_not_own_check`) |
+| `words` | what is wrong, in the reporter's own words: 1 to 2,000 characters, in the clear, read by the moderators |
+| `outcome` | how a moderator closed the report, `upheld` or `dismissed`; null while it is open |
+| `closed_by`, `closed_at` | the moderator's pod that closed the report, and when; both null while it is open, and set with the outcome (`business_reports_closed_check`) |
+| `created_at`, `updated_at` | as every table has them; `updated_at` by the trigger `business_reports_set_updated_at` |
+
+- A report is open while its `outcome` is null. A closed report stays
+  for good: no route deletes a row.
+- Three indexes beside the key. `business_reports_one_open_key`, unique
+  on the business and the reporter for the open rows, lets one pod have
+  one open report about one business at a time.
+  `business_reports_open_idx`, on `created_at` for the open rows,
+  serves the moderators' list. And
+  `business_reports_closed_idx`, on the business and the outcome for
+  the closed rows, serves the count of a business's earlier reports.
+
+**The column `business_pods.ano_check_from`.**
+
+| Column | What it holds |
+| ------ | ------------- |
+| `ano_check_from` | the moment the three months of "pending anoCheck" run from, once a moderator upheld a report about the business: the moment the newest such report was closed. Null for a business that no upheld report names; its three months run from `vouched_at` |
+
+- In the `CREATE TABLE` of `business_pods` (39.8) the column stands
+  after `paid_until` and before the named checks, so that a fresh
+  database and an upgraded one have it in the same place. A live
+  database gets it from the `ALTER TABLE` above. It has no check and no
+  index, and the row's named checks stay five.
+- It is written by `/close-business-report` alone, when the outcome is
+  `upheld` (41.7), and nothing sets it back to null. A write of it
+  moves the row's `updated_at`, by the table's trigger. 41.8 says what
+  reads it.
+- The comment of the table `business_pods` gains one clause, and the
+  comment of `business_pods.vouched_at` now says that the two words are
+  worked out from that column or, once a report was upheld, from this
+  one.
+
+**The check of the notifications' kinds** is widened by four kinds, 28
+in all (41.9): in the `CREATE TABLE` of `notifications`, for a database
+built from nothing, and in the one drop-and-add of
+`notifications_kind_check` that the file has, for a live one. It is not
+a second drop-and-add in this block: a second one further down would be
+run after the first at every run of the file, and the first, with its
+24 kinds, would fail on that next run once a row of a new kind exists.
+
+The block is idempotent: `IF NOT EXISTS` and `OR REPLACE`. Run on a
+database that holds business pods, it leaves every row of
+`business_pods`, of `anopods` and of `notifications` as it was, in
+every column the row had, and a second and a third run change nothing.
+A database has 55 tables with it, where it had 50, and `business_pods`
+has 16 columns, where it had 15 (41.10 has it as tried).
+
+The order of a deploy is the one of 39.8 and 40.8: the schema file
+first, on the database, and only then the code. The code of before this
+section names its columns and reads none of the new tables, so it runs
+on a database that has the block. The code of this section reads
+`ano_check_from` whenever it reads a business pod's whole row: at a
+business pod's `/check-anopod-status`, which its wallet sends every
+five seconds; at the pod's request and at a moderator's approval and
+decline (39.4, 39.5); at `/check-business-license`, and at
+`/check-fund-payment` for an account of a business pod (40.3, 40.4);
+and at the routes of this section that ask for the caller's own
+business or whether a pod has a site. On a database without the block
+each of those reads fails (`column "ano_check_from" does not exist`),
+and so do the reads of the new tables. Tried there: a person's status
+and a person's notifications answer `200`, and the list of sites, a
+picture's address and a business pod's status each answer `500`
+(41.10). That the other reads of a whole row fail there, a validator's
+question about a business pod's payment among them, is read in the
+code.
+
+### 41.3 A site as it is handed out, `/list-sites` and `/get-site`
+
+**A site, as it is handed out** by `/get-site`, and by `/list-sites`
+without `about`:
+
+```
+{ anopodId, username, name, kind, country,
+  approvedAt, anoCheck, anoCheckedAt,
+  active, about, followers, following }
+```
+
+- `anopodId` is the business pod's id, which is also the site's id.
+  `username` and `name` are the pod's own; `name` is the business's
+  name that two moderators looked at. `kind` is `solo` or `registered`,
+  `country` two capital letters.
+- `approvedAt` is the moment of the second moderator's approval, the
+  row's `vouched_at`. `anoCheck` is `pending` or `checked`.
+- While `anoCheck` is `pending`, `anoCheckedAt` is the moment from
+  which it is `checked`: three months after the approval, or three
+  months after the newest report about the business that a moderator
+  upheld (41.8). Once it is `checked`, `anoCheckedAt` is null: beside
+  `approvedAt` it would tell every reader, for good, that a report
+  about the business was once upheld, and on which day. The business
+  pod's own status keeps the moment (41.8).
+- `active` says whether the license is paid at this moment, by the
+  database's clock at the read (`now() < paid_until`).
+- `about` is the few lines the business wrote, an empty text when it
+  wrote none. A site in a list comes without the field: a list's page
+  draws no lines, and a list is read again at every search.
+- `followers` is how many pods follow the site, and `following` whether
+  the caller does.
+- The registration number and the person behind the business are not in
+  it.
+
+A pod that has paid a license was approved first, so the values of the
+approval are there. A row that was changed by hand and has no
+`vouched_at` gets null for `approvedAt` and `anoCheck`, and no error;
+its `anoCheckedAt` is null too, unless its `ano_check_from` is set.
+
+The code: `SITE_COLUMNS`, `SITE_JOINS`, `HAS_SITE` and `siteFromRow` in
+`src/sites/sites.queries.js`. The three worked-out values, the moment,
+the word and `active`, come from one function of
+`src/business/business-pods.queries.js`, `workedOutColumns`, which the
+status and the reports read too (41.8).
+
+**POST /list-sites** (setup), new. Body `{ limit, offset, search,
+followed }`, all optional; a field that is null counts as left out. The
+wallet's part is the plan's step 2, which is built after this one. By
+the plan the wallet sends this request when the Sites page opens, a
+moment after the last key in the search box, at Show more, at Refresh,
+and when the tab "Following" opens; nothing sends it on a timer.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 invalid limit` | `limit` is no whole number from 1 to 200 |
+| `400 invalid offset` | `offset` is no whole number from 0 up |
+| `400 invalid followed` | `followed` is neither true nor false |
+| `400 invalid search` | `search` is no text, has more than 100 characters after the blanks at both ends are taken off, or holds the character that PostgreSQL takes in no text; or a search stands together with `followed: true` |
+| `200 { sites: [ site ] }` | every other case |
+
+- Without `followed`, the sites of all business pods that have one: the
+  most followed first, then the newest business pod first (the pod's
+  `created_at`), then by the pod's id. 50 unless `limit` says another
+  number; `offset` skips that many.
+- `search` keeps the sites whose business name or username holds it
+  anywhere, capital and small letters alike (`strpos` on the two in
+  small letters). It is compared as text, so `%` and `_` mean
+  themselves. A search of blanks alone is no search.
+- With `followed: true` the answer is the sites the caller follows, the
+  one followed last first. A search does not go with it; a search of
+  blanks alone, which is no search, does.
+- A site whose license has run out stays in both lists, with `active:
+  false`.
+- A body that is no object is refused by the session's own check,
+  before the route: `400 bad request shape`.
+
+The route writes nothing. One statement reads the list. To put the
+sites in their order it counts the followers of every site that the
+search keeps, not only of the page that it hands out.
+
+The code: `list`, with `integerOption` and `searchOption`, in
+`src/sites/sites.service.js`; `listSites` and `listFollowedSites` in
+`src/sites/sites.queries.js`.
+
+**POST /get-site** (setup), new. Body `{ anopodId }`: the business pod
+whose site it is. By the plan the wallet sends it when a site's page
+opens and at its Refresh.
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `anopodId` is missing or no text |
+| `400 invalid anopodId` | the id is no id |
+| `404 site not found` | no business pod has that id, or the business pod has never paid a license |
+| `200 { site }` | every other case |
+
+A business pod reads its own site the same way; `following` is then
+false. The code: `get` in `src/sites/sites.service.js`, `findSite` in
+`src/sites/sites.queries.js`.
+
+### 41.4 The few lines and following
+
+**POST /set-site-about** (setup), new. Body `{ about }`: the few lines
+a business writes about itself, 0 to 1,000 characters. An empty text
+takes the lines away.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `about` is missing or no text |
+| `403 not a business pod` | the caller is a personal anoPod |
+| `403 license not paid` | the caller's license is not paid at this moment; a business pod that has never paid among them |
+| `400 invalid about` | more than 1,000 characters, or the character that PostgreSQL takes in no text |
+| `200 { anopodId, about }` | every other case: the pod's own id, and the lines as they were stored |
+
+- The text is stored as it came: nothing is trimmed.
+- A length is counted in characters, not in bytes and not in the units
+  of a JavaScript string: a character outside the basic plane, such as
+  most emoji, is one character (`isSiteText`). The table's check counts
+  the same way (`char_length`).
+- Writes, one transaction of one statement: the pod's row of `sites`,
+  its first, or the new lines in the place of the ones it has (`INSERT
+  ... ON CONFLICT (anopod_id) DO UPDATE SET about`).
+
+The code: `setAbout`, `ownBusiness` and `isSiteText` in
+`src/sites/sites.service.js`; `upsertAbout` in
+`src/sites/sites.queries.js`. `ownBusiness(anopod, paid)` is what every
+route of an owner asks right after the check of its body's shape: it
+reads the caller's row of `business_pods` and answers the two `403`
+above, the second only when `paid` is asked for.
+
+**POST /follow-site** and **POST /unfollow-site** (setup), new. Body `{
+anopodId }`: the site. One tap each; nobody is asked and nobody is
+told, because a business site is public.
+
+The answers of both, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `anopodId` is missing or no text |
+| `400 invalid anopodId` | the id is no id |
+| `404 site not found` | as for `/get-site` |
+| `400 your own site` | a business pod names its own site |
+| `200 { anopodId, following, followers }` | every other case: `following` is true after a follow and false after an unfollow, and `followers` is the site's number after it |
+
+- A second follow of the same site, and an unfollow by a pod that does
+  not follow, get the same good answer and change nothing.
+- A site whose license has run out can be followed and unfollowed.
+- A business pod can follow another business's site.
+- Writes, one transaction of one statement each: a row of
+  `site_follows` (`INSERT ... ON CONFLICT DO NOTHING`), or the delete
+  of the row. `followers` is counted after that transaction, in a read
+  of its own, so a follow of somebody else that lands in between is in
+  the number.
+
+The code: `follow`, `unfollow` and `namedSite` in
+`src/sites/sites.service.js`; `insertFollow`, `deleteFollow` and
+`countFollowers` in `src/sites/sites.queries.js`.
+
+### 41.5 The posts
+
+**A post, as it is handed out** by `/list-site-posts`:
+
+```
+{ postId, seq, body, pictures: [ { number, width, height } ],
+  createdAt, editedAt, takenDown }
+```
+
+- `seq` is the post's running number: over all sites a later post has a
+  higher one.
+- `body` is the text, an empty text for a post of pictures alone.
+- `pictures` names each picture by its number, 1 to 4, in their order,
+  with its width and its height in pixels. The bytes are not in the
+  list: a page fetches each picture by its address (below).
+- `createdAt` is when the post was written. `editedAt` is when its text
+  was last changed, null for a post whose text was never changed.
+- `takenDown` is true for a post that a moderator took down, which only
+  the site's own business pod is handed; it then has no pictures.
+
+**POST /list-site-posts** (setup), new. Body `{ anopodId, before, limit
+}`: the site; optionally the running number of a post, for the posts
+older than it; and how many, 20 unless `limit` says another number from
+1 to 50. By the plan the wallet sends it with `/get-site`, and at Show
+older.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `anopodId` is missing or no text |
+| `400 invalid anopodId` | the id is no id |
+| `400 invalid before` | `before` is no whole number from 1 up |
+| `400 invalid limit` | `limit` is no whole number from 1 to 50 |
+| `404 site not found` | as for `/get-site` |
+| `200 { posts: [ post ] }` | every other case: the posts, the newest first |
+
+- A post that its owner deleted is in nobody's list.
+- A post that a moderator took down is in nobody's list but its
+  owner's: there it has `takenDown: true` and no pictures, so that the
+  business sees which post it was. The owner cannot take it out of that
+  list.
+- A site whose license has run out hands its posts out as before.
+
+The code: `list` in `src/sites/posts.service.js`; `listPosts` in
+`src/sites/posts.queries.js`, one statement, which takes whether the
+caller is the site's own pod.
+
+**POST /create-site-post** (setup), new. Body `{ body, pictures }`: the
+text, 0 to 5,000 characters, and optionally a list of 0 to 4 pictures,
+each `{ contentType, image }` as everywhere (section 1): `image/jpeg`,
+`image/png` or `image/webp`, and the bytes as base64. `pictures` left
+out, or null, is no pictures. A post has a text or a picture.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `body` is missing or no text, or `pictures` is there and is neither null nor a list |
+| `403 not a business pod`, `403 license not paid` | as for `/set-site-about` |
+| `400 invalid body` | more than 5,000 characters, or the character that PostgreSQL takes in no text |
+| `400 a post has at most 4 pictures` | five or more |
+| `400 empty post` | no picture, and a text that is empty or blanks alone |
+| `400 invalid picture <n>: <why>` | picture n, counted from 1, is not as it has to be. The pictures are looked at in their order, and for each one in the order of the list below. Nothing was sent to the image scanner |
+| `429 too many posts today` | the site wrote 100 posts in the last 24 hours, the removed ones among them |
+| `400 invalid picture <n>: image could not be read` | the image scanner: the redraw server could not open picture n |
+| `400 invalid picture <n>: image must be at most 600000 bytes` | the image scanner: the redrawn picture n is heavier than that |
+| `422 picture <n> stopped: <rule>` | the image scanner: the AI server stopped picture n; `<rule>` is the rule's name as the AI server sent it, such as `sexual`, `violence` or `hate` (38.3) |
+| `503 picture check unavailable` | the image scanner: one of its two servers gave no answer that can be used in its time, or the post's pictures were not through in time (below) |
+| `403 license not paid`, `429 too many posts today` | once more at the write, with the pod's row locked: the license ran out while the pictures were checked, or other posts of the site were written meanwhile |
+| `201 { postId, seq, createdAt }` | the post is stored, with its pictures |
+
+What `<why>` is for a picture that the route itself refuses, in the
+order one picture is looked at:
+
+- `image must be an object`;
+- `contentType must be image/jpeg, image/png or image/webp`;
+- `image must be base64 of 1 to 10485760 bytes`, the number being
+  `MAX_IMAGE_BYTES`;
+- `image must be at most 600000 bytes`;
+- `image must be a picture of its contentType`: the bytes do not begin
+  as a picture of the named type does;
+- `image must be at most 720 pixels wide and high`, by the width and
+  the height that the picture's own header names.
+
+The first three are `decodeImage`'s and the last two `pictureProblem`'s
+(`src/util/images.js`), the two functions that read a room's upload,
+here with the limits `PICTURE_MAX_SIDE`, 720, and `PICTURE_MAX_BYTES`,
+600,000. The wallet sends a picture with its longer side at 720 pixels
+at the most.
+
+**The image scanner** (section 38). With the scanner on, each picture
+that passed the checks above goes through `scanPicture(picture, 720,
+600000)`: it is drawn again as a JPEG by the redraw server and judged
+by the AI server.
+
+- The pictures go one after the other, in their order. So one post
+  holds one place at the redraw server and one at the AI server at a
+  time, however many pictures it has: the AI server judges one picture
+  at a time and lets six more wait.
+- The first picture that is refused ends the post. The pictures after
+  it are not sent, and nothing is stored.
+- A refusal of the scanner is the route's answer, with the picture's
+  number put into its words: `picture stopped: <rule>` becomes `picture
+  <n> stopped: <rule>`, and `invalid picture: ...` becomes `invalid
+  picture <n>: ...` (`numbered`). `picture check unavailable` names no
+  picture.
+- What is stored is the JPEG that the redraw server drew, never the
+  upload: a PNG and a WebP are stored as `image/jpeg`.
+- With the scanner off, every picture is stored as it came, with the
+  type it came with, and neither server is asked. A post with no
+  picture asks neither server in either case.
+
+**A post is answered inside 28 seconds.** One picture takes 20 seconds
+at the most, 5 for the redraw and 15 for the check (38.2), and the
+doormen in front of this server wait 30 seconds for an answer. So a
+post's next picture is sent only while the post has been with the
+scanner for at most 8 seconds (`SCAN_START_LIMIT_MS`, 8,000). A post
+whose next picture's turn comes later is refused with `503 picture
+check unavailable`, and nothing is stored: the last picture that is
+sent starts in the post's first 8 seconds and ends inside 28. This
+server's log then has one line, `sites: a post's pictures were not
+checked in time: picture <n> of <m> was not sent`, in front of the
+refusal's own line. With the two servers at their usual pace four
+pictures are through in about three seconds, by the 0.6 seconds that
+the AI server took for a picture on its first day; that pace was not
+seen with a post's picture (41.10).
+
+**The write.** The scan can take seconds. So the license and the day's
+count are read twice: before the pictures are sent, so that a refusal
+comes at once, and again in the transaction that writes the post, with
+the business pod's row locked (`lockBusinessPod`, `FOR UPDATE`). Two
+posts of one site come one after the other at that lock, so the hundred
+holds for posts that are sent at the same moment too. In that one
+transaction: the lock, the count, the row of `site_posts`, which takes
+its `seq` from the counter, and one row of `site_post_pictures` for
+each picture, with the width and the height read from the header of
+the bytes that are stored. No database connection is held while the
+scanner's calls run.
+
+- At the write the code has a third refusal, `403 not a business pod`,
+  for a pod whose row of `business_pods` is gone. No route removes that
+  row, so only a deletion by hand brings it about.
+- A post that the image scanner refuses is not counted in the hundred:
+  nothing of it is written.
+- The hundred counts the rows of the site that were written in the last
+  24 hours, by the database's clock, the removed ones among them. So a
+  site cannot make room by deleting.
+- The text is stored as it came: nothing is trimmed. A text of blanks
+  alone is taken when the post has a picture.
+- A second request with the same post writes the post twice: nothing
+  tells two requests of one post apart.
+- `postId` is made by this server, 32 random bytes.
+
+The code: `create`, `numbered` and the constants in
+`src/sites/posts.service.js`; `countPostsOfLastDay` and `insertPost`
+in `src/sites/posts.queries.js`; `scanPicture` and `scannerIsOn` in
+`src/pictures/scanner.js`, which is not changed but for one comment.
+
+**POST /edit-site-post** (setup), new. Body `{ postId, body }`: a new
+text for a post of the caller's own site. The pictures stay as they
+are.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `postId` or `body` is missing or no text |
+| `403 not a business pod`, `403 license not paid` | as for `/set-site-about` |
+| `400 invalid postId` | the id is no id |
+| `400 invalid body` | as for `/create-site-post` |
+| `404 post not found` | the caller's site has no such post that stands: no post has the id, the post is another site's, or it was deleted or taken down |
+| `400 empty post` | the post has no picture, and the new text is empty or blanks alone |
+| `200 { postId, editedAt }` | every other case |
+
+Writes, one transaction of one statement: the row's `body` and
+`edited_at = now()`, for a post of the caller's site that stands. When
+the post was removed between the read and the write, the answer is
+`404 post not found`. The row keeps its `seq` and its place in the
+list. No earlier text is kept.
+
+The code: `edit` in `src/sites/posts.service.js`; `findStandingPost`
+and `updatePostBody` in `src/sites/posts.queries.js`.
+
+**POST /delete-site-post** (setup), new. Body `{ postId }`: a post of
+the caller's own site.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `postId` is missing or no text |
+| `403 not a business pod` | the caller is a personal anoPod |
+| `400 invalid postId` | the id is no id |
+| `404 post not found` | the caller's site has no such post that stands; a post that a moderator took down is among them |
+| `200 { postId, deleted: true }` | every other case |
+
+- A business pod whose license is not paid can still delete: it takes
+  something away and writes nothing new (41.6).
+- Writes, one transaction: the post's row gets `removed_at = now()` and
+  `removed_by`, the caller's own pod, and the post's rows of
+  `site_post_pictures` are deleted. The post's row stays.
+- From then on no route hands the post out, to its owner neither, and
+  its pictures' addresses answer `404`.
+- A deleted post cannot be brought back.
+
+The code: `remove` in `src/sites/posts.service.js`; `removePost` and
+`deletePostPictures` in `src/sites/posts.queries.js`.
+
+**GET /site-post-picture/:postId/:number** (none), new. No session, no
+signature and no body, as a sticker's picture (28.3). `:postId` is a
+post's id as 64 small hex characters, and `:number` one digit from 1 to
+4, as `/list-site-posts` gives them.
+
+Checks, in order:
+
+1. `:postId` has the form of an id and `:number` the form of a number,
+   else `404 no picture`. The database is not asked.
+2. There is such a picture of a post that stands, else `404 no
+   picture`: for a post that is not there, a post that was deleted or
+   taken down, and a number that the post does not have.
+
+Answer: `200` with the picture's bytes as they are stored, the
+`Content-Type` they are stored under, the `Content-Length`, and
+`X-Content-Type-Options: nosniff`, the word to a browser that it is to
+take the bytes as that type and as nothing else. It is the second
+answer of this server that is not JSON, after a sticker's picture, as
+the papers count them: the root address, `GET /`, answers one word of
+plain text and is in neither count. A refusal is JSON like every other,
+`{ "error": "no picture" }`. An id in
+capital letters gets the `404 no picture` too. An address with a part
+more, and a `POST` to the address, get the plain `404 Not Found` of
+every unknown route. The route writes nothing: one read, with no
+transaction. The answer also carries the mark that Express gives every
+answer it sends (`ETag`), and a request that brings the mark back
+(`If-None-Match`) is answered `304` with no bytes.
+
+- Whoever has a picture's exact address can open that one picture, with
+  no anoPod. The address holds the post's id, 64 random characters,
+  which is handed out only inside a signed request, to an anoPod that
+  has finished its setup. A business's posts are public by the user's
+  word (decision 3), so this is no secret that leaks.
+- This server sends no `Cache-Control` for a picture. By the plan the
+  wallet's own server, which asks this route for a page and hands the
+  answer on, sends its own headers, among them thirty days in the
+  browser's keeping. So after a post is deleted or taken down this
+  server answers `404` for its pictures at once, and a browser that
+  fetched a picture before can still show it for up to thirty days.
+  That is the wallet's step.
+- Nothing on this server limits how often a picture's address is
+  asked. In front of it stand the doormen, which count 50 requests in
+  10 seconds from one address (28.3). The wallet servers are not
+  counted there, so what a browser asks through the wallet is not
+  either, as a sticker's picture.
+- A picture of a post that a moderator took down stays in the table
+  and is not handed out. A picture of a post that its owner deleted is
+  no longer in the table.
+
+The code: `getPicture` in `src/sites/posts.service.js`, with the two
+forms `POST_ID_IN_ADDRESS` and `NUMBER_IN_ADDRESS`; `findPostPicture`
+in `src/sites/posts.queries.js`; the handler `getSitePostPicture` in
+`src/sites/sites.handlers.js`, the one handler of the folder that does
+not answer through `answer` when the result is good.
+
+### 41.6 What a business pod whose license is not paid can and cannot do
+
+Until this section no gate of this server read whether a business pod
+is active (40.1). Now three routes do. Active is the pod's `paid_until`
+held against the database's clock at the read (`now() < paid_until`);
+nothing is stored for it, and nothing runs when a date passes.
+
+| | While the license is not paid |
+| --- | --- |
+| the site | stays up: `/get-site` and both lists of `/list-sites` hand it out, with `active: false`, and it keeps its place in the order |
+| its few lines, its posts and their pictures | are handed out as before |
+| its followers | stay, and a follow and an unfollow are taken |
+| a report about it | is taken; a moderator can close it, and can take a post down |
+| `/set-site-about` | `403 license not paid` |
+| `/create-site-post` | `403 license not paid` |
+| `/edit-site-post` | `403 license not paid` |
+| `/delete-site-post` | works: it takes something away and writes nothing new |
+| the pod as a reader | reads and follows other sites and reports another business as before: those routes ask for the level setup alone |
+
+- A business pod that has never paid gets the same three `403`. It has
+  no site, so every reader gets `404 site not found` for it, and its
+  own `/delete-site-post` finds no post.
+- The license is read at each request of an owner (`ownBusiness`), and
+  for a new post once more at the write (41.5). So a license that runs
+  out while a post's pictures are checked refuses the post.
+- No route of this section brings a pod's date up to date:
+  `/check-business-license` stays the one request that does (40.4). So
+  a business that has paid, and whose date stayed behind because its
+  License page was not read since, is refused here until that page is
+  next read.
+- Nobody is notified when a license runs out, and no row changes: the
+  site says so by `active` alone, at the next read.
+- Everything else of this server stays open to a pod that is not paid,
+  as 40.1 lists it.
+
+### 41.7 The reports, and the take-down
+
+A person who has something to say against a business presses Report
+business on its site and writes what is wrong. The report goes to the
+moderators, who by the plan find it on their page "Business pods",
+under the business pods that ask to be approved. A moderator writes to
+the pod that sent it, or to the person behind the business, in an
+ordinary chat; nothing is built here for that talk. One moderator
+closes a report, as upheld or as dismissed. A moderator can also take a
+single post down. No route closes a whole site or takes an approval
+away.
+
+**POST /report-business** (setup), new. Body `{ anopodId, words }`: the
+business pod, and what is wrong in the caller's own words.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `anopodId` or `words` is missing or no text |
+| `400 invalid anopodId` | the id is no id |
+| `404 site not found` | as for `/get-site`: the button stands on a site |
+| `400 your own business` | a business pod reports itself |
+| `400 invalid words` | once the blanks and the line ends at both ends are taken off: no words left, more than 2,000 characters, or the character that PostgreSQL takes in no text |
+| `409 report already open` | the caller has a report about this business that no moderator has closed yet |
+| `201 { reportId }` | every other case |
+
+- The words are stored without the blanks and the line ends around
+  them, and are counted after those are taken off.
+- A business pod can report another business. A business whose license
+  has run out can be reported, and can report.
+- Nobody is notified: no moderator and not the business. A moderator's
+  wallet finds the report at its next read of the list.
+- The `409` is the table's own: the unique index
+  `business_reports_one_open_key` refuses the second open row, and the
+  route answers that refusal (`isUniqueViolation`). So it holds for two
+  requests at the same moment too; that is read in the code, and the
+  trial sent the two one after the other.
+- Once a report is closed, the same pod can report the same business
+  again at once. An open report cannot be added to or taken back.
+- Writes, one transaction of one statement: the row of
+  `business_reports`, open.
+
+The code: `report` in `src/sites/reports.service.js`; `insertReport`
+in `src/sites/reports.queries.js`.
+
+**POST /list-business-reports** (moderator), new. An empty body; the
+route reads nothing of it. By the plan a moderator's wallet sends it
+every 15 seconds, on every page of the moderator edition, beside
+`/list-business-vouch-requests` (39.5), for the number on the menu
+entry "Business pods", and when that page opens.
+
+Answer: `200 { open, reports: [ ... ] }`: the open reports that the
+caller is handed, the oldest first, 50 at the most (`REPORTS_LIMIT`),
+and `open`, how many there are in all. Each report:
+
+```
+{ reportId, createdAt, words, own,
+  business: { anopodId, username, name, kind, country, registrationNumber,
+              anoCheck, anoCheckedAt, active,
+              person: { anopodId, username, firstName, lastName } | null,
+              earlier: { upheld, dismissed } },
+  reporter: { anopodId, username, firstName, lastName } }
+```
+
+- `createdAt` is when the report was sent, and `words` what it says.
+- `business` is the pod that the report is about, with the business's
+  facts as a moderator is handed them: the registration number, null
+  for a solo business, and `person`, the personal anoPod of the person
+  behind the business, which is null only when that anoPod's row is
+  gone or the pod's row was changed by hand and has no `vouched_at`.
+  `anoCheck` and `active` are as on a site.
+  `anoCheckedAt` is the moment three months after the start that
+  counts (41.8), also once the business is `checked`: the moderators
+  keep the day.
+- `earlier` is how many reports about this business are closed, as
+  upheld and as dismissed.
+- `reporter` is the pod that sent the report. For a business pod its
+  `firstName` is the business's name and its `lastName` is empty, as
+  in every profile (39.3).
+- `own` is true when the caller sent the report, or a business pod
+  sent it whose row names the caller as the person behind it: another
+  moderator has to close it.
+- `open` is the number of all open reports that the caller is handed.
+  It is above 50 when the list is cut. The list and the number are two
+  reads, so a report that comes or is closed between them can be in
+  one and not in the other.
+
+Which reports a moderator is handed (`HANDED_TO`): the open ones, but
+not a report about a business that the caller is the person behind
+(`business_pods.person_anopod_id` is the caller), and not one about the
+caller's own pod. Such a report is in neither the list nor the number.
+So a moderator who has a business never learns from this list who
+reported it: "the business is never told who sent a report" holds for a
+moderator's business too.
+
+The list holds no picture. The wallet reads the pictures through
+`/get-anopod-profile`, as it does for the business pods that ask to be
+approved.
+
+The code: `listReports` in `src/sites/reports.service.js`;
+`listOpenReports`, `countOpenReports` and `HANDED_TO` in
+`src/sites/reports.queries.js`.
+
+**POST /close-business-report** (moderator), new. Body `{ reportId,
+outcome }`, the outcome `upheld` or `dismissed`. One moderator is
+enough, as for a decline of a business pod (39.5).
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `reportId` or `outcome` is missing or no text |
+| `400 invalid reportId` | the id is no id |
+| `400 invalid outcome` | the outcome is neither of the two words |
+| `404 report not found` | no such report is open: no report has the id, or another moderator closed it a moment before |
+| `403 your own report` | the caller sent the report, or a business pod sent it whose row names the caller as the person behind it |
+| `403 your own business` | the caller is the reported business pod, or the person behind it |
+| `200 { reportId, outcome }` | the report is closed |
+
+All from the fourth answer on happens in one transaction, with the
+report's row locked (`lockOpenReport`, `FOR UPDATE` on the open row).
+Two moderators who close one report at the same moment come one after
+the other at that lock: one closes it, and the other finds none and is
+answered `404 report not found`. The row of the reported business pod
+is locked in the same transaction, for both outcomes
+(`lockBusinessPod`).
+
+Writes, in that one transaction:
+
+- the report's row: `outcome`, `closed_by`, the caller, and `closed_at
+  = now()`;
+- for `upheld`: `business_pods.ano_check_from = now()` on the reported
+  pod's row (`restartAnoCheck`), so the business's three months start
+  again at this moment (41.8), and a notification to the business pod,
+  `anoCheckRestarted`;
+- for both outcomes: a notification to the pod that sent the report,
+  `businessReportUpheld` or `businessReportDismissed` (41.9).
+
+A dismissed report tells the business nothing and changes nothing on
+its row. The business is never told who sent a report. A second upheld
+report sets the start again, to its own moment. Neither outcome can be
+taken back: no route opens a closed report again or sets
+`ano_check_from` back.
+
+The approval of a business pod has a like rule (39.5): a moderator
+cannot approve a request that names the moderator's own anoPod. Here
+another moderator has to close a report that the caller sent, and one
+about the caller's own business. A business pod that the operator
+appointed as a moderator, which `npm run appoint` allows for any pod,
+is handed no report about itself and can close none.
+
+The code: `close` in `src/sites/reports.service.js`; `lockOpenReport`
+and `closeReport` in `src/sites/reports.queries.js`; `restartAnoCheck`,
+`findBusinessPod` and `lockBusinessPod` in
+`src/business/business-pods.queries.js`; `notify` in
+`src/notifications/notifications.queries.js`.
+
+**POST /take-down-site-post** (moderator), new. Body `{ postId }`. A
+moderator needs no report for it.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `postId` is missing or no text |
+| `400 invalid postId` | the id is no id |
+| `404 post not found` | no such post stands: no post has the id, its owner deleted it, or a moderator took it down before |
+| `200 { postId, takenDown: true }` | the post is removed |
+
+Writes, one transaction: the post's row gets `removed_at = now()` and
+`removed_by`, the moderator's pod, and the business pod of the post's
+site is notified, `sitePostTakenDown`, with the post's id as the
+notification's reference (41.9).
+
+- From then on no route hands the post or its pictures out, but for the
+  owner's own list of posts, which shows it with `takenDown: true` and
+  no pictures (41.5). Its pictures' addresses answer `404`.
+- The post's rows of `site_post_pictures` stay in the table, where no
+  route reads them.
+- The owner can neither change nor delete such a post: both answer
+  `404 post not found`. It stays in the owner's list for good.
+- A take-down cannot be taken back, and it does not stop the business
+  from posting again.
+- A moderator can take down a post of a site whose license has run out,
+  and a post of a business that the moderator is the person behind:
+  the route asks neither (read in the code).
+- A moderator cannot take the few lines of a site away, only posts.
+
+The list of posts tells an owner's delete and a moderator's take-down
+apart by `removed_by` alone: the site's own pod, or another
+(`listPosts`). So one corner reads
+wrong, read in the code and not tried: a business pod that the operator
+appointed as a moderator and that takes down a post of its own site
+writes its own id there. The post then reads as deleted by its owner
+and is in nobody's list, its pictures' rows stay in the table, and the
+pod gets the notification.
+
+The code: `takeDown` in `src/sites/reports.service.js`; `removePost`
+in `src/sites/posts.queries.js`, the one statement that the owner's
+delete uses too, there with the site named.
+
+### 41.8 The three months and `ano_check_from`
+
+A business is "pending anoCheck" from the second moderator's approval,
+and "anoChecked" three months later. That is section 39's, and it was
+worked out from the approval alone (39.6). This section gives the three
+months a second starting point:
+
+- The moment they run from is `ano_check_from` when it is set, and
+  `vouched_at`, the second approval, when it is not.
+- One thing sets `ano_check_from`: a moderator who closes a report
+  about the business as upheld (41.7). It is set to that moment. A
+  second upheld report sets it again.
+- Nothing sets it back. A dismissed report changes nothing.
+
+So a business that was "anoChecked" and has a report upheld is
+"pending anoCheck" again, for three months from that moment. As
+PostgreSQL works it out:
+
+```
+ano_checked_at = coalesce(ano_check_from, vouched_at) + interval '3 months'
+ano_checked    = coalesce(now() >= ano_checked_at, false)
+active         = coalesce(now() < paid_until, false)
+```
+
+The three stand in one function, `workedOutColumns(prefix)` in
+`src/business/business-pods.queries.js`, and every statement that needs
+them takes them from there, so the rule stands in one place. Nothing is
+stored for the two words, no timer runs, and nothing runs on the day.
+Three things read them:
+
+| Who reads | The word | The moment |
+| --------- | -------- | ---------- |
+| a business pod's own status, the `business` of `/check-anopod-status` (39.6, 40.7) | `anoCheck`: `pending` or `checked`, null until the pod is vouched | `anoCheckedAt`, always, once the pod is vouched |
+| a site, in `/get-site` and `/list-sites` (41.3) | `anoCheck` | `anoCheckedAt` while the word is `pending`; null once it is `checked` |
+| a report, in `/list-business-reports` (41.7) | `business.anoCheck` | `business.anoCheckedAt`, always |
+
+**POST /check-anopod-status** (session; section 5, 39.6 and 40.7), as
+it is. The `business` of a business pod's status keeps its fields and
+gets no new one. `anoCheck` and `anoCheckedAt` now follow the three
+months as this section counts them: after an upheld report the moment
+is later, and a pod that read `checked` reads `pending` again.
+`vouchedAt` stays the moment of the second approval. The status does
+not hand out `ano_check_from` itself.
+
+The row that `findBusinessPod` and `lockBusinessPod` read has one value
+more, `anoCheckFrom`, the column as it stands. Nothing reads it yet
+beyond the SQL above.
+
+The code: `workedOutColumns`, the new name `ano_check_from` in
+`COLUMNS`, `anoCheckFrom` on the row that `businessRow` maps, and
+`restartAnoCheck` in `src/business/business-pods.queries.js`.
+`src/business/business.service.js` is not changed but for two comments,
+one of them over `businessStatusOf`.
+
+### 41.9 The four kinds of notification
+
+Four more kinds, twenty-eight in all:
+
+| kind | to | reference_id | written by |
+| ---- | -- | ------------ | ---------- |
+| `businessReportUpheld` | the pod that sent a report about a business | the `anopod_id` of the business pod that the report was about | `/close-business-report`, the outcome `upheld` |
+| `businessReportDismissed` | the pod that sent a report about a business | the `anopod_id` of that business pod | `/close-business-report`, the outcome `dismissed` |
+| `sitePostTakenDown` | the business pod whose post a moderator took down | the post's `post_id` | `/take-down-site-post` |
+| `anoCheckRestarted` | the business pod whose three months started again | its own `anopod_id` | `/close-business-report`, the outcome `upheld` |
+
+- Each is written inside the transaction of the event it reports, as
+  section 6's are.
+- The person who sent a report is told when it is closed, and how. A
+  business is told when a post of its site was taken down, and when a
+  report about it was upheld. A dismissed report tells the business
+  nothing. The business is never told who sent a report: its two kinds
+  name the business's own pod or its own post, and nothing of the
+  sender.
+- Nobody is told that a report was sent, and nobody is told of a new
+  follower.
+- The four names are in the check on `notifications.kind`, in both
+  lists of `db/schema.sql` (41.2), and in `KINDS` of
+  `src/notifications/notifications.service.js`, so `kinds` of
+  `/list-notifications` takes a list of 1 to 28 names. The code of
+  before this section refuses a new name there, `400 invalid kinds`.
+- None of the four goes out by email or to the phone: that is for the
+  four kinds of the security alerts (section 25).
+- By the plan each of the four leads to a site in the wallet, and the
+  wallet's Notifications page gets a sixth filter, Sites, that holds
+  them. That is the wallet's step.
+
+### 41.10 The files, what is left as it is, and notes from the build
+
+**The files.** Eight new files and thirteen changed ones, and the two
+papers. The eight and twelve of the thirteen are the plan's. The
+thirteenth, and three comments more in two of the plan's files, came on
+the user's word after the build's report (the notes below).
+
+- `src/sites/`, new, in the form of every feature folder.
+  `sites.queries.js`: a site as a reader is handed it (`findSite`,
+  `listSites`, `listFollowedSites`), the few lines (`upsertAbout`) and
+  the follows. `posts.queries.js`: a post with its pictures written, a
+  site's posts read, a post's text changed, a post removed, a deleted
+  post's pictures deleted, and one picture read. `reports.queries.js`:
+  a report written, locked and closed, and the open reports that one
+  moderator is handed, counted and read. `sites.service.js`:
+  `/list-sites`, `/get-site`, `/set-site-about`, `/follow-site` and
+  `/unfollow-site`, and what the two other services share: who is a
+  site's own business pod (`ownBusiness`), whether a pod has a site
+  (`hasSite`) and what a typed text may be (`isSiteText`).
+  `posts.service.js`: `/list-site-posts`, `/create-site-post` with the
+  pictures' checks and the image scanner, `/edit-site-post`,
+  `/delete-site-post` and the picture by its address.
+  `reports.service.js`: `/report-business`, `/list-business-reports`,
+  `/close-business-report` and `/take-down-site-post`.
+  `sites.handlers.js` and `sites.router.js`: the fourteen routes.
+- `src/app.js`: the sites router, mounted after the license router.
+- `src/business/business-pods.queries.js`: the worked-out columns of a
+  row as one function, `workedOutColumns`, with the three months from
+  `coalesce(ano_check_from, vouched_at)`; `ano_check_from` in the
+  column list and `anoCheckFrom` on the mapped row; `restartAnoCheck`;
+  and two comments, the file's head and the one of `businessRow`. And
+  two comments more on the user's word, those of `ANO_CHECK_WINDOW` and
+  of `lockBusinessPod`.
+- `src/notifications/notifications.service.js`: the four kinds in
+  `KINDS`, and the comments of `KINDS` and of `areKinds`.
+  `src/notifications/notifications.queries.js`: the comment of
+  `notify`.
+- `src/business/business.service.js` and `src/util/images.js`: two
+  comments each. `src/auth/require-moderator.js`,
+  `src/pictures/scanner.js`, `src/server.js`, `src/config/env.js` and
+  `src/stickers/stickers.handlers.js`: one comment each. They name the
+  new callers, the second caller of the image scanner, and the second
+  answer of this server that is no JSON. No line of code changes in
+  these seven files, nor in `notifications.queries.js`. The comment in
+  `src/pictures/scanner.js` is the plan's but for its last words, which
+  were put right on the user's word: the plan's said that a post's
+  pictures are sent at the same time.
+- `src/joy/joy.service.js`, on the user's word: the comment in
+  `prepareAsk` on what the image scanner is for. No line of code.
+- `db/schema.sql`, ten places: the file's opening comment, whose list
+  of the blocks that alter a table that already exists now names the
+  business sites block; the four kinds in the `CREATE TABLE` of
+  `notifications`, in the one drop-and-add of its check, in the comment
+  over that drop-and-add and in the comments of `notifications.kind`
+  and `notifications.reference_id`; the column in the `CREATE TABLE` of
+  `business_pods`, and three comments there, over the table, of the
+  table and of `vouched_at`; and the business sites block at the end,
+  behind the comment of `business_pods.paid_until`.
+- `README.md`, twenty-one places: the opening, which gets one sentence
+  and one paragraph; the row of `npm run db:setup`; the sentence on the
+  routes that are no `POST`; the rows of the levels none, setup and
+  moderator; in the Endpoints table fourteen new rows and the rows of
+  `/check-anopod-status`, `/approve-business-pod`,
+  `/check-business-license`, the sticker's picture and `/ask-joy`; the
+  paragraph under that table; the sentences on the sequences; in the
+  list of tables five new rows and the rows of `business_pods` and of
+  `notifications`; the row of `PICTURE_CHECK_URL`; and in the Layout a
+  new line `sites/` and the line of `pictures/`.
+- Here: fifty-one dated clauses in sections 1, 2, 4, 5, 6, 11, 12, 15,
+  19, 28, 34, 38, 39 and 40, which the notes below count, one new
+  heading in section 4, and this section.
+
+Nothing else changes: not `package.json`, not `package-lock.json`, not
+`scripts/`, not `network/`, not `joy/shared-memory.md`, not
+`.example.env`, and no file of `src/` beside the twenty above. Five
+new tables, one counter, one new column, fourteen new routes, four new
+kinds of notification; no setting and no npm package.
+
+**What is left as it is.** The plan's part "What it does not do", as
+far as it is this server's:
+
+- No anoBox. A followed site's new posts arrive nowhere yet: a person
+  opens the site to read them. The anoBox is the plan after this one,
+  and both go live in the one update. This section gives that plan
+  `site_follows` with the moment a pod began to follow, `site_posts.seq`
+  and `removed_at`, `/list-site-posts` with the form of a post, and the
+  picture by its address.
+- No sticker, no like and no comment on a post, and no report of a
+  single post. Likes and comments are a later plan.
+- No personal sites, and no paying on a business site.
+- No route closes a whole site or takes an approval away. A business
+  that turns out to be a fake can have each post taken down and its
+  three months started again; it can post again until somebody takes it
+  out by hand, in the database. The user knows this harm (decision 17).
+- A moderator cannot take the few lines of a site away, only posts. A
+  business that writes something bad there keeps it until somebody
+  empties it by hand, in the database.
+- An upheld report and a take-down cannot be taken back. A wrong
+  `upheld` costs a business three months as "pending anoCheck".
+- A post's pictures cannot be changed. `/edit-site-post` changes the
+  text. To change a picture the owner deletes the post and writes it
+  again.
+- An edit keeps no earlier text. A post's row holds its last text, also
+  once the post is deleted or taken down.
+- A deleted post cannot be brought back, and neither can a post that
+  was taken down. A post that a moderator took down stays in its
+  owner's own list, marked, for good.
+- Nobody is told of a new follower, and nobody is told when a report is
+  sent.
+- A pod whose report was dismissed can send another at once. Nothing
+  makes it wait, and a report that is open cannot be added to or taken
+  back.
+- A second request with the same post writes the post twice.
+- A post that the image scanner refuses is not counted in the hundred
+  a day.
+- A site has no picture and no name of its own. It shows the business
+  pod's, which no route changes.
+- One answer of `/list-sites` holds at most 200 sites. By the plan the
+  wallet's tab "Following" shows the 200 sites that a person followed
+  last and asks for no more.
+- The pictures stay in this server's database: about 51,000 bytes for
+  an ordinary photo of 720 by 540 pixels after the redraw, by the
+  planning chat's trial, and never more than 600,000 for one picture.
+  The move of pictures to the buckets is a later plan.
+- Nothing on this server limits how often a picture's address is asked,
+  how many sites a pod follows, or how many reports a pod sends over
+  time. The limits that this section has are the hundred posts of a
+  site in a day and the one open report of a pod about a business.
+- No timer runs, and this section adds nothing that a wallet reads
+  every five seconds.
+- With the image scanner switched off, a post's pictures are stored
+  unchecked, as a room's picture is. So the two settings lines of 38.4
+  have to be on every masterpod server by the one update.
+
+And what the build leaves as it is:
+
+- The tables of sections 2 and 6 keep their rows of before, and
+  section 5 has no entry for the fourteen routes. The routes stand in
+  41.3 to 41.7 and the four kinds in 41.9, each with a dated clause at
+  its old place.
+- The sentences that call the room picture block or the business pods
+  block the last thing in `db/schema.sql` (section 4, 39.8 and 39.11)
+  keep their words, as 40.9 left them. The sentence of 40.8 on the
+  business license block got its clause, by the plan's list. The
+  business sites block now stands at the file's end.
+- The papers count the routes that hand out data. The sentences that
+  now say that two routes are a `GET`, and that two answers are not
+  JSON, leave aside what the sentences of before left aside when they
+  said one: `GET /`, which answers the one word `masterpodsoftware` as
+  plain text, and `GET /health`. The loaded app has four routes by
+  `GET`.
+- Two sentences on the statuses, in section 1 here and in the README's
+  part "Who may call what", give the words of a stop as a room's
+  picture has them, `picture stopped: <rule>`, and the `503` for a
+  server of the scanner that gives no answer. A post's stop reads
+  `picture <n> stopped: <rule>`, and a post is also answered that `503`
+  when its pictures are not through in time. The plan's list looked at
+  both sentences (its part "Not sure", point 2) and asks for no clause:
+  they stay true as far as they go, and 41.5 has a post's words.
+- The head of `scripts/setup-db.sh` says that the schema file never
+  changes a table that already exists. That was untrue before this
+  plan, which adds one more column that way. Left as it is, as 40.9
+  left it.
+- `.example.env` is opened by no chat. If its words on
+  `PICTURE_REDRAW_URL` and `PICTURE_CHECK_URL` say that the two are for
+  a public room's picture, the user adds "and for the pictures of a
+  post on a business site" there.
+- The database keeps the old words of four comments, those of
+  `notifications.kind`, of `notifications.reference_id`, of the table
+  `business_pods` and of its column `vouched_at`, until the schema line
+  of the deploy, which this section needs anyway.
+
+**Notes from the build.**
+
+#### Build 1, the masterpod (2026-11-30)
+
+Built from
+`~/Desktop/Z-TestNet/forclaude/business-sites-plan-1.md`, its section 1
+and its appendix A, on main at 9e744ff, the working tree clean, in a
+build chat of its own. No new npm package and no test script in the
+repo. Nothing was deployed, and nothing left this Mac: every call of
+the trials went to 127.0.0.1.
+
+The deploy of this step is a part of the plan's section 5, and it does
+not go out alone: it waits for the one update of the business pods, the
+fee, the sites and the anoBox. That update waits until every validator
+runs version 4 (40.9), and for this plan until the image scanner is
+switched on: the settings of prod1, prod2 and prod3 hold its two lines,
+and both of its servers answer. Its order, after the commit is on
+GitHub's `main`: first the schema line on the leader, before any server
+is restarted with the new code; then, on prod1, prod2 and prod3, one at
+a time and the leader last, the pull and the restart, and after each
+restart a look at the new route. This step has no settings line and no
+`npm ci`. Its steps fall together with those of sections 39 and 40: one
+schema line, with the number of the last `db/schema.sql`, and one
+restart of each server. The list of steps, each with what it prints
+when right, came with the build's report.
+
+What the plan left open and how it was decided:
+
+- The code is the plan's, letter for letter. The plan's own script
+  (`edits.py` in its tools folder) read the thirty-two places and the
+  eight new files out of the plan and put them into the files of
+  9e744ff: "20 files written: 32 places in 12 files, 8 new files."
+  Every Old stood exactly once. The same script then said of the
+  working folder: "All 20 named files are the original with their
+  places put in." And of the plan against the planning chat's kept
+  list of places: "The same: 20 files, 32 places, letter for letter".
+- The comparison with the tried copy. The planning chat kept the code
+  that ran in its trials as one patch. On a copy of 9e744ff `git apply
+  --check` took the patch, and the twenty files that it makes were the
+  twenty files of the working folder, byte for byte (`cmp`). The build
+  did not read the patch to write anything. Since the user's word on
+  the four comments (below), eighteen of the twenty are the tried
+  copy's bytes. `src/pictures/scanner.js` differs from it in one line of
+  a comment, and `src/business/business-pods.queries.js` in two
+  comments.
+- The number and the date. The plan's code cites this section as "spec
+  section 41", and three of its comments name a part: 41.3 for a site's
+  form, 41.5 for a post's, 41.7 for a report's. The plan says
+  BUILD-DATE for the day: 2026-11-30, the day of this build, which is
+  also the day of the plan's FINAL.
+- The shape of this section is the one of section 40, with the ten
+  parts that the plan numbers. Each request that this server answers
+  stands with its body and its answers as the plan's part "How it
+  works" has them: its requests 1 to 14, and its request 16, the
+  status, in 41.8. Its request 15, the address `/site-pictures/<post
+  id>/<number>` on the wallet's own server, is the wallet's step and
+  stands here only as what asks this server's route. Each table of
+  answers here also has the route's `400 bad request shape`, which the
+  plan tells once for all routes. `/list-sites` has none of its own:
+  every field of its body is optional, and a body that is no object is
+  refused by the session's check before the route.
+- The dated clauses: fifty-one, each in brackets, each beginning "Since
+  2026-11-30, section 41", the old words beside them unchanged. The
+  plan's list (`documentation-places.md` in its tools folder, part 1.2)
+  names fifty-three places, and each of them has its clause. Where
+  entries stand together they share one: the three on images in
+  section 1, the three of section 2, the two at the opening of section
+  5, and the two on the table of 39.8. That makes forty-seven. The
+  other four stand at sentences that the list has under "Not sure" and
+  that the planning chat answered at the list's top with a clause: the
+  rule of `updated_at` in section 1 (its point 15), the rule against
+  one's own business at a decline in 39.5 (point 7), the business
+  license block as the last thing in the schema file in 40.8 (point 4),
+  and what a `paid_until` that is set to NULL by hand does in 40.8
+  (point 13). Two more of its answers went into clauses that a place of
+  the list has anyway: what a pod keeps private in section 1 (point
+  11), and the last group of the wallet's Notifications page in 39.8
+  (point 9). By section: 1 (3), 2 (1), 4 (4, one of them under the new
+  heading), 5 (3), 6 (1), 11 (1), 12 (1), 15 (1), 19 (1), 28 (1), 34
+  (1), 38 (9), 39 (14) and 40 (10).
+- Thirteen of the fifty-three are marked "Dated" in the list: notes of
+  earlier builds, and points of a list "What is left as it is". Each
+  got its clause, as the plan asks and as 40.9 did.
+- One answer of the list's top was not followed to the letter. It calls
+  `site_post_pictures` and `site_follows` a third and a fourth
+  exception to the rule of `updated_at`. By the rule's own words a
+  table whose rows never change has `created_at` only, and a row of
+  either is written and deleted and never changed. So the clause in
+  section 1 says that the two are no exception.
+- Section 4 got one heading for the five tables, with its clause under
+  it, as the three sticker tables have one, and `### business_pods` got
+  a third clause.
+- In `README.md` the rows were changed in place, as that file is kept:
+  it tells what is built today. Twenty of its twenty-one places are the
+  list's part 1.1. The twenty-first is the row of
+  `/check-business-license`, for the planning chat's answer to point
+  13: a pod has its site from the first date that the route writes.
+- Four comments that the plan names no fix for. This step made each of
+  them say less than is true, or say what the code does not do. In
+  `src/pictures/scanner.js` the comment of `scanPicture`, in the words
+  that the plan itself writes there, said that `/create-site-post`
+  "sends the pictures of one post at the same time"; the code sends
+  them one after the other (41.5), as the plan's reading 28 has it. In
+  `src/joy/joy.service.js`, in `prepareAsk`, a comment said that the
+  image scanner "is for a room's picture alone"; it is for a post's
+  pictures too, and still not for a picture that a member sends Joy.
+  And two in `src/business/business-pods.queries.js`: the comment of
+  `ANO_CHECK_WINDOW` said that PostgreSQL adds the three months "to the
+  time of the second approval", where since this step it adds them to
+  `ano_check_from` when that is set; and the comment of
+  `lockBusinessPod` named a request, an approval and a decline, where
+  since this step the write of a post and the closing of a report lock
+  the row too (41.5, 41.7). The build left each as it was, listed the
+  four in its report and asked in one line. The user, 2026-11-30: "you
+  can fix those comments and then bring me the new paste to commit
+  here". So the four were brought in line, in three files of `src/`,
+  with no line of code changed. None of them is in `db/schema.sql`, so
+  that file's check number and the schema line of the deploy are as
+  they were. Every check below ran again on the final files.
+- Where the plan's text and the plan's code differ, this section
+  follows the code. The plan says that an id is 64 small hex
+  characters; the code takes an id in a body in capital letters and in
+  base64 too, as every route does, and asks for small hex only in a
+  picture's address (41.1, 41.5). The plan's text names two indexes of
+  `business_reports` beside its key; the code has three (41.2). And the
+  comment that the plan writes into `src/pictures/scanner.js` says that
+  a post's pictures are sent at the same time, where the plan's own
+  code and its reading 28 send them one after the other: that one is
+  the first of the four comments above, and it is put right. The plan
+  file is not the build's to change, and these were told to the user in
+  the build's report.
+
+The checks of the plan's 1.1, each with what it printed:
+
+- `git status --short` first, before anything was put in: nothing. (No
+  kept print holds that look: the kept prints begin after the places
+  were put in.) `node --check` on the twenty changed and new files of
+  `src/`, the nineteen of the plan and the file of the one comment
+  more: clean, on Node 24.22.0.
+- The kept trials, each from a scratch copy of the working folder, on a
+  PostgreSQL 17.11 that was started for this build alone: a data folder
+  of its own in the build chat's scratch folder, listening on 127.0.0.1
+  port 59331 and nowhere else, with no socket file. A database made
+  from the copy's `db/schema.sql` has 55 tables, and one from the file
+  of 9e744ff has 50. This Mac's own PostgreSQL on port 5432 was not
+  touched, and `scripts/setup-db.sh` was not run. The scratch
+  PostgreSQL was stopped at the build's end.
+- `sites-trial.mjs`, run by `run-sites-trial.sh`: the copy's whole app
+  over real HTTP on 127.0.0.1, with two stand-ins for the image
+  scanner's servers, of which the redraw stand-in draws a picture again
+  with sharp, the redraw program's own library and settings; a second
+  copy of the same code with the scanner's two lines taken away; the
+  code of 9e744ff on the same database; passkeys from a device made in
+  Node, and requests signed as the wallet signs them. A license is
+  "paid" there by writing the pod's date into its row. 232 lines "ok",
+  none "BAD", and the last line "232 checks, everything as expected".
+  With the ids, the moments, the ports, the run's letters, the
+  database's name, the process's number in Node's two warning lines and
+  one count of milliseconds made the same, the print is the planning
+  chat's kept print, line for line (419 lines). What the 232 hold is in
+  the plan's part "What was tried", point 1. In the order of the
+  trial's parts:
+  - the five tables, the column and the counter on a fresh database,
+    and a comment on each of the five tables and on each of their
+    columns;
+  - who has a site, and a site as it is handed out, field for field;
+  - the few lines, with each refusal, and 1,000 characters of four
+    bytes each;
+  - following, with the same answer at a second follow and at a second
+    unfollow;
+  - the list of sites: its order, the search, the pages, the sites that
+    a pod follows, and each refusal;
+  - a post with a JPEG, a PNG and a WebP, each stored as the JPEG that
+    was drawn from it, and a post of text alone, which asks no server;
+  - what a post is refused for, each picture's refusal with the
+    picture's number, and none of them sent to a server;
+  - what the scanner says: a stop, a picture that could not be read and
+    a redrawn picture that is too heavy, each named by the picture's
+    place; and a redraw server that hands back no JPEG, a busy server
+    and a check server that gives no answer, refused after 15 seconds,
+    each a `503` that names no picture;
+  - four pictures whose checks take a second and a half each: about six
+    seconds, and never more than one at the check server at a time;
+    four whose checks take three seconds each: the fourth is not sent,
+    the post is refused after nine seconds, and nothing is stored;
+  - the posts of a site, and a picture by its address, with `nosniff`
+    and each `404`;
+  - a new text for a post, the owner's delete, a license that runs out
+    while a picture is being checked, and a business whose license ran
+    out, which can still delete;
+  - the reports: each refusal, the words kept without the blanks around
+    them, the moderators' list field for field, the report that a
+    moderator is not handed, the reports that a moderator cannot close,
+    two moderators who uphold one report at the same moment, and a
+    business pod that was appointed a moderator;
+  - the three months: unchanged by a dismissed report, started again by
+    an upheld one, on the site and in the status, and moved by a second
+    upheld report;
+  - a moderator's take-down, the owner's view of it, and the pictures'
+    rows that stay;
+  - the twenty-eight kinds, and the code of 9e744ff, which refuses a
+    new one;
+  - the hundred-and-first post of a day, and ten posts at the same
+    moment with room for one: one `201` and nine `429`;
+  - the same code with the scanner off: a PNG stored as a PNG, and no
+    server asked;
+  - the code of 9e744ff on this database: none of the new routes, and
+    the three months from the approval alone;
+  - four pictures of one post through the real redraw program, a
+    scratch copy of `redrawsoftware` at e531c50 on 127.0.0.1 port
+    59341: each stored as a JPEG, the heaviest with 348,549 bytes, and
+    the trial's own stand-in draws all four to the very same bytes. The
+    four took 222 milliseconds in the first of the build's runs.
+- `upgrade-trial.sh`: the copy's schema file on a database that the
+  file of 9e744ff built and in which the code of 9e744ff made six
+  anoPods, three of them business pods, one of those approved, with
+  their notifications. Its last line: "everything as expected", and
+  with the ids and the health page's two numbers made the same its
+  print is the kept print, line for line. The file went over the
+  database three times, each time in one transaction, the third time
+  over rows of every new table and of a new kind of notification. No
+  row of `business_pods`, `anopods` or `notifications` changed in a
+  column it had; 50 tables became 55 and 24 kinds 28; the upgraded
+  database and one built from the copy's file alone have the same
+  description, line for line (`pg_dump --schema-only`, 6,043 lines);
+  and the code of 9e744ff made six more anoPods on the upgraded
+  database. The new tables refused a fifth picture, a picture of 721
+  pixels, a pod that follows its own site, a second open report of the
+  same pod about the same business, a report closed with nobody named
+  and a post removed with nobody named; and `notifications` refused a
+  kind that is none. And this
+  section's code on a database that has NOT had the file: the health
+  page, a person's status and a person's notifications answered `200`;
+  the list of sites, a picture's address and a business pod's status
+  answered `500`; a business pod could still be made there.
+- `count-routes.mjs`: the whole app, loaded with no server
+  (`createApp()`, with made-up database settings and a host that does
+  not exist), has 138 routes, 4 of them by `GET`. On the code of
+  9e744ff: 124, 3 of them by `GET`. The 138 are the 124 and the
+  fourteen of this section, and none of the 124 is missing. The print
+  is the planning chat's kept print, byte for byte.
+- No walk in the rig: by the plan the walk is the wallet's check, and
+  this server alone has no page to walk.
+
+Beyond 1.1, with nothing kept in the repo:
+
+- The masterpod's lines of the plan's section 5, which a person pastes
+  on a server at the deploy, each taken from the plan's own text and
+  run against stand-ins. The planning chat's kept trial of those lines
+  needs the wallet too, so the build ran the masterpod's half of it by
+  a script of its own. The look at the schema gave `55`, `16` and `0`,
+  and on a database that the schema file did not reach `50`, `15` and
+  an error. The look at the new route gave `{"error":"no picture"}`
+  from the copy, a line that begins `{"error":"Not Found"` from the
+  code of 9e744ff, and `{"error":"Internal Server Error"}` from the
+  copy on a database of before. With the two settings lines the code's
+  start line for the image scanner is, letter for letter, the line that
+  the plan gives.
+- The schema line of the deploy, in the form that stops on a wrong
+  file, with the number of this step's `db/schema.sql` (2,412 lines,
+  sha256
+  `81acdaf44bc6e4e42b55aca238f1535112f1f491cfb8282beb1bc26ebca1bf53`),
+  against a stand-in of the leader: a database owned by the role
+  `masterpodsoftware` that the file of 9e744ff built. It printed `OK`,
+  then `50`, then 689 short lines, then `55` and `masterpodsoftware`.
+  With the file of 9e744ff in the new file's place it printed `FAILED`,
+  ended with code 1 and left 50 tables. A second run printed the same
+  lines with `55` twice. On a stand-in that the file of df1d026 built,
+  a database of before section 39, it printed `48` and then `55`: the
+  one schema line of the update carries the blocks of sections 39 and
+  40 and this section's.
+- The headers of a picture's answer, read with `curl` on the copy's
+  app, on the database that the HTTP trial left: `Content-Type:
+  image/jpeg`, `Content-Length`, `X-Content-Type-Options: nosniff`,
+  Express's own `ETag`, and no `Cache-Control`; a `304` when the mark
+  is brought back; and the plain `404 Not Found` for a `POST` to the
+  address and for an address with a part more (41.5).
+
+The checks of 1.1 and the plan's own lines ran once on the code alone,
+before the papers were written. All of it, 1.1 and beyond, then ran in
+one go with the papers in the working folder, each time on a fresh
+scratch copy of it. The first such run had one thing bad, in the
+build's own look at a picture's headers and not in the code: the look
+asked for a picture that the post has not, on a post that has four. The
+look was mended to take a post with one picture, and the run after it
+had nothing bad. All of it ran once more after the second read's mends,
+and a last time after the four comments were brought in line, on the
+files as they are committed: every check as before.
+
+Not tried by the build:
+
+- The wallet and the rig. The walk through the two new pages is the
+  plan's step 2, and it needs this step's code.
+- The image scanner's own judging. The AI server was a stand-in that
+  answers as the trial tells it; the redraw server was a stand-in and,
+  for four pictures, the real program on this Mac. No picture of a post
+  was judged by the model, and how long a post's pictures take on the
+  two real servers was not seen.
+- Nothing on a server, nothing on Linux, nothing through PgBouncer or
+  this server's own doormen, and not PostgreSQL 16: this Mac has 17.
+  That a post's request of 28 seconds passes the doormen is read from
+  the production papers.
+- More than one masterpod of this code at once. Production runs three
+  on one database; every trial ran one of this code, one of the same
+  code with the scanner off and one of 9e744ff beside it, on one
+  database.
+- Two reports of one pod about one business at the same moment, a
+  moderator's take-down of a post of the moderator's own business, and
+  a business pod that was appointed a moderator and takes down its own
+  post: read in the code (41.7).
+- More than 50 open reports and more than 200 sites in a database. The
+  list's limit was asked of the code itself with 2 in the place of 50.
+- How the list of sites reads with many thousands of sites: each read
+  counts the followers of every site that the search keeps.
+- `.example.env`: no chat opens it.
+
+A second read. A second reader, with the code, the plan, the plan's
+list of places and what the checks printed, and with none of the
+build's conclusions, held this section, the fifty-one clauses and the
+README's changed places against the code, the plan and the prints. It
+found no wrong status, no wrong words of a refusal, no wrong order of
+checks, no wrong field, limit, column or index and no wrong number from
+a print, and no quote of the user's words that is not in the plan
+letter for letter. It counted for itself the clauses and their
+sections, the README's places, the routes and their levels, the tables
+with their columns, indexes and checks, the kinds and the files, and it
+held the SQL of 41.2 against the schema file line for line. It found
+two counts that were wrong, one sentence that was not true yet (the
+scratch PostgreSQL was stopped only at the build's end), fourteen that
+said a little more or a little less than the code, the plan or a print
+does, two sentences above this section that got no clause, and seven
+small things. The two counts: this part named three comments of the
+code that this step leaves short, where there are four, and the second
+reader found the fourth, the comment of `lockBusinessPod`; and 41.8
+named two new names in `COLUMNS`, where there is one. Among the
+fourteen: 41.2 named the status alone as a read of a business pod's
+whole row, where the pod's request, an approval, a decline and the two
+routes of the license read it too; this part told one whole run after
+the papers were written, where there were two, the first with the fault
+of the build's own look; it said that every table of answers has a `400
+bad request shape`, where `/list-sites` has none; it said that the
+trial reads the comments of the column and of the counter, where it
+reads those of the five tables and of their columns; it said of three
+`503` that they name the picture; the README's row of `/list-sites` did
+not name `anoCheckedAt`; and the form of a report did not say when
+`person` is null. Each was mended before the commit. Two things that it
+named stay as they are and are told above: the two sentences on the
+statuses, and the way the papers count the routes by `GET`. The four
+comments went to the user and were then brought in line (above). That
+was after the second read: the four comments as they now stand, and the
+sentences of this part that tell them, were read by the build alone.
+The second reader also saw one thing that is not this step's: two empty
+lines inside the README's table of levels, there since before, which
+break that table for a Markdown reader. Left as it is.

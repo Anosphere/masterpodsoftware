@@ -12,9 +12,10 @@ export async function listStickers(req, res) {
 }
 
 /**
- * GET /sticker-picture/:set/:number. The one answer of this server that
- * is not JSON: the picture's bytes, as image/webp. A refusal is JSON like
- * every other.
+ * GET /sticker-picture/:set/:number. One of the two answers of this
+ * server that are not JSON (the other is a picture of a site's post,
+ * src/sites/sites.handlers.js): the picture's bytes, as image/webp. A
+ * refusal is JSON like every other.
  */
 export async function getStickerPicture(req, res) {
   const result = await getPicture(req.params.set, req.params.number);
