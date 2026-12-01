@@ -17,6 +17,11 @@ import { isObject } from './is-object.js';
  * the same way: with the scanner on, the redrawn JPEG is stored. It is
  * the second picture, after a sticker's, that does not leave this server
  * inside JSON: GET /site-post-picture hands out its bytes.
+ * A picture of a personal site's post (spec section 43) arrives as
+ * plaintext and is checked the same way. What is stored is not that
+ * picture: it is the picture encrypted to the site's key
+ * (src/crypto/hybrid.js), under the type of the plain picture, and GET
+ * /site-post-picture hands those bytes out as bytes of no picture type.
  */
 
 /** The three content types a pod may upload. */
@@ -70,7 +75,9 @@ export function encodeImage(row) {
  * the JPEG that the redraw server hands back, with the calling route's
  * own most pixels a side, and does not send the reason back
  * (src/pictures/scanner.js). Also for each picture of a site's post
- * (spec section 41), which is stored in the clear.
+ * (spec section 41), which is stored in the clear, and of a personal
+ * site's post (spec section 43), which is asked about in the clear,
+ * before it is encrypted and stored.
  */
 export function pictureProblem({ contentType, bytes }, maxSide) {
   const size = imageSize(contentType, bytes);

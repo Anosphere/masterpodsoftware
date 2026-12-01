@@ -110,7 +110,9 @@ export async function countNewPosts(anopod) {
  * `before` is the running number of a post, for the posts older than it,
  * and `limit` how many (20, at most 50). `seenSeq` is the caller's mark as
  * it stands: a post with a higher number arrived since the caller last
- * opened the anoBox.
+ * opened the anoBox. `siteKeys` (spec section 43) is the caller's own
+ * wrapped copy of the secret of each personal site among the posts, once
+ * for a site: the caller's wallet opens those posts with it.
  */
 export async function list(anopod, body) {
   if (!isObject(body) || (body.folderId !== undefined && body.folderId !== null && typeof body.folderId !== 'string')) {
@@ -127,8 +129,8 @@ export async function list(anopod, body) {
 
   // The mark is read first: a post that is written between the two reads is in the list and above the mark, so it is drawn as new.
   const seenSeq = await seenSeqOf(anopod.anopodId);
-  const posts = inFolder ? await listFolderPosts(anopod.anopodId, folderId, before, limit) : await listAnoBox(anopod.anopodId, before, limit);
-  return ok(200, { posts, seenSeq });
+  const { posts, siteKeys } = inFolder ? await listFolderPosts(anopod.anopodId, folderId, before, limit) : await listAnoBox(anopod.anopodId, before, limit);
+  return ok(200, { posts, seenSeq, siteKeys });
 }
 
 /**

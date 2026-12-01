@@ -1,12 +1,14 @@
 import { answer } from '../util/result.js';
+import { approve, createSite, listFollowers, listRequests, reject, removeFollower, requestFollow } from './personal.service.js';
 import { create, edit, getPicture, list as listPosts, remove } from './posts.service.js';
 import { close, listReports, report, takeDown } from './reports.service.js';
 import { follow, get, list, setAbout, unfollow } from './sites.service.js';
 
 /**
- * Route handlers for the sites of business pods (spec section 41). HTTP in
- * and out only: the caller is req.anopod, the route's object is req.body;
- * the services check and answer.
+ * Route handlers for the sites of business pods (spec section 41) and,
+ * since spec section 43, for the personal sites. HTTP in and out only:
+ * the caller is req.anopod, the route's object is req.body; the services
+ * check and answer.
  */
 
 /** POST /list-sites */
@@ -58,12 +60,17 @@ export async function deleteSitePost(req, res) {
  * GET /site-post-picture/:postId/:number. Like a sticker's picture, the
  * answer is no JSON: the picture's bytes, with the type they are stored
  * under, and the word to a browser that it is to take them as that type
- * and as nothing else. A refusal is JSON like every other.
+ * and as nothing else. A refusal is JSON like every other. A picture of
+ * a personal site's post (spec section 43) is no picture to a browser:
+ * its bytes are encrypted to the site's key, and they go out as
+ * application/octet-stream. A wallet that holds the site's secret opens
+ * them.
  */
 export async function getSitePostPicture(req, res) {
   const result = await getPicture(req.params.postId, req.params.number);
   if (!result.ok) return answer(res, result);
-  res.status(result.status).set('X-Content-Type-Options', 'nosniff').type(result.body.contentType).send(result.body.bytes);
+  const type = result.body.locked ? 'application/octet-stream' : result.body.contentType;
+  res.status(result.status).set('X-Content-Type-Options', 'nosniff').type(type).send(result.body.bytes);
 }
 
 /** POST /report-business */
@@ -84,4 +91,39 @@ export async function closeBusinessReport(req, res) {
 /** POST /take-down-site-post */
 export async function takeDownSitePost(req, res) {
   answer(res, await takeDown(req.anopod, req.body));
+}
+
+/** POST /create-personal-site */
+export async function createPersonalSite(req, res) {
+  answer(res, await createSite(req.anopod, req.body));
+}
+
+/** POST /request-site-follow */
+export async function requestSiteFollow(req, res) {
+  answer(res, await requestFollow(req.anopod, req.body));
+}
+
+/** POST /list-site-follow-requests */
+export async function listSiteFollowRequests(req, res) {
+  answer(res, await listRequests(req.anopod));
+}
+
+/** POST /approve-site-follow */
+export async function approveSiteFollow(req, res) {
+  answer(res, await approve(req.anopod, req.body));
+}
+
+/** POST /reject-site-follow */
+export async function rejectSiteFollow(req, res) {
+  answer(res, await reject(req.anopod, req.body));
+}
+
+/** POST /list-site-followers */
+export async function listSiteFollowers(req, res) {
+  answer(res, await listFollowers(req.anopod, req.body));
+}
+
+/** POST /remove-site-follower */
+export async function removeSiteFollower(req, res) {
+  answer(res, await removeFollower(req.anopod, req.body));
 }

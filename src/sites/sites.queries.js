@@ -15,6 +15,11 @@ import { toHex } from '../util/ids.js';
  * second approval, the license), its sites row when it has one (the few
  * lines), and site_follows (how many follow it).
  *
+ * Since spec section 43 three statements here serve a personal site too:
+ * the write of the few lines (upsertAbout), the delete of a follow
+ * (deleteFollow) and the count of the followers (countFollowers). A
+ * personal site's own SQL is in personal.queries.js.
+ *
  * Reads take an optional `db` (a client inside a transaction; the pool by
  * default). Writes take the transaction's client first.
  */
@@ -24,6 +29,13 @@ import { toHex } from '../util/ids.js';
  * anopods as a, sites as s (a LEFT JOIN: a site may have no lines) and the
  * reader's id as $1. `followers` is how many pods follow the site, and
  * `following` whether the reader does.
+ *
+ * SITE_JOINS names anopods before business_pods since the personal sites
+ * (spec section 43): db/schema.sql locks both whole at every update,
+ * anopods first, and a read that names them in the file's order cannot
+ * wait in a ring with an update. It named business_pods first until
+ * then. Every look at a personal site passes through findSite before it
+ * reaches the personal site's own read.
  */
 const SITE_COLUMNS = `b.anopod_id, a.username, a.first_name AS name, b.kind, b.country, b.vouched_at,
        ${workedOutColumns('b.')},
@@ -32,8 +44,8 @@ const SITE_COLUMNS = `b.anopod_id, a.username, a.first_name AS name, b.kind, b.c
        EXISTS (SELECT 1 FROM site_follows mine
                 WHERE mine.anopod_id = b.anopod_id AND mine.follower_anopod_id = $1) AS following`;
 
-const SITE_JOINS = `FROM business_pods b
-     JOIN anopods a ON a.anopod_id = b.anopod_id
+const SITE_JOINS = `FROM anopods a
+     JOIN business_pods b ON b.anopod_id = a.anopod_id
      LEFT JOIN sites s ON s.anopod_id = b.anopod_id`;
 
 /** A business pod has a site once it has paid a license: its date is set, in the future or in the past. */

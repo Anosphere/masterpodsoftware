@@ -22,11 +22,21 @@ backup code, backup code rotation, several passkeys, several sessions).
   keys are 33 bytes compressed (65 uncompressed accepted), ML-DSA-87 public
   keys 2592 bytes, ML-KEM-1024 public keys 1568 bytes. The crypto helpers are
   copies of anossoftware's `src/crypto/`.
+  (Since 2026-12-01, section 43, `src/crypto/` has one file that is no
+  copy of anossoftware's: `hybrid.js`, with which this server itself
+  encrypts, to a pair of X25519 and ML-KEM-1024 public keys, in the form
+  in which a wallet encrypts a secret to the keyholders. It uses Node's
+  own `crypto` and no package. 43.5.)
 - Ids are 32 random bytes: 64 lowercase hex characters on the wire, `BYTEA`
   with a length check in the database. Hex is the wire form for every byte
   string except images and the WebAuthn JSON, which are base64 / base64url as
   the browser produces them. Base64 is accepted wherever hex is (the
   `decodeBytes` helper tells them apart by length).
+  (Since 2026-12-01, section 43, one more byte string is base64 and not
+  hex: `sealed`, the ciphertext of the text of a personal site's post,
+  in a body and in an answer, as a chat message's ciphertext is (section
+  7). The public halves of a site's key and a wrapped copy of its secret
+  are hex, with base64 accepted. 43.1.)
 - JSON field names are camelCase, database names snake_case, table names
   plural (`vouch_requests`, not `vouch_request`; `public_selfies`).
 - Amounts of anos are millionths: decimal strings in JSON, `BIGINT` in the
@@ -71,6 +81,18 @@ backup code, backup code rotation, several passkeys, several sessions).
   picture is the answer of a `GET` too, `/site-post-picture/<post
   id>/<number>`, the bytes themselves with the type they are stored
   under. 41.5.)
+  (Since 2026-12-01, section 43, a picture of a post on a personal site
+  travels in this form too, in the one JSON request of
+  `/create-site-post`, in the clear, and is looked into the same way,
+  with a post's 720 pixels and four pictures and a limit of bytes of its
+  own, 598,372. With the image scanner on it is drawn again and judged
+  as a business's picture is. With the scanner or without it, what is
+  stored is neither of the two kinds that this point begins with, a
+  plaintext picture or a ciphertext that the phone made: this server
+  encrypts the checked picture itself, to the site's key, and stores
+  that, 1,628 bytes more than the picture. And the `GET` of a post's
+  picture hands such a picture out as it is stored, under the type
+  `application/octet-stream` and not under the type in its row. 43.5.)
 - Every table has `created_at`, and `updated_at` with the `set_updated_at`
   trigger unless the rows never change (then `created_at` only). (Since
   2026-11-19, section 21, one table is an exception: a `chat_room_members`
@@ -95,6 +117,18 @@ backup code, backup code rotation, several passkeys, several sessions).
   route changes a row of `site_follows`, and the table still has
   `created_at` only. The one `UPDATE` that the table ever sees is the
   anoBox block's own fill of the rows of before. 42.2.)
+  (Since 2026-12-01, section 43, two of the three tables of the personal
+  sites have `updated_at` with the trigger, `personal_sites` and
+  `site_post_texts`, and one has `created_at` only,
+  `site_follow_requests`: a request's row is written and deleted and
+  never changed. No route changes a row of `personal_sites` either; it
+  has the column and the trigger all the same. `site_follows` gets a
+  fifth column, `site_key`, which the owner's approval writes with the
+  row and which is never changed: so still no route changes a row of
+  `site_follows`, and the table still has `created_at` only. And four of
+  the five tables that the clause of section 41 calls the business
+  sites' hold the rows of personal sites too: `sites`, `site_posts`,
+  `site_post_pictures` and `site_follows`. 43.2, 43.4 and 43.5.)
 - Errors are `{ error: '<reason>' }` with `400` for a bad shape or value,
   `401` for anything wrong with the signature or the session, `403` for a
   caller who may not do this, `404` for a thing that does not exist, `409`
@@ -135,6 +169,21 @@ backup code, backup code rotation, several passkeys, several sessions).
   seen its anoBox. None of them is public and none is for the
   moderators: they are the pod's own, and no route hands them to anybody
   else. 42.1.)
+  (Since 2026-12-01, section 43, one more thing that a pod keeps private
+  reaches this server in the clear: the pictures of a post on a personal
+  site, which are for the site's owner and its followers alone. They are
+  in the clear here, at the redraw server and at the AI server for the
+  seconds of the picture check, and then this server encrypts each to
+  the site's key and stores only that. A personal site's post arrives
+  with its text as ciphertext. Of a personal site, in the clear and for
+  every anoPod that has finished its setup: that a person has one, and
+  its few lines. In the clear, and handed to the site's owner alone: who
+  follows the site since when, and who asked. Kept readable too: when
+  each post was written and changed, and how many pictures it has, with
+  their sizes. Not readable by this server: a post's text, its stored
+  pictures, and the wrapped copies of the site's secret. And a personal
+  site's posts are not for every anoPod that has finished its setup:
+  they are for its owner and its followers. 43.1.)
 
 ## 2. Who may call what
 
@@ -183,6 +232,17 @@ every pod at that level: `/list-anobox` (42.3), `/mark-anobox-seen`
 `/rename-anobox-folder` and `/delete-anobox-folder` (42.5), and
 `/move-anobox-post` and `/delete-anobox-post` (42.6). The other levels
 get no route.)
+(Since 2026-12-01, section 43, there are seven more routes, and the
+table above does not hold them either. All seven are at level setup:
+`/create-personal-site` (43.2), which is a personal anoPod's alone;
+`/request-site-follow`, for every pod at that level; and the five of a
+personal site's owner, `/list-site-follow-requests`,
+`/approve-site-follow`, `/reject-site-follow`, `/list-site-followers`
+and `/remove-site-follower` (43.4). And the four routes that the clause
+of section 41 says answer a site's own business pod alone,
+`/set-site-about`, `/create-site-post`, `/edit-site-post` and
+`/delete-site-post`, now answer a personal anoPod too, for its own
+personal site (43.3 and 43.5). The other levels get no route.)
 
 ## 3. Request signing and the session
 
@@ -259,6 +319,14 @@ function, which sets that column at an insert, one more index on
 server's code calls by name and that stand in the schema file and not in
 the code. No fourth sequence. Its three new tables come as every new
 table does. 42.2.)
+(Since 2026-12-01, section 43, it adds a column to `site_follows` that
+way, `site_key`, which stays null in the rows that are there and needs
+no fill; the `CREATE TABLE` of `site_follows` has the column too, after
+`from_seq`. And the check of the notifications' kinds, which the file
+drops and adds anew at every run, takes three more kinds, 31. No fourth
+sequence, no new index on a table of before, no new function, and no new
+trigger on a table of before. Its three new tables come as every new
+table does. 43.2, 43.4 and 43.5.)
 
 ```sql
 -- Refuses UPDATE and DELETE on append-only tables.
@@ -522,6 +590,10 @@ above shows the twenty-one of before.)
 sites': `businessReportUpheld`, `businessReportDismissed`,
 `sitePostTakenDown` and `anoCheckRestarted`, 41.9. Both lists of
 `db/schema.sql` hold the same twenty-eight kinds.)
+(Since 2026-12-01, section 43, there are three more kinds, the personal
+sites': `siteFollowRequest`, `siteFollowApproved` and
+`siteFollowRejected`, 43.4. Both lists of `db/schema.sql` hold the same
+thirty-one kinds.)
 
 `seq` (added 2026-11-25, section 34) is the notification's running number:
 a `BIGINT`, `NOT NULL`, whose default takes the next value of the counter
@@ -974,6 +1046,17 @@ it is in the clear. The tables and their columns are in 41.2.)
 `from_seq`, where the follow begins for the follower's anoBox, set by a
 trigger at the insert. And `site_posts` has one more index,
 `site_posts_newest_idx`. 42.2.)
+(Since 2026-12-01, section 43, four of these five tables hold the rows
+of personal sites too, and not all of it is in the clear. `sites` also
+holds the few lines that a person writes about a personal site.
+`site_posts` also holds a personal site's posts, each with an empty
+text: the text lies as ciphertext in the new table `site_post_texts`.
+`site_post_pictures` also holds the pictures of such a post, each
+encrypted to the site's key by this server. And `site_follows` also
+holds the follows of personal sites, each with a fifth column,
+`site_key`: the follower's wrapped copy of the site's secret, null for a
+follow of a business site. `business_reports` stays a business's alone.
+43.2 to 43.5.)
 
 ### anobox_folders, anobox_posts, anobox_marks
 
@@ -984,6 +1067,19 @@ a post that the pod moved into a folder or deleted from its anoBox; it
 holds no copy of a post. `anobox_marks` holds one number for each pod,
 how far the pod has seen its anoBox. All of it is in the clear, and all
 of it is the pod's own. The tables and their columns are in 42.2.)
+
+### personal_sites, site_follow_requests, site_post_texts
+
+(Since 2026-12-01, section 43, there are three more tables, the personal
+sites'. `personal_sites` holds one row for each personal site: the row
+is what makes a personal anoPod have a site, and it holds the public
+halves of the site's key and the owner's own wrapped copy of the key's
+secret. `site_follow_requests` holds the open requests to follow a
+personal site; the owner's answer deletes the row. `site_post_texts`
+holds the text of a personal site's post, as ciphertext that this server
+cannot read. The first is in the clear but for the wrapped copy, the
+second is in the clear, and the third is ciphertext. The tables and
+their columns are in 43.2, 43.4 and 43.5.)
 
 ## 5. Routes
 
@@ -1016,6 +1112,11 @@ and have no entry here, all at level setup: `/list-anobox` (42.3);
 `/create-anobox-folder`, `/rename-anobox-folder` and
 `/delete-anobox-folder` (42.5); and `/move-anobox-post` and
 `/delete-anobox-post` (42.6).)
+(Since 2026-12-01, section 43, seven more routes are told in section 43
+and have no entry here, all at level setup: `/create-personal-site`
+(43.2); and `/request-site-follow`, `/list-site-follow-requests`,
+`/approve-site-follow`, `/reject-site-follow`, `/list-site-followers`
+and `/remove-site-follower` (43.4).)
 
 A "profile" in an answer is
 `{ anopodId, username, firstName, lastName, vouched, isSeed, isSuperSeed }`;
@@ -1254,6 +1355,8 @@ are in 34.3.
 names: the three kinds of a business pod are among them, 39.8.)
 (Since 2026-11-30, section 41, it is a list of 1 to 28 of the kind
 names: the four kinds of the business sites are among them, 41.9.)
+(Since 2026-12-01, section 43, it is a list of 1 to 31 of the kind
+names: the three kinds of the personal sites are among them, 43.4.)
 
 ### POST /mark-notifications-read (session)
 
@@ -2074,6 +2177,15 @@ shown", above, holds for the wallet's Notifications page. The wallet's
 Home shows the three newest notifications too, read or not, and sends no
 `/mark-notifications-read`. They are marked when the Notifications page
 is opened, as before. No code of this server is changed for it.)
+(Since 2026-12-01, section 43, there are thirty-one kinds, and `KINDS`
+has them. The three new ones are the personal sites', and each has the
+id of the personal anoPod whose site it is as its `reference_id`.
+`siteFollowRequest` goes to the owner of a personal site when a pod asks
+to follow it, with the owner's own `anopod_id`. `siteFollowApproved` and
+`siteFollowRejected` go to the pod that asked, with the `anopod_id` of
+the site that answered. Each is written inside the transaction of its
+event, none goes out by email or to the phone, and all three are polled.
+They stand in 43.4, not in the table above.)
 
 ## 7. Client crypto
 
@@ -2116,6 +2228,21 @@ request named, and then the person's own birth record. The wallet makes
 them, and how is the wallet's to tell, in its
 `docs/public-ledger-id.md`. This server stores the blob as before and
 cannot read it.)
+(Since 2026-12-01, section 43, a wallet makes three more things, for a
+personal site, and the table above does not hold them. The site's key
+pair: an X25519 pair and ML-KEM-1024 from a random 64-byte seed, as a
+dispute case's pair (13.6); its public halves, 32 and 1,568 bytes, go to
+this server. A wrapped copy of the pair's secret: the 96 secret bytes,
+the x25519 secret and then the ml-kem seed, wrapped to one pod's chat
+public key exactly as a dispute case's key is (13.6), 1,725 bytes; the
+owner's wallet wraps one for the owner and one for each pod that it
+approves. And a post's text, `sealed`: UTF-8 under the site's text key,
+which is `HKDF(the 96 secret bytes, 'masterpod/site-text/v1', 32)`, in
+this section's form `iv || ciphertext || tag`, base64 on the wire. This
+server stores them as opaque bytes and checks lengths, and of the public
+halves also that it can encrypt to them. One ciphertext of this server's
+tables is not the phone's: this server itself encrypts each picture of a
+personal site's post to the site's public halves. 43.2 and 43.5.)
 
 ## 8. Environment variables
 
@@ -2513,6 +2640,12 @@ wallet spec, section 11.
   has finished its setup and to whoever holds a picture's address. Each
   is checked the same way, with 720 pixels, and with the image scanner
   on each is drawn again and judged before it is stored.)
+  (Since 2026-12-01, section 43, the pictures of a post on a personal
+  site are checked the same way, with 720 pixels, and with the image
+  scanner on each is drawn again and judged. They are not stored in the
+  clear: this server encrypts each checked picture to the site's key and
+  stores that, and only the site's owner and its followers can open it.
+  43.5.)
 - `imageSize(contentType, bytes)` reads the header only: nothing is
   decoded, no package is added, and no read goes past the end of the
   bytes. JPEG: `FF D8`, then the segments up to the first frame header
@@ -6951,6 +7084,7 @@ wallet's spec). With it there are seventeen kinds. (Since 2026-11-21,
 section 25, there are twenty-one.) (Since 2026-11-29, section 39, there
 are twenty-four.) (Since 2026-11-30, section 41, there are
 twenty-eight.)
+(Since 2026-12-01, section 43, there are thirty-one.)
 
 ### 19.5 Files
 
@@ -12645,6 +12779,12 @@ goes to OpenAI, with a hash of the pod's id. The conversation and the
 memory file do not, 33.3.) (Since 2026-11-25, section 36: when OpenAI's
 model answers, the conversation and the memory file go to OpenAI, where
 they went to Anthropic, and nothing of Joy goes to Anthropic, 36.7.)
+(Since 2026-12-01, section 43, it is not the one place: the pictures of
+a post on a personal site, which are for the site's owner and its
+followers alone, reach this server readable too, are judged by the
+picture check, and are then encrypted here, 43.5. Section 1 has, clause
+by clause, what else reaches this server in the clear since sections 41
+and 42.)
 
 ### 30.3 Tables
 
@@ -15842,6 +15982,9 @@ them, 39.8.)
 (Since 2026-11-30, section 41, `kinds` is a list of 1 to 28 kind names,
 each one of the twenty-eight kinds: the four of the business sites are
 among them, 41.9.)
+(Since 2026-12-01, section 43, `kinds` is a list of 1 to 31 kind names,
+each one of the thirty-one kinds: the three of the personal sites are
+among them, 43.4.)
 
 Checks, in order:
 
@@ -19486,6 +19629,9 @@ items in 38.5.
 (Since 2026-11-30, section 41, a public room's picture is no longer the
 only picture that goes this way: every picture of a post on a business
 site does, 41.5.)
+(Since 2026-12-01, section 43, every picture of a post on a personal
+site goes this way too, and this server then encrypts it before it
+stores it, 43.5.)
 
 ### 38.1 The rule
 
@@ -19501,6 +19647,16 @@ this server's):
   (Since 2026-11-30, section 41, every picture of a post on a business
   site goes through the scanner too, by `/create-site-post`. A selfie
   and a picture that a member sends Joy still do not.)
+  (Since 2026-12-01, section 43, every picture of a post on a personal
+  site goes through the scanner too, by `/create-site-post`. Such a
+  picture is not public: it is for the site's owner and its followers
+  alone. The plan of the personal sites held the user's sentence above,
+  of a picture for Joy, against it and asked for a yes or a no, and the
+  user said yes: the check stays. A personal site's picture differs from
+  a picture for Joy in one thing: it is stored, and handed to every
+  follower for as long as its post stands. For the seconds of the check
+  it is in the clear at this server, at the redraw server and at the AI
+  server. 43.1 and 43.5.)
 - A server of its own draws the picture again and hands it back to this
   server, and this server asks the AI server itself (decision 3). The
   user: "what if I get a new server, like a VM to stand between the
@@ -19520,6 +19676,11 @@ this server's):
   (Since 2026-11-30, section 41, the same two lines switch the check of
   a post's pictures. Neither: a post's pictures are stored as they
   came, unchecked.)
+  (Since 2026-12-01, section 43, the same two lines switch the check of
+  a personal site's pictures. Neither: such a picture is checked by this
+  server alone, as a room's picture is, for its type, its size and its
+  pixels; it is not drawn again and not judged, and it is stored
+  encrypted all the same.)
 - Both new servers are on the private network of prod1, prod2 and prod3,
   with no password, no certificate and no DNS name (decision 7). The
   user: "agree." So on the servers the two calls are plain HTTP to a
@@ -19541,6 +19702,10 @@ this server's):
   limits when it calls `scanPicture` (38.2).
   (Since 2026-11-30, section 41, that later plan is built: a post's
   picture has at most 720 pixels a side and at most 600,000 bytes.)
+  (Since 2026-12-01, section 43, a picture of a personal site's post has
+  at most 720 pixels a side and at most 598,372 bytes: this server
+  stores it encrypted, which is 1,628 bytes heavier, inside the same
+  600,000. 43.5.)
 
 The plan's own readings (its readings 18 to 23, 36 and 46). The user was
 given them in the plan's draft twice and raised nothing against them:
@@ -19591,6 +19756,8 @@ picture of a post, one picture after the other. One picture still takes
 20 seconds at the most. A post sends its next picture only while it has
 been with the scanner for at most 8 seconds, so a whole post is
 answered inside 28 seconds, under the 30 that the doormen wait. 41.5.)
+(Since 2026-12-01, section 43, for a post of a personal site the route
+calls it with 720 and 598,372. 43.5.)
 
 Both calls are made with `fetch`, Node's own, as `src/alerts/email.js`
 makes its call. No package.
@@ -19719,6 +19886,9 @@ place in the post: `422 picture <n> stopped: <rule>`, `400 invalid
 picture <n>: image could not be read` and `400 invalid picture <n>:
 image must be at most 600000 bytes`. `503 picture check unavailable`
 names no picture. 41.5 has its table.)
+(Since 2026-12-01, section 43, for a post of a personal site the third
+reads `400 invalid picture <n>: image must be at most 598372 bytes`.
+43.5.)
 
 | What happened | The answer to the phone | Stored |
 | --- | --- | --- |
@@ -19880,6 +20050,8 @@ The plan's part "What it does not do", as far as it is this server's:
   switch stays as it is, unchecked.
   (Since 2026-11-30, section 41, the pictures of a post on a business
   site are scanned too.)
+  (Since 2026-12-01, section 43, the pictures of a post on a personal
+  site are scanned too.)
 - While either of the two servers is down, no room picture can be set.
   Nothing else of this server is touched.
   (Since 2026-11-30, section 41, no post with a picture can be written
@@ -19908,6 +20080,9 @@ The plan's part "What it does not do", as far as it is this server's:
   otherwise.
   (Since 2026-11-30, section 41, a business pod's post with a picture
   is refused then as well, with the same lines in this server's log.)
+  (Since 2026-12-01, section 43, a personal anoPod's post with a picture
+  is refused then as well, with `503 picture check unavailable` and the
+  same lines in this server's log. A post of words alone goes through.)
 - The rig on the development Mac does not get the two programs by this
   plan (decision 13). Its masterpod runs with the scanner off, by its
   settings.
@@ -20316,6 +20491,15 @@ far as they are this server's):
   `/delete-site-post` answer a business pod alone. And a site is a
   business pod's: the reads, a follow and a report find none under the
   id of a personal anoPod. 41.1.)
+  (Since 2026-12-01, section 43, those four routes answer a personal
+  anoPod too, for its own personal site, and a site can be a personal
+  anoPod's: `/get-site` and `/list-sites` find it, `/list-site-posts`
+  hands its posts to its owner and its followers, and `/follow-site`
+  refuses it with `403 follow by request`, not as a site that is not
+  there. A report still finds none, `404 site not found`. And one more
+  route asks a pod's kind, the other way round: `/create-personal-site`
+  is a personal anoPod's, and answers a business pod `403 not a personal
+  anopod`. 43.1 to 43.5.)
 - A lost passkey of a business pod is handled "Probably as personal
   recovery is." (decision 19).
 - A business pod is outside the seeds' vouching (decision 67): "I agree,
@@ -21001,6 +21185,10 @@ in all, and `kinds` of `/list-notifications` takes a list of 1 to 28
 names, 41.9. By the plan of that section the wallet's Notifications
 page gets one filter more, Sites, which stands after that group and
 holds the four: the group of the three is then no longer the last.)
+(Since 2026-12-01, section 43, there are three more kinds, thirty-one in
+all, and `kinds` of `/list-notifications` takes a list of 1 to 31 names,
+43.4. By the plan of that section the wallet's filter Sites holds the
+three new ones too.)
 
 **The setting.**
 
@@ -21406,6 +21594,8 @@ The checks of the plan's 1.1, each with what it printed:
   business sites are the more, 41.2.)
   (Since 2026-11-30, section 42, it has 58: the three tables of the
   anoBox are the more, 42.2.)
+  (Since 2026-12-01, section 43, it has 61: the three tables of the
+  personal sites are the more, 43.2.)
 - `service-trial.mjs`: the copy's whole app over real HTTP on
   127.0.0.1, with production's two passkey names and four addresses as
   plain settings of the process, passkeys from a device made in Node
@@ -21460,6 +21650,8 @@ The checks of the plan's 1.1, each with what it printed:
   the fourteen of the business sites, 41.10.)
   (Since 2026-11-30, section 42, the app has 146 routes: those 138 and
   the eight of the anoBox, 42.7.)
+  (Since 2026-12-01, section 43, the app has 153 routes: those 146 and
+  the seven of the personal sites, 43.7.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -21519,6 +21711,11 @@ Beyond 1.1, with nothing kept in the repo:
   `f9d4a7b3c42b44128265bf80a0faa298597bc458b65a6cc29207be52ae627b53`,
   and it makes 58 tables. What the schema line printed with that file is
   in 42.7.)
+  (Since 2026-12-01, section 43, `db/schema.sql` is another file again:
+  2,827 lines, sha256
+  `24197a027cae1ab546c1a8b083b0f4f91d426e7a58a839d864a3e8008c34441c`,
+  and it makes 61 tables. What the schema line printed with that file is
+  in 43.7.)
 
 All of it, 1.1 and beyond, ran once more in one go after this section
 was written and mended, on a fresh scratch copy of the working folder:
@@ -22353,6 +22550,8 @@ nothing. A database has 50 tables with it, where it had 49, and
 business sites block, and `business_pods` has 16 columns. 41.2.)
 (Since 2026-11-30, section 42, a database has 58 tables with the anoBox
 block; `business_pods` keeps its 16 columns. 42.2.)
+(Since 2026-12-01, section 43, a database has 61 tables with the
+personal sites block; `business_pods` keeps its 16 columns. 43.2.)
 
 The order of a deploy is the one of 39.8: the schema file first, on the
 database, and only then the code. The code of before this section names
@@ -22645,6 +22844,8 @@ The checks of the plan's 1.1, each with what it printed:
   has 55 tables, 41.2.)
   (Since 2026-11-30, section 42, a database made from `db/schema.sql`
   has 58 tables, 42.2.)
+  (Since 2026-12-01, section 43, a database made from `db/schema.sql`
+  has 61 tables, 43.2.)
 - `count-check.mjs`, the arithmetic alone, with no database. Its last
   line: "everything as expected", and its print is the planning chat's
   kept print, byte for byte. `addMonths` against a second one written
@@ -22703,6 +22904,9 @@ The checks of the plan's 1.1, each with what it printed:
   (Since 2026-11-30, section 42, the database has 58 tables after the
   schema file of that section, and `business_pods` keeps its 16 columns,
   42.7.)
+  (Since 2026-12-01, section 43, the database has 61 tables after the
+  schema file of that section, and `business_pods` keeps its 16 columns,
+  43.7.)
 - The whole app, loaded with no server (`createApp()`, with made-up
   database settings and a host that does not exist): 124 routes. On the
   code of 2b4954d: 122. The 124 are the 122 and two more, `POST
@@ -22712,6 +22916,8 @@ The checks of the plan's 1.1, each with what it printed:
   the fourteen of the business sites, 41.10.)
   (Since 2026-11-30, section 42, the app has 146 routes: those 138 and
   the eight of the anoBox, 42.7.)
+  (Since 2026-12-01, section 43, the app has 153 routes: those 146 and
+  the seven of the personal sites, 43.7.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -22755,6 +22961,11 @@ Beyond 1.1, with nothing kept in the repo:
   tables: `55` and then `58` on a database that the file of section 41
   built, and `48` and then `58` on one of before section 39. The one
   schema line of the update carries the four blocks. 42.7.)
+  (Since 2026-12-01, section 43, `db/schema.sql` is another file again,
+  2,827 lines, and its schema line prints `61` as its second number of
+  tables: `58` and then `61` on a database that the file of section 42
+  built, and `48` and then `61` on one of before section 39. The one
+  schema line of the update carries the five blocks. 43.7.)
 
 All of it, 1.1 and beyond, ran once more in one go after this section
 was written and mended, and again after the five places were brought in
@@ -22887,6 +23098,10 @@ they are this server's):
 - Sites (decision 1): "We will also be adding a new tab, called sites.
   These are public sites that can be business or personal." This plan
   builds the business sites. Personal sites are a later plan.
+  (Since 2026-12-01, section 43, the personal sites are built: a
+  personal anoPod can make a site of its own, which is followed by a
+  request that its owner answers, and whose posts only its followers can
+  open. 43.1.)
 - A site is followed (decision 2): "A business site can get followers.
   And then you will receive updates from that business when they post
   updates." This server keeps who follows which site. Where the updates
@@ -22900,6 +23115,11 @@ they are this server's):
   sites can be encrypted however our disks does ,but personal will be
   like the chats encrypt." So the text and the pictures of a post lie in
   the clear in this server's tables.
+  (Since 2026-12-01, section 43, that holds for a business's post alone.
+  A personal site's post is encrypted, as the user's second sentence
+  says: its text by its owner's wallet, which sends it as `sealed`, and
+  its pictures by this server, right after the picture check. Neither
+  lies in the clear in this server's tables. 43.5.)
 - How often a site posts (decision 5): "People can unfollow sites that
   bother them. So we don't really need to set a limit, maybe a high one
   to stop weird spammers, but if they post too much people will just
@@ -22954,6 +23174,11 @@ they are this server's):
   "Alright, let's go with your address method for both then, I think
   that's the simplest and easiest, and we can always change it later."
   "Both" is the business sites and the personal sites of a later plan.
+  (Since 2026-12-01, section 43, that later plan is built. A personal
+  site's picture is fetched by the same address, `GET
+  /site-post-picture/<post id>/<number>`, with no login too. What
+  whoever holds the address is handed is the picture as it is stored,
+  encrypted to the site's key, as `application/octet-stream`. 43.5.)
 - The plan is final (decision 53): "Yes, final", the user's answer to
   the planning chat's question "Is the business sites plan final as it
   stands?".
@@ -22976,9 +23201,25 @@ and the plan became final with them in it (decision 53).
   and at most 600,000 bytes; at most 100 posts of a site in 24 hours;
   a report's words at most 2,000 characters; the list of sites 50 at a
   time and a site's posts 20 at a time.
+  (Since 2026-12-01, section 43, the numbers hold for a personal site
+  too: 1,000 characters for the few lines, 4 pictures, 720 pixels, 100
+  posts in 24 hours, 20 posts at a time. Two differ. This server cannot
+  count the characters of a text that arrives as ciphertext: it takes a
+  `sealed` of 28 to 20,028 bytes, which holds 5,000 characters of four
+  bytes each, and the wallet keeps the count of characters. And a
+  personal site's picture may weigh 598,372 bytes, 1,628 fewer than a
+  business's. The change's own numbers, each a constant in this server's
+  code too: the public halves of a site's key are 32 and 1,568 bytes; a
+  wrapped copy of a site's secret is exactly 1,725 bytes; the owner's
+  list of requests holds 100; and the list of followers hands out 50 at
+  a time, 200 at the most. 43.2, 43.4 and 43.5.)
 - 600,000 bytes hold every picture that the redraw server can write
   for 720 by 720 pixels (reading 27): the heaviest one, of random
   points, had 369,725 bytes in the planning chat's trial.
+  (Since 2026-12-01, section 43, a personal site's picture is stored
+  encrypted, which is 1,628 bytes heavier than the picture, inside the
+  same 600,000 bytes. So the picture itself may weigh 598,372 bytes: the
+  heaviest one of that trial fits. 43.5.)
 - A post's pictures go through the image scanner one after the other,
   and a post's next picture is sent only in the post's first 8 seconds
   with the scanner (reading 28). 41.5.
@@ -22991,6 +23232,13 @@ and the plan became final with them in it (decision 53).
   (reading 30).
 - The sites that a pod follows come from `/list-sites` with `followed:
   true`. There is no route of their own for them (reading 31).
+  (Since 2026-12-01, section 43, with `followed: true` the answer holds
+  three lists: `sites`, as before; `personal`, the personal sites that
+  the pod follows; and `requested`, the personal sites that it has asked
+  to follow and that have not answered. Still no route of their own. The
+  other way round has two: the owner of a personal site reads who
+  follows it and who asks to, by `/list-site-followers` and
+  `/list-site-follow-requests`. 43.3 and 43.4.)
 - Four new kinds of notification (reading 32). 41.9.
 - A moderator cannot close a report that the moderator sent, nor one
   that a business pod of the moderator's own sent, and is not handed a
@@ -23007,7 +23255,13 @@ and the plan became final with them in it (decision 53).
 - A business pod can follow other sites and report another business,
   as every anoPod that has finished its setup can. It cannot follow or
   report itself (reading 41).
+  (Since 2026-12-01, section 43, a personal site is followed by a
+  request that its owner answers, and a business pod can ask to follow
+  one. A report does not reach a personal site. 43.4.)
 - A moderator takes a post down with no report needed (reading 42).
+  (Since 2026-12-01, section 43, that is a business's post. A post of a
+  personal site is out of a moderator's reach: `/take-down-site-post`
+  answers `404 post not found` for it. 43.5.)
 - The moderators' list holds the 50 oldest open reports and says how
   many are open in all (reading 45).
 - A site says on which day a business becomes anoChecked only while the
@@ -23044,6 +23298,15 @@ followers and the reports.
 its posts in its followers' anoBoxes meanwhile, in the list and in the
 number alike: the anoBox's reads do not ask whether a business pod has a
 site. 42.1.)
+(Since 2026-12-01, section 43, all of this is of a business's site. A
+personal site has a row that says it is there, in the new table
+`personal_sites`, and a route makes it: `/create-personal-site`, with
+one request, for nothing and with no license. So the table's last row no
+longer holds whole: a personal anoPod that has made its site has one,
+and `/get-site` answers for it; one that has made none has none, `404
+site not found`. A business pod has no personal site. And a personal
+site never goes away again: no route deletes one, and its row is never
+deleted. 43.1 and 43.2.)
 
 **What a site shows.** It comes from four places: the pod's row of
 `anopods` (the username, and the business's name, which is the row's
@@ -23054,14 +23317,30 @@ it). The business's picture is the pod's row of `public_selfies`. No
 route of this section hands that picture out: the wallet reads it
 through `/get-anopod-profile`, as it reads every face. A site has no
 name and no picture of its own, and no route changes the pod's.
+(Since 2026-12-01, section 43, that is a business's site. A personal
+site comes from four places too: the pod's row of `anopods` (the
+username, and the person's own name, first and last), its row of
+`personal_sites` (that it is there, and since when), its row of `sites`
+when it has one (the few lines), and `site_follows` (how many follow
+it). It has no row of `business_pods`. Its picture is the person's
+selfie, the pod's row of `public_selfies`, which the wallet reads
+through `/get-anopod-profile` as before. 43.3.)
 
 **Who can read what.**
 
 - A site, its few lines and its posts: every anoPod that has finished
   its setup, a business pod among them. Nobody without an anoPod, but
   for a single picture whose address they hold (41.5).
+  (Since 2026-12-01, section 43, of a personal site only the site itself
+  and its few lines are for every anoPod that has finished its setup.
+  Its posts are for its owner and its followers alone:
+  `/list-site-posts` answers everybody else `403 not a follower`. 43.5.)
 - Who follows a site: nobody. A site says how many follow it, and a pod
   is told whether it follows a site itself.
+  (Since 2026-12-01, section 43, that holds for a business's site. The
+  owner of a personal site is handed who follows it and who asks to, by
+  `/list-site-followers` and `/list-site-follow-requests`, and can take
+  a follower out. Nobody else is handed either list. 43.4.)
 - A report: the moderators, while it is open, but for a moderator who
   is the person behind the reported business. The pod that sent it is
   told how it was closed. The business is told nothing of a report but
@@ -23072,6 +23351,13 @@ name and no picture of its own, and no route changes the pod's.
   how many posts all sites wrote between them.
 - This server's database holds all of it in the clear: the texts, the
   pictures, who follows what, and who reported whom in which words.
+  (Since 2026-12-01, section 43, not all of it: the text of a personal
+  site's post, its stored pictures and the wrapped copies of a personal
+  site's secret are ciphertext that this server cannot open. In the
+  clear for a personal site: who has one, its few lines, who follows it
+  since when and who asked, when each post was written and changed, and
+  how many pictures it has, with their sizes in pixels and in bytes.
+  43.1.)
 
 **The levels.** Ten of the fourteen routes are at the level setup:
 before anything of their own they answer `403 anopod not vouched` to a
@@ -23169,6 +23455,12 @@ last thing in `db/schema.sql`: the anoBox block stands after it. And the
 `from_seq BIGINT NOT NULL CHECK (from_seq >= 0)`, after `created_at`, so
 that a fresh database and an upgraded one have the column in the same
 place. 42.2.)
+(Since 2026-12-01, section 43, the anoBox block is no longer the last
+thing either: the personal sites block stands after it, at the file's
+end. And the `CREATE TABLE` of `site_follows` has one line more again in
+the file, `site_key BYTEA CHECK (octet_length(site_key) BETWEEN 1 AND
+4096)`, after `from_seq`, so that a fresh database and an upgraded one
+have the column in the same place. 43.2.)
 
 The three tables with `updated_at` each have their trigger,
 `<table>_set_updated_at` (`CREATE OR REPLACE TRIGGER`), which the block
@@ -23187,6 +23479,12 @@ file. No table has a foreign key, as everywhere.
 - A row is written by the owner's first `/set-site-about` (41.4). A
   business pod without a row has a site all the same, with no lines.
 - No route deletes a row. An empty text is stored as an empty text.
+  (Since 2026-12-01, section 43, a row can be a personal anoPod's too:
+  the few lines of its personal site, written by the same
+  `/set-site-about` at its owner's first save, and in the clear as a
+  business's are. Whether a personal anoPod has a site is said by
+  `personal_sites`, not by a row here: a personal site without a row has
+  no lines. 43.3.)
 
 **The counter `site_post_seq`** numbers the posts of all sites. No
 route reads the counter itself: `site_posts.seq` takes its next value,
@@ -23222,6 +23520,16 @@ back.
   stand, which the anoBox's two reads go by. The anoBox's order is the
   order of `seq` too, the highest first, over all the sites that a pod
   follows. 42.2.)
+  (Since 2026-12-01, section 43, a row can be a post of a personal site:
+  its `anopod_id` is then a personal anoPod's, and its `body` is empty
+  whatever the post holds, since its text lies as ciphertext in
+  `site_post_texts`, under the post's id. So an empty `body` no longer
+  tells a post of pictures alone, and such a row holds no text. A
+  moderator's take-down, in the row of `removed_at` and in the first
+  point, is a business's post's alone. An edit of a personal site's post
+  writes `edited_at` here and puts the new ciphertext in the place of
+  the old one there; its owner's delete marks the row here and deletes
+  the ciphertext with the pictures. 43.5.)
 
 **The table `site_post_pictures`**, the pictures of the posts.
 
@@ -23243,6 +23551,16 @@ back.
 - The key is the post and the number. The table's checks hold what the
   route holds: a fifth picture, a picture of 721 pixels and one of more
   than 600,000 bytes are refused by the table too.
+  (Since 2026-12-01, section 43, for a picture of a personal site's post
+  `image` holds no picture's bytes: it holds the picture encrypted to
+  the site's key by this server, `e.public (32) || ML-KEM-1024
+  ciphertext (1568) || iv (12) || ciphertext || tag (16)`, 1,628 bytes
+  more than the picture, which this server cannot open. `content_type`
+  is then the type of the picture inside, `image/jpeg` with the image
+  scanner on, and is not handed out with the bytes; `width` and `height`
+  are the plain picture's. The table and its checks are not changed: the
+  route takes a personal site's picture of at most 598,372 bytes, so the
+  stored bytes keep to the 600,000. 43.5.)
 
 **The table `site_follows`**, who follows which site.
 
@@ -23271,6 +23589,17 @@ back.
   does not go by `created_at`. An unfollow takes the site's posts out of
   the pod's anoBox, the ones in folders stay, and a follow anew gets a
   new `from_seq` and does not bring the others back. 42.2.)
+  (Since 2026-12-01, section 43, the followed site can be a personal
+  anoPod's. For such a site no `/follow-site` writes the row: the
+  owner's `/approve-site-follow` does, and the row is deleted by the
+  follower's `/unfollow-site` or by the owner's `/remove-site-follower`.
+  And the table has a fifth column, `site_key`: the follower's copy of
+  the site's secret, wrapped to the follower's chat key by the owner's
+  wallet, 1,725 bytes, which this server cannot open; null for a follow
+  of a business site. It is written with the row and never changed, so
+  still no route changes a row, and the table still has no `updated_at`.
+  A removal by the owner does to the removed pod's anoBox what an
+  unfollow does. 43.2 and 43.4.)
 
 **The table `business_reports`**, the reports about a business.
 
@@ -23321,6 +23650,9 @@ built from nothing, and in the one drop-and-add of
 a second drop-and-add in this block: a second one further down would be
 run after the first at every run of the file, and the first, with its
 24 kinds, would fail on that next run once a row of a new kind exists.
+(Since 2026-12-01, section 43, the check is widened by three more kinds,
+31 in all (43.4), in the same two places and for the same reason: the
+personal sites block at the file's end has no drop-and-add of its own.)
 
 The block is idempotent: `IF NOT EXISTS` and `OR REPLACE`. Run on a
 database that holds business pods, it leaves every row of
@@ -23331,6 +23663,9 @@ has 16 columns, where it had 15 (41.10 has it as tried).
 (Since 2026-11-30, section 42, a database has 58 tables with the anoBox
 block, where it had 55 with this one; `business_pods` keeps its 16
 columns. 42.2.)
+(Since 2026-12-01, section 43, a database has 61 tables with the
+personal sites block, where it had 58 with the anoBox block;
+`business_pods` keeps its 16 columns. 43.2.)
 
 The order of a deploy is the one of 39.8 and 40.8: the schema file
 first, on the database, and only then the code. The code of before this
@@ -23389,6 +23724,14 @@ without `about`:
 - The registration number and the person behind the business are not in
   it.
 
+(Since 2026-12-01, section 43, `/get-site` and `/list-sites` hand out a
+second kind of site, a personal site, in a form of its own: `{ anopodId,
+username, name, kind, createdAt, followers, following, requested }`, and
+read alone also `about` and `siteKey`. Its `kind` is a third word,
+`personal`. Its `anopodId` is a personal anoPod's, and its `name` is the
+person's own, first and last. It has no `country`, `approvedAt`,
+`anoCheck`, `anoCheckedAt` and `active`. 43.3.)
+
 A pod that has paid a license was approved first, so the values of the
 approval are there. A row that was changed by hand and has no
 `vouched_at` gets null for `approvedAt` and `anoCheck`, and no error;
@@ -23435,6 +23778,26 @@ The answers, in the order they are checked:
 - A body that is no object is refused by the session's own check,
   before the route: `400 bad request shape`.
 
+(Since 2026-12-01, section 43, the body has one more field, `personal`,
+and every answer one more, `ownPersonalSite`. With `personal: true` the
+answer is the personal sites in the place of the business sites: the
+most followed first, then the newest site first, then by the pod's id,
+and `search` goes by the person's name, first and last, and by the
+username. `400 invalid personal` for a `personal` that is neither true
+nor false, and for `personal: true` together with `followed: true`; it
+is checked after `followed` and before `search`. With `followed: true`
+the answer is `{ sites, personal, requested, ownPersonalSite }`, three
+lists: the business sites that the caller follows, the personal sites
+that it follows, and the personal sites that it has asked to follow and
+that have not answered; `limit` and `offset` hold for each list by
+itself. `ownPersonalSite` is true when the caller is a personal anoPod
+that has made its site. By the plan of that section the wallet's Sites
+page has three tabs, Businesses, People and Following, and still sends
+nothing on a timer. And the sentence below, that one statement reads the
+list, holds for one list alone: with `followed: true` three statements
+read the three lists, side by side, and for a personal anoPod one small
+read comes before any list, whether the caller has made a site. 43.3.)
+
 The route writes nothing. One statement reads the list. To put the
 sites in their order it counts the followers of every site that the
 search keeps, not only of the page that it hands out.
@@ -23457,6 +23820,17 @@ opens and at its Refresh.
 A business pod reads its own site the same way; `following` is then
 false. The code: `get` in `src/sites/sites.service.js`, `findSite` in
 `src/sites/sites.queries.js`.
+(Since 2026-12-01, section 43, the id can be a personal anoPod's: a
+personal anoPod that has made its site is found, and the answer is its
+personal site, in the form of 43.3, with `about` and `siteKey`. `404
+site not found` is then a business pod that has never paid a license, a
+personal anoPod that has made no site, or no pod at all. The route asks
+`findSite` first and, when that finds no business's site,
+`findPersonalSiteFor` in `src/sites/personal.queries.js`. By the plan of
+that section the wallet has a second page, for a personal site, at
+`/sites/personal/<the pod's id>`: it sends `/get-site` first, and
+`/list-site-posts` only when the answer says that the caller is handed
+the posts. 43.3.)
 
 ### 41.4 The few lines and following
 
@@ -23489,6 +23863,15 @@ The code: `setAbout`, `ownBusiness` and `isSiteText` in
 route of an owner asks right after the check of its body's shape: it
 reads the caller's row of `business_pods` and answers the two `403`
 above, the second only when `paid` is asked for.
+(Since 2026-12-01, section 43, the route is for both kinds of site: a
+personal anoPod that has made its site sets the few lines of that site,
+and no license is asked of it. A personal anoPod is no longer answered
+`403 not a business pod` here: one that has made no site is answered
+`403 no personal site`. And `ownBusiness` is no longer what every route
+of an owner asks: `/set-site-about`, `/create-site-post`,
+`/edit-site-post` and `/delete-site-post` ask it for a business pod, and
+for a personal anoPod they ask `ownPersonalSite`, in the same file,
+which reads the caller's row of `personal_sites`. 43.3 and 43.5.)
 
 **POST /follow-site** and **POST /unfollow-site** (setup), new. Body `{
 anopodId }`: the site. One tap each; nobody is asked and nobody is
@@ -23499,6 +23882,13 @@ the plan of the anoBox the wallet asks once in its confirmation box
 before it sends an unfollow, on a site's page and in the anoBox: there
 it is no longer one tap. A follow stays one tap. The two routes
 themselves ask nobody and tell nobody, as before. 42.2.)
+(Since 2026-12-01, section 43, that is a business's site. A personal
+site is not followed with one tap: `/follow-site` answers `403 follow by
+request` for it. There a pod asks, by `/request-site-follow`, and the
+owner approves or rejects in the owner's own wallet; each of the three
+writes a notification, the first to the owner and the other two to the
+pod that asked. `/unfollow-site` works for both kinds, and tells nobody.
+43.4.)
 
 The answers of both, in the order they are checked:
 
@@ -23523,6 +23913,17 @@ The answers of both, in the order they are checked:
   `from_seq`, from the trigger `site_follows_set_from_seq`, in the same
   statement. Neither route's code is changed. What a follow and an
   unfollow do to the caller's anoBox is in 42.2.)
+  (Since 2026-12-01, section 43, both routes ask `namedSite` first,
+  which now asks which kind of site the id names (`siteKindOf`) and so
+  finds a personal site too. `/follow-site` then refuses a personal site
+  with `403 follow by request`, after `400 your own site` and before
+  anything is written. So the table above lacks one answer, and its `400
+  your own site` also answers a personal anoPod that names its own
+  personal site, at both routes. A business pod can ask to follow a
+  personal site. The function `unfollow` itself is as it was but for its
+  comment: its delete takes a personal site's follow away with the
+  wrapped copy in the row. A row for a personal site is written by
+  `/approve-site-follow` alone. 43.4.)
 
 The code: `follow`, `unfollow` and `namedSite` in
 `src/sites/sites.service.js`; `insertFollow`, `deleteFollow` and
@@ -23552,6 +23953,13 @@ The code: `follow`, `unfollow` and `namedSite` in
 form: `/list-anobox`, without `takenDown`, since no removed post is
 handed out there, and with two things added, `site`, the business whose
 site the post is on, and `canGoBack`. 42.3.)
+(Since 2026-12-01, section 43, a post of a personal site is handed out
+in this form with one field more, `sealed`: the ciphertext of its text,
+as base64. Its `body` is an empty text, whatever the post holds, and its
+`takenDown` is never true: no moderator takes such a post down. And
+`/list-anobox` adds more than the two things: `kind` in the `site` of a
+personal site's post, `sealed` on such a post, and `locked` on one in a
+folder whose personal site the pod no longer follows. 43.5 and 43.6.)
 
 **POST /list-site-posts** (setup), new. Body `{ anopodId, before, limit
 }`: the site; optionally the running number of a post, for the posts
@@ -23580,6 +23988,14 @@ The answers, in the order they are checked:
 The code: `list` in `src/sites/posts.service.js`; `listPosts` in
 `src/sites/posts.queries.js`, one statement, which takes whether the
 caller is the site's own pod.
+(Since 2026-12-01, section 43, a personal site's posts are handed to its
+owner and to its followers alone. One more answer, checked right after
+`404 site not found`: `403 not a follower`, for a personal site whose
+owner the caller is not and that the caller does not follow. A follower
+is handed all of the site's posts that stand, the ones of before its
+approval too. The points on a post that a moderator took down are a
+business's. The code asks `siteKindOf` in `src/sites/sites.service.js`
+and `isFollower` in `src/sites/personal.queries.js`. 43.5.)
 
 **POST /create-site-post** (setup), new. Body `{ body, pictures }`: the
 text, 0 to 5,000 characters, and optionally a list of 0 to 4 pictures,
@@ -23604,6 +24020,19 @@ The answers, in the order they are checked:
 | `503 picture check unavailable` | the image scanner: one of its two servers gave no answer that can be used in its time, or the post's pictures were not through in time (below) |
 | `403 license not paid`, `429 too many posts today` | once more at the write, with the pod's row locked: the license ran out while the pictures were checked, or other posts of the site were written meanwhile |
 | `201 { postId, seq, createdAt }` | the post is stored, with its pictures |
+
+(Since 2026-12-01, section 43, the route answers a personal anoPod too,
+which writes a post on its own personal site: body `{ sealed, pictures
+}`, the text's ciphertext as base64 in the place of `body`, and the
+pictures in the clear, in the same form. No license is asked. Its
+answers, in their order: `400 bad request shape`, `403 no personal
+site`, `400 invalid sealed`, `400 a post has at most 4 pictures`, `400
+empty post` for a ciphertext of an empty text and no picture, the
+pictures' refusals with 598,372 bytes in the place of 600,000, `429 too
+many posts today`, the image scanner's refusals, and at the write `403
+no personal site` and `429 too many posts today` once more. A personal
+anoPod that sends a business's form, `body` and no `sealed`, is answered
+`400 bad request shape`. 43.5.)
 
 What `<why>` is for a picture that the route itself refuses, in the
 order one picture is looked at:
@@ -23645,6 +24074,16 @@ by the AI server.
 - With the scanner off, every picture is stored as it came, with the
   type it came with, and neither server is asked. A post with no
   picture asks neither server in either case.
+  (Since 2026-12-01, section 43, for a post of a personal site the
+  scanner is called with 720 and 598,372, where a business's post has
+  600,000, and what is stored is neither. After the scanner, or with the
+  scanner off after this server's own checks, each picture is encrypted
+  by this server to the site's public halves, with the post's id and the
+  picture's number as authenticated data (`encryptToHybrid` in the new
+  file `src/crypto/hybrid.js`, with Node's own `crypto` and no new npm
+  package), and that is stored: 1,628 bytes more than the picture, under
+  the type, the width and the height of the picture inside. The plain
+  picture is gone when the request ends. 43.5.)
 
 **A post is answered inside 28 seconds.** One picture takes 20 seconds
 at the most, 5 for the redraw and 15 for the check (38.2), and the
@@ -23691,6 +24130,17 @@ The code: `create`, `numbered` and the constants in
 `src/sites/posts.service.js`; `countPostsOfLastDay` and `insertPost`
 in `src/sites/posts.queries.js`; `scanPicture` and `scannerIsOn` in
 `src/pictures/scanner.js`, which is not changed but for one comment.
+(Since 2026-12-01, section 43, a personal site's post is written with
+the site's row of `personal_sites` locked (`lockPersonalSite`, `FOR
+UPDATE`) in the place of the business pod's row: that holds the hundred,
+and the order of a site's numbers, for a personal site too. Its text is
+not stored in the post's row: the row's `body` is empty, and the
+ciphertext goes into `site_post_texts`, a third table of this write. The
+width and the height are read from the header of the plain picture,
+before it is encrypted: the stored bytes have no header that this server
+can read. The pictures' checks and the scanner's loop were drawn out of
+`create` into two helpers that both paths use, `decodePictures` and
+`scanPictures`; the business's path does what it did. 43.5.)
 
 **POST /edit-site-post** (setup), new. Body `{ postId, body }`: a new
 text for a post of the caller's own site. The pictures stay as they
@@ -23716,6 +24166,15 @@ list. No earlier text is kept.
 
 The code: `edit` in `src/sites/posts.service.js`; `findStandingPost`
 and `updatePostBody` in `src/sites/posts.queries.js`.
+(Since 2026-12-01, section 43, the route answers a personal anoPod too:
+body `{ postId, sealed }`, the new text's ciphertext, for a post of its
+own personal site, with no license asked. Its answers, in their order:
+`400 bad request shape`, `403 no personal site`, `400 invalid postId`,
+`400 invalid sealed`, `404 post not found`, `400 empty post` for a
+ciphertext of an empty text on a post with no picture, and `200 {
+postId, editedAt }`. Writes, one transaction of two statements: the
+row's `edited_at = now()` in `site_posts`, and the new ciphertext in the
+place of the old one in `site_post_texts` (`updatePostSealed`). 43.5.)
 
 **POST /delete-site-post** (setup), new. Body `{ postId }`: a post of
 the caller's own site.
@@ -23741,6 +24200,12 @@ The answers, in the order they are checked:
 
 The code: `remove` in `src/sites/posts.service.js`; `removePost` and
 `deletePostPictures` in `src/sites/posts.queries.js`.
+(Since 2026-12-01, section 43, the route answers a personal anoPod too,
+for a post of its own personal site; one that has made no site is
+answered `403 no personal site`, where the table has `403 not a business
+pod`. Its transaction deletes one thing more: the post's row of
+`site_post_texts`, the ciphertext of its text (`deletePostText`). The
+post's row stays, marked, and holds no text. 43.5.)
 
 **GET /site-post-picture/:postId/:number** (none), new. No session, no
 signature and no body, as a sticker's picture (28.3). `:postId` is a
@@ -23769,12 +24234,25 @@ every unknown route. The route writes nothing: one read, with no
 transaction. The answer also carries the mark that Express gives every
 answer it sends (`ETag`), and a request that brings the mark back
 (`If-None-Match`) is answered `304` with no bytes.
+(Since 2026-12-01, section 43, a picture of a personal site's post is
+handed out here too, as it is stored: encrypted to the site's key, under
+the type `application/octet-stream`, and not under the type in its row,
+which is the type of the picture inside. The route tells such a picture
+by its post's row in `site_post_texts` (`locked`, in `findPostPicture`).
+It is still the second answer that is not JSON, and still one read.
+43.5.)
 
 - Whoever has a picture's exact address can open that one picture, with
   no anoPod. The address holds the post's id, 64 random characters,
   which is handed out only inside a signed request, to an anoPod that
   has finished its setup. A business's posts are public by the user's
   word (decision 3), so this is no secret that leaks.
+  (Since 2026-12-01, section 43, whoever has the address of a personal
+  site's picture is handed the encrypted bytes, with no anoPod, and
+  cannot open the picture: only a wallet that holds the site's secret
+  does. A personal site's posts are not public, so the ground of the
+  sentence above does not cover them: what keeps such a picture is the
+  encryption, not the address. 43.5.)
 - This server sends no `Cache-Control` for a picture. By the plan the
   wallet's own server, which asks this route for a page and hands the
   answer on, sends its own headers, among them thirty days in the
@@ -23782,6 +24260,11 @@ answer it sends (`ETag`), and a request that brings the mark back
   server answers `404` for its pictures at once, and a browser that
   fetched a picture before can still show it for up to thirty days.
   That is the wallet's step.
+  (Since 2026-12-01, section 43, by the plan of that section the
+  wallet's own server hands one more type on under `/site-pictures`,
+  `application/octet-stream`, with the same thirty days in the browser's
+  keeping: what a browser then keeps of a personal site's picture is the
+  encrypted bytes. That is the wallet's step.)
 - Nothing on this server limits how often a picture's address is
   asked. In front of it stand the doormen, which count 50 requests in
   10 seconds from one address (28.3). The wallet servers are not
@@ -23820,6 +24303,9 @@ nothing is stored for it, and nothing runs when a date passes.
 eight routes of the anoBox ask for the level setup alone. And a site
 whose license is not paid keeps its posts in its followers' anoBoxes, in
 the list and in the number alike. 42.1.)
+(Since 2026-12-01, section 43, such a pod can also ask to follow a
+personal site: `/request-site-follow` asks for the level setup alone. A
+business pod has no personal site of its own, paid or not. 43.4.)
 
 - A business pod that has never paid gets the same three `403`. It has
   no site, so every reader gets `404 site not found` for it, and its
@@ -23848,6 +24334,11 @@ ordinary chat; nothing is built here for that talk. One moderator
 closes a report, as upheld or as dismissed. A moderator can also take a
 single post down. No route closes a whole site or takes an approval
 away.
+(Since 2026-12-01, section 43, neither a report nor a take-down reaches
+a personal site: `/report-business` answers `404 site not found` for a
+personal site, and `/take-down-site-post` `404 post not found` for a
+post of one. Nobody can check what a personal site posts, but for the
+pictures' check. 43.1.)
 
 **POST /report-business** (setup), new. Body `{ anopodId, words }`: the
 business pod, and what is wrong in the caller's own words.
@@ -23863,6 +24354,12 @@ The answers, in the order they are checked:
 | `400 invalid words` | once the blanks and the line ends at both ends are taken off: no words left, more than 2,000 characters, or the character that PostgreSQL takes in no text |
 | `409 report already open` | the caller has a report about this business that no moderator has closed yet |
 | `201 { reportId }` | every other case |
+
+(Since 2026-12-01, section 43, the row of `404 site not found` no longer
+reads as for `/get-site`: `/get-site` finds a personal site, and this
+route does not. A report that names a personal anoPod is answered `404
+site not found`, whether that pod has made a personal site or not.
+43.1.)
 
 - The words are stored without the blanks and the line ends around
   them, and are counted after those are taken off.
@@ -24007,6 +24504,10 @@ The answers, in the order they are checked:
 | `404 post not found` | no such post stands: no post has the id, its owner deleted it, or a moderator took it down before |
 | `200 { postId, takenDown: true }` | the post is removed |
 
+(Since 2026-12-01, section 43, a post of a personal site is answered
+`404 post not found` too: the route finds no post that has a row in
+`site_post_texts`, and no moderator takes such a post down. 43.5.)
+
 Writes, one transaction: the post's row gets `removed_at = now()` and
 `removed_by`, the moderator's pod, and the business pod of the post's
 site is notified, `sitePostTakenDown`, with the post's id as the
@@ -24108,6 +24609,11 @@ Four more kinds, twenty-eight in all:
 | `sitePostTakenDown` | the business pod whose post a moderator took down | the post's `post_id` | `/take-down-site-post` |
 | `anoCheckRestarted` | the business pod whose three months started again | its own `anopod_id` | `/close-business-report`, the outcome `upheld` |
 
+(Since 2026-12-01, section 43, three more kinds, thirty-one in all, the
+personal sites': `siteFollowRequest`, to the owner of a personal site
+when a pod asks to follow it, and `siteFollowApproved` and
+`siteFollowRejected`, to the pod that asked. They stand in 43.4.)
+
 - Each is written inside the transaction of the event it reports, as
   section 6's are.
 - The person who sent a report is told when it is closed, and how. A
@@ -24118,6 +24624,10 @@ Four more kinds, twenty-eight in all:
   sender.
 - Nobody is told that a report was sent, and nobody is told of a new
   follower.
+  (Since 2026-12-01, section 43, that holds for a business's site. For a
+  personal site somebody is told: the owner, of a request to follow, and
+  the pod that asked, of the approval or the rejection. A removal by the
+  owner and an unfollow tell nobody. 43.4.)
 - The four names are in the check on `notifications.kind`, in both
   lists of `db/schema.sql` (41.2), and in `KINDS` of
   `src/notifications/notifications.service.js`, so `kinds` of
@@ -24128,6 +24638,11 @@ Four more kinds, twenty-eight in all:
 - By the plan each of the four leads to a site in the wallet, and the
   wallet's Notifications page gets a sixth filter, Sites, that holds
   them. That is the wallet's step.
+  (Since 2026-12-01, section 43, `kinds` takes a list of 1 to 31 names:
+  the three of the personal sites are in both lists of `db/schema.sql`
+  and in `KINDS` too. None of the three goes out by email or to the
+  phone. By the plan of that section each leads to a personal site in
+  the wallet, and the filter Sites holds them. 43.4.)
 
 ### 41.10 The files, what is left as it is, and notes from the build
 
@@ -24154,6 +24669,10 @@ the user's word after the build's report (the notes below).
   `reports.service.js`: `/report-business`, `/list-business-reports`,
   `/close-business-report` and `/take-down-site-post`.
   `sites.handlers.js` and `sites.router.js`: the fourteen routes.
+  (Since 2026-12-01, section 43, the folder has two files more,
+  `personal.queries.js` and `personal.service.js`, and twenty-one
+  routes: the seven of the personal sites are mounted in
+  `sites.router.js`, with their handlers in `sites.handlers.js`. 43.7.)
 - `src/app.js`: the sites router, mounted after the license router.
 - `src/business/business-pods.queries.js`: the worked-out columns of a
   row as one function, `workedOutColumns`, with the three months from
@@ -24190,6 +24709,9 @@ the user's word after the build's report (the notes below).
   (Since 2026-11-30, section 42, the anoBox block stands behind the
   business sites block, at the file's end, behind the comment of
   `business_reports.updated_at`. 42.7.)
+  (Since 2026-12-01, section 43, the personal sites block stands behind
+  the anoBox block, at the file's end, behind the comment of the
+  function `anobox_newest`. 43.7.)
 - `README.md`, twenty-one places: the opening, which gets one sentence
   and one paragraph; the row of `npm run db:setup`; the sentence on the
   routes that are no `POST`; the rows of the levels none, setup and
@@ -24227,6 +24749,8 @@ far as it is this server's:
 - No sticker, no like and no comment on a post, and no report of a
   single post. Likes and comments are a later plan.
 - No personal sites, and no paying on a business site.
+  (Since 2026-12-01, section 43, the personal sites are built. Paying on
+  a business site stays a later plan.)
 - No route closes a whole site or takes an approval away. A business
   that turns out to be a fake can have each post taken down and its
   three months started again; it can post again until somebody takes it
@@ -24234,6 +24758,8 @@ far as it is this server's:
 - A moderator cannot take the few lines of a site away, only posts. A
   business that writes something bad there keeps it until somebody
   empties it by hand, in the database.
+  (Since 2026-12-01, section 43, on a personal site a moderator can take
+  nothing away, no post either. 43.1.)
 - An upheld report and a take-down cannot be taken back. A wrong
   `upheld` costs a business three months as "pending anoCheck".
 - A post's pictures cannot be changed. `/edit-site-post` changes the
@@ -24241,11 +24767,18 @@ far as it is this server's:
   again.
 - An edit keeps no earlier text. A post's row holds its last text, also
   once the post is deleted or taken down.
+  (Since 2026-12-01, section 43, that holds for a business's post. A
+  personal site's post holds no text in its row: its text is ciphertext
+  in `site_post_texts`, an edit keeps no earlier ciphertext, and the
+  owner's delete deletes the ciphertext. 43.5.)
 - A deleted post cannot be brought back, and neither can a post that
   was taken down. A post that a moderator took down stays in its
   owner's own list, marked, for good.
 - Nobody is told of a new follower, and nobody is told when a report is
   sent.
+  (Since 2026-12-01, section 43, for a personal site the owner is told
+  of a request to follow, and the pod that asked is told of the approval
+  or the rejection. 43.4.)
 - A pod whose report was dismissed can send another at once. Nothing
   makes it wait, and a report that is open cannot be added to or taken
   back.
@@ -24254,9 +24787,16 @@ far as it is this server's:
   a day.
 - A site has no picture and no name of its own. It shows the business
   pod's, which no route changes.
+  (Since 2026-12-01, section 43, a personal site shows the person's own
+  name, username and picture, which no route of the sites changes
+  either. 43.3.)
 - One answer of `/list-sites` holds at most 200 sites. By the plan the
   wallet's tab "Following" shows the 200 sites that a person followed
   last and asks for no more.
+  (Since 2026-12-01, section 43, with `followed: true` one answer holds
+  three lists, each of at most 200 sites: the business sites that the
+  pod follows, the personal sites that it follows, and the personal
+  sites that it has asked to follow. 43.3.)
 - The pictures stay in this server's database: about 51,000 bytes for
   an ordinary photo of 720 by 540 pixels after the redraw, by the
   planning chat's trial, and never more than 600,000 for one picture.
@@ -24290,6 +24830,9 @@ And what the build leaves as it is:
   business sites block now stands at the file's end.
   (Since 2026-11-30, section 42, the anoBox block stands at the file's
   end, and the sentence of 41.2 on the business sites block got its
+  clause.)
+  (Since 2026-12-01, section 43, the personal sites block stands at the
+  file's end, and the sentences of 41.2 and of 42.2 each got their
   clause.)
 - The papers count the routes that hand out data. The sentences that
   now say that two routes are a `GET`, and that two answers are not
@@ -24467,6 +25010,8 @@ The checks of the plan's 1.1, each with what it printed:
   PostgreSQL was stopped at the build's end.
   (Since 2026-11-30, section 42, a database made from `db/schema.sql`
   has 58 tables, 42.2.)
+  (Since 2026-12-01, section 43, a database made from `db/schema.sql`
+  has 61 tables, 43.2.)
 - `sites-trial.mjs`, run by `run-sites-trial.sh`: the copy's whole app
   over real HTTP on 127.0.0.1, with two stand-ins for the image
   scanner's servers, of which the redraw stand-in draws a picture again
@@ -24522,6 +25067,7 @@ The checks of the plan's 1.1, each with what it printed:
     rows that stay;
   - the twenty-eight kinds, and the code of 9e744ff, which refuses a
     new one;
+    (Since 2026-12-01, section 43, there are thirty-one kinds, 43.4.)
   - the hundred-and-first post of a day, and ten posts at the same
     moment with room for one: one `201` and nine `429`;
   - the same code with the scanner off: a PNG stored as a PNG, and no
@@ -24561,6 +25107,12 @@ The checks of the plan's 1.1, each with what it printed:
   reads that answer `200` on a database that a new block did not reach:
   the code of section 42 on a database without the anoBox block answers
   `500` for the status of every pod whose setup is complete. 42.7.)
+  (Since 2026-12-01, section 43, 58 tables become 61 with the schema
+  file of that section, the kinds become 31, and the description of such
+  a database has 6,625 lines. The code of section 43 on a database
+  without the personal sites block answers `500` for a person's
+  `/list-sites` and for `/list-anobox`; the health page and the status
+  answer. 43.2 and 43.7.)
 - `count-routes.mjs`: the whole app, loaded with no server
   (`createApp()`, with made-up database settings and a host that does
   not exist), has 138 routes, 4 of them by `GET`. On the code of
@@ -24569,6 +25121,8 @@ The checks of the plan's 1.1, each with what it printed:
   is the planning chat's kept print, byte for byte.
   (Since 2026-11-30, section 42, the app has 146 routes, 4 of them by
   `GET` as before: these 138 and the eight of the anoBox, 42.7.)
+  (Since 2026-12-01, section 43, the app has 153 routes, 4 of them by
+  `GET` as before: those 146 and the seven of the personal sites, 43.7.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -24589,6 +25143,9 @@ Beyond 1.1, with nothing kept in the repo:
   (Since 2026-11-30, section 42, with the schema file of that section
   the first number of that look is `58`; `16` and `0` stay. The anoBox's
   own look at the schema is in 42.7.)
+  (Since 2026-12-01, section 43, with the schema file of that section
+  the first number of that look is `61`; `16` and `0` stay. The personal
+  sites' own look at the schema is in 43.7.)
 - The schema line of the deploy, in the form that stops on a wrong
   file, with the number of this step's `db/schema.sql` (2,412 lines,
   sha256
@@ -24611,6 +25168,15 @@ Beyond 1.1, with nothing kept in the repo:
   one of before section 39 `48` and then `58`: the one schema line of
   the update carries the blocks of sections 39, 40 and 41 and the anoBox
   block. 42.7.)
+  (Since 2026-12-01, section 43, `db/schema.sql` is another file again:
+  2,827 lines, sha256
+  `24197a027cae1ab546c1a8b083b0f4f91d426e7a58a839d864a3e8008c34441c`,
+  and the schema line of the one update takes that number. Against a
+  stand-in that the file of section 42 built it printed `OK`, then `58`,
+  then 750 short lines, then `61` and `masterpodsoftware`, and against
+  one of before section 39 `48` and then `61`: the one schema line of
+  the update carries the blocks of sections 39, 40 and 41, the anoBox
+  block and the personal sites block. 43.7.)
 - The headers of a picture's answer, read with `curl` on the copy's
   app, on the database that the HTTP trial left: `Content-Type:
   image/jpeg`, `Content-Length`, `X-Content-Type-Options: nosniff`,
@@ -24743,6 +25309,14 @@ planned and built later that day, in the wallet alone. With it Home
 shows the anoBox's three newest posts as a short list, and asks for them
 with `/list-anobox` and `limit` 3. No code of this server is changed for
 it.)
+(Since 2026-12-01, section 43, a followed site can be a personal site.
+Its posts arrive in a follower's anoBox too, from the owner's approval
+on, each with its text as ciphertext, `sealed`, and with the pod's own
+wrapped copy of the site's secret beside the list. A post's owner can
+then be a person, and no moderator takes such a post down. A post in a
+folder whose personal site the pod no longer follows is handed out
+locked. This server's part of it is 43.6; the two functions of the
+database are not changed.)
 
 ### 42.1 What the anoBox is, what was decided, and who is answered
 
@@ -24754,6 +25328,8 @@ are this server's):
   and business sites that they follow." This plan builds it for the
   business sites. Personal sites are a later plan, and their posts come
   into the anoBox with it.
+  (Since 2026-12-01, section 43, the personal sites are built, and their
+  posts come into a follower's anoBox. 43.6.)
 - Its order (decision 2): "They'll view them here, similar to have
   facebook works. But instead of being random or pre sorted for you,
   they'll be in order you received, like email." So this server sorts
@@ -24784,6 +25360,9 @@ are this server's):
   `~/Desktop/Z-TestNet/forclaude/home-screen-plan-1.md`. The one line
   under "Things to do" left Home with it: Home shows the anoBox's newest
   posts as one of three short lists. The wallet's spec, section 18.)
+  (Since 2026-12-01, section 43, of the plans that the pick names, the
+  personal sites are built too. Paying on a business site, likes and
+  comments, and the move of pictures to the buckets stay for later.)
 - The folders (decision 9). The planning chat's pick: "a person makes
   folders by name, and there is none at first. A folder can be renamed
   and deleted, and the posts of a deleted folder go back into the
@@ -24796,6 +25375,9 @@ are this server's):
   "no row on the Notifications page and no sound. The number on the
   anoBox is the sign." The user: "4. agreed." So this section has no new
   kind of notification: the kinds stay twenty-eight.
+  (Since 2026-12-01, section 43, that stays true of a new post, which
+  still rings nothing. The kinds are thirty-one: the three new ones are
+  for a request to follow a personal site and for its answer, 43.4.)
 - The plan is final (decision 43): "Final as it stands", the user's
   answer to the planning chat's question "Is the anoBox plan final as it
   stands?".
@@ -24822,6 +25404,12 @@ readings 18 and 22 are this server's.
   Delete has no trash. The anoBox keeps no copy of a post. A pod that
   starts to follow a site gets only what the site writes from then on
   (point 16).
+  (Since 2026-12-01, section 43, for a personal site a pod also stops
+  following when the owner takes it out, which does to its anoBox what
+  an unfollow does. A post of a personal site that stays in a folder is
+  then handed out with `locked: true`, without its text and its
+  pictures. And a follow anew goes by a new request, which a rejected
+  and a removed pod can send. 43.4 and 43.6.)
 - Where a follow begins is a number, and the database sets it (reading
   17). 42.2.
 - One more index on `site_posts`, and the anoBox's two reads are
@@ -24851,6 +25439,8 @@ readings 18 and 22 are this server's.
 - A business pod has an anoBox too, since a business pod can follow
   another business's site. Its own posts never arrive in it (reading
   26).
+  (Since 2026-12-01, section 43, a business pod can also ask to follow a
+  personal site, and that site's posts then arrive in its anoBox. 43.4.)
 - Two requests of one pod about its posts and folders come one after the
   other (reading 34). 42.6.
 - What a folder's name may be (reading 35). 42.5.
@@ -24881,6 +25471,14 @@ row's `folder_id` names, or it is deleted from the pod's anoBox, and
 | a pod unfollows a site | the site's posts are gone from the pod's anoBox, because the follow's row is gone; the ones in folders stay there |
 | a business changes a post's text | the post is read with its new text and with the moment of the change, keeps its number and its place, and is not counted as new again |
 
+(Since 2026-12-01, section 43, the same follows for a personal site,
+with three differences. Only its owner deletes a post: no moderator
+takes one down. A pod's follow also ends when the owner removes the pod,
+and the site's posts are then gone from that pod's anoBox as after an
+unfollow. And a post that stays in a folder once the pod no longer
+follows its personal site is handed out with `locked: true`, without
+`sealed` and without pictures. 43.6.)
+
 And three more. The first two were tried for the list. That the number
 counts such posts too, and the third point, are read in the code: the
 count for the status reads no row of `business_pods`, which a look of
@@ -24906,6 +25504,11 @@ setup alone.
 - The business is told nothing of what a pod does with a post: not that
   it was moved, not that it was deleted from an anoBox, and not that
   somebody unfollowed. A site still says how many follow it (41.3).
+  (Since 2026-12-01, section 43, the owner of a personal site is told
+  nothing of what a pod does with a post either, and nothing of an
+  unfollow: no notification is written for one. The owner is handed the
+  list of the site's followers, though, and the pod is gone from it at
+  the next read. 43.4.)
 - This server's database holds it all in the clear: each pod's folders
   with their names, which post each pod moved into which folder or
   deleted from its anoBox, and how far each pod has seen its anoBox.
@@ -25050,6 +25653,11 @@ AS $$
 $$;
 ```
 
+(Since 2026-12-01, section 43, the anoBox block is no longer the last
+thing in `db/schema.sql`: the personal sites block stands after it. And
+the `CREATE TABLE` of `site_follows` has one line more again in the
+file, `site_key`, after `from_seq`. 43.2.)
+
 The three tables each have `updated_at` with their trigger,
 `<table>_set_updated_at` (`CREATE OR REPLACE TRIGGER`), which the block
 makes with the table. Every one of the three tables and of their
@@ -25074,6 +25682,14 @@ block makes no sequence: the sequences stay three.
   `created_at` alone, by the convention of section 1. The one `UPDATE`
   that the table ever sees is the block's own fill of the rows of before
   (below).
+  (Since 2026-12-01, section 43, the code of `/follow-site` is no longer
+  as it was: it refuses a personal site, `403 follow by request`. A
+  follow of a personal site is written by the owner's approval,
+  `/approve-site-follow`, whose insert names no number either, so the
+  trigger sets it: the follower's anoBox gets what the site posts after
+  the approval. The row is deleted by an unfollow or by the owner's
+  removal of the follower. The approval writes `site_key` with the row,
+  and no route changes it afterwards. 43.4.)
 - An insert that names a number keeps it. So a copy of the table's rows
   into another database, a restore of the data alone, keeps every follow
   where it began.
@@ -25088,6 +25704,11 @@ block makes no sequence: the sequences stay three.
   wrong side. Over two sites a post with a lower number can be committed
   a moment after one with a higher number; 42.4 says what that does to a
   mark.
+  (Since 2026-12-01, section 43, a personal anoPod has no row of
+  `business_pods`. The write of a personal site's post locks the site's
+  row of `personal_sites` in the same way, before the post takes its
+  number and until the post is committed, so the number is exact for a
+  personal site too. 43.5.)
 - In the `CREATE TABLE` of `site_follows` (41.2) the column stands after
   `created_at` and before the key, as `from_seq BIGINT NOT NULL CHECK
   (from_seq >= 0)`, so that a fresh database and an upgraded one have it
@@ -25125,6 +25746,12 @@ number, the site's newest standing post of that moment: the posts of
 before do not come back. By the plan the wallet asks once in its
 confirmation box before it sends an unfollow, on a site's page and in
 the anoBox; the two routes themselves ask nobody.
+(Since 2026-12-01, section 43, the code of `/follow-site` is changed
+after all: it answers `403 follow by request` for a personal site.
+`/unfollow-site` works for both kinds. A personal site's posts arrive
+from the owner's approval on, and a post of it that stays in a folder
+once the pod no longer follows is handed out with `locked: true`. 43.4
+and 43.6.)
 
 **The index `site_posts_newest_idx`**, on `site_posts (anopod_id, (-
 seq))` for the posts that stand (`WHERE removed_at IS NULL`): a site's
@@ -25313,6 +25940,9 @@ where it had three (42.7 has it as tried). The block does not touch
 role that owns the database, a plain role and no superuser, so the two
 functions are that role's own, as the tables are, and a plain role can
 give a function of its own these two settings (tried, 42.7).
+(Since 2026-12-01, section 43, a database has 61 tables with the
+personal sites block, where it had 58 with this one, and `site_follows`
+has five columns, where it had four. 43.2.)
 
 The order of a deploy is the one of 39.8, 40.8 and 41.2: the schema file
 first, on the database, and only then the code. The code of before this
@@ -25368,6 +25998,16 @@ business pod's alone.
   wallet reads it through `/get-anopod-profile`, as it reads every face
   (41.1).
 
+(Since 2026-12-01, section 43, the form has three things more, for a
+post of a personal site. Its `site` has `kind`, the one word `personal`;
+`anopodId` is then a personal anoPod's, `name` the person's own name,
+first and last, and `anoCheck` null. A business's site has no `kind`
+here, as before. The post has `sealed`, its text's ciphertext as base64,
+and an empty `body`. And a post in a folder whose personal site the
+caller no longer follows has `locked: true` in the place of `sealed`,
+and no pictures; `following` and `canGoBack` are then false, as for a
+business's post. 43.6.)
+
 A row of `business_pods` that was changed by hand and has no
 `vouched_at` gets null for `anoCheck`, and no error, as on a site
 (41.3).
@@ -25409,6 +26049,13 @@ The answers, in the order they are checked:
 | `404 folder not found` | the caller has no such folder: nobody has it, or it is another pod's |
 | `200 { posts: [ post ], seenSeq }` | every other case |
 
+(Since 2026-12-01, section 43, the good answer is `{ posts, seenSeq,
+siteKeys }`. `siteKeys` is `[ { anopodId, siteKey } ]`: the caller's own
+wrapped copy of the secret of each personal site among the posts that
+the caller follows, as small hex, once for a site however many of its
+posts the list holds; an empty list when no post is a personal site's.
+43.6.)
+
 - `seenSeq` is the caller's mark as it stands, 0 for a pod that has
   none: a post with a higher number arrived since the caller last opened
   the anoBox. The mark is read before the posts. So a post that is
@@ -25448,6 +26095,17 @@ The route writes nothing. How the two lists are read:
   the three in that order too. So a read waits at the first table that
   an update holds, with nothing held that the update asks for, and the
   two cannot wait for each other in a ring (tried, 42.7).
+  (Since 2026-12-01, section 43, a post can be a personal site's, which
+  has no business and no row of `business_pods`. Both statements take
+  the business's row by a `LEFT JOIN`, read the post's ciphertext from
+  `site_post_texts` by the post's id, and read the caller's own follow
+  for `site_key`; a post is handed out when its site is a business pod's
+  or the post has a ciphertext. The function `anobox_newest` is as it
+  was: it hands on a post's `body`, which is empty for a personal site's
+  post. The order of the locks holds: the file with the personal sites
+  block locks the same tables whole, the new table `site_post_texts` is
+  never locked whole, and both statements still take `anopods`,
+  `business_pods` and `site_follows` in that order (tried, 43.7). 43.6.)
 
 The code: `list` and `integerOption` in `src/anobox/anobox.service.js`;
 `listAnoBox`, `listFolderPosts`, `hasFolder` and `seenSeqOf` in
@@ -25820,6 +26478,9 @@ build's report (the notes below).
   `site_follows`; the comment of the table `site_follows`; and the
   anoBox block at the end, behind the comment of
   `business_reports.updated_at`.
+  (Since 2026-12-01, section 43, the personal sites block stands behind
+  the anoBox block, at the file's end, behind the comment of the
+  function `anobox_newest`. 43.7.)
 - `README.md`, eleven places: the opening, which gets one paragraph; the
   row of `npm run db:setup`; the row of the level setup; in the
   Endpoints table eight new rows and the rows of `/check-anopod-status`,
@@ -25847,6 +26508,10 @@ they are this server's:
 - An unfollow cannot be taken back. The site's posts leave the anoBox,
   and a follow anew starts at the site's newest post. The ones in
   folders stay. All of them are still on the site.
+  (Since 2026-12-01, section 43, after an unfollow of a personal site
+  its posts are still on the site, but the pod is no follower and is
+  handed none of them, `403 not a follower`; the ones in its folders are
+  handed out with `locked: true`. 43.6.)
 - Delete has no trash, and a deleted post cannot be brought back into an
   anoBox. Its row stays in the database for good.
 - A post that cannot go back to the anoBox is kept in its folder alone,
@@ -25863,6 +26528,10 @@ they are this server's:
   `site_posts.seq`. A personal site's posts get into the anoBox when
   they have a running number from the same counter, or that plan says
   how the two lists are put in one order.
+  (Since 2026-12-01, section 43, the personal sites are built, and their
+  posts are in a follower's anoBox: a personal site's post is a row of
+  `site_posts`, with a running number from the same counter, so the two
+  functions take it in as they take a business's post. 43.6.)
 - No likes, comments or stickers on a post, and no report of a post from
   an anoBox: a report is sent about a business, from its site (41.7).
 - The number can miss a post by a hair (42.4).
@@ -25914,10 +26583,15 @@ And what the build leaves as it is:
 - The table of the columns of `site_follows` in 41.2 keeps its three
   rows. The fourth column has its clause under that table's points, and
   its row is in 42.2.
+  (Since 2026-12-01, section 43, there is a fifth column, `site_key`. It
+  has its clause under that table's points too, and its row is in 43.2.)
 - The sentences that call an earlier block the last thing in
   `db/schema.sql` keep their words, as 41.10 left them. The sentence of
   41.2 on the business sites block got its clause, by the plan's list.
   The anoBox block now stands at the file's end.
+  (Since 2026-12-01, section 43, the personal sites block stands at the
+  file's end, and the sentence of 42.2 on the anoBox block got its
+  clause.)
 - 41.2 and 41.5 say of `seq` that over all sites a later post has a
   higher number. That tells the moment at which a number is taken; it is
   not this step's to change, and the plan's list has no entry for it. In
@@ -25955,6 +26629,10 @@ sections 39, 40 and 41: one schema line, with the number of the last
 `db/schema.sql`, which is this step's file, and one restart of each
 server. The list of steps, each with what it prints when right, came
 with the build's report.
+(Since 2026-12-01, section 43, the last `db/schema.sql` is the file with
+the personal sites block, not this step's, and the one schema line takes
+that file's number. The order stays: the schema file first, then the
+code, then the wallet. 43.7.)
 
 What the plan left open and how it was decided:
 
@@ -26082,6 +26760,8 @@ The checks of the plan's 1.1, each with what it printed:
   the copy's `db/schema.sql` has 58 tables, and one from the file of
   a6ff384 has 55. This Mac's own PostgreSQL on port 5432 was not
   touched, and `scripts/setup-db.sh` was not run.
+  (Since 2026-12-01, section 43, a database made from `db/schema.sql`
+  has 61 tables, 43.2.)
 - `anobox-trial.mjs`, run by `run-anobox-trial.sh`: the copy's whole app
   over real HTTP on 127.0.0.1, and beside it the code of a6ff384 on the
   same database; passkeys from a device made in Node, and requests
@@ -26196,6 +26876,9 @@ The checks of the plan's 1.1, each with what it printed:
   did the status of a person who has not finished the setup; the status
   of a person whose setup is complete, the anoBox and the folders
   answered `500`.
+  (Since 2026-12-01, section 43, 58 tables become 61 with the schema
+  file of that section, `site_follows` has five columns, and the
+  description of such a database has 6,625 lines. 43.7.)
 - `equal-trial.mjs`: forty small random worlds of forty pods each, made
   so that the edges meet often. For every pod the count, pages of the
   list, a walk through all pages, the folders with their numbers, each
@@ -26246,6 +26929,8 @@ The checks of the plan's 1.1, each with what it printed:
   a6ff384: 138, 4 of them by `GET`. The 146 are the 138 and the eight of
   this section, and none of the 138 is missing. The print is the
   planning chat's kept print, byte for byte.
+  (Since 2026-12-01, section 43, the app has 153 routes, 4 of them by
+  `GET` as before: those 146 and the seven of the personal sites, 43.7.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -26264,6 +26949,10 @@ Beyond 1.1, with nothing kept in the repo:
   The copy on a database of before gave `{"error":"bad request shape"}`
   too: that look asks no table, so it tells the code and not the schema,
   which the first look tells.
+  (Since 2026-12-01, section 43, on a database that has had the schema
+  file of that section the first two numbers of such a look are `61` and
+  `5`; the index and the two functions stay as they are. The personal
+  sites' own look at the schema is in 43.7.)
 - The schema line of the deploy, in the form that stops on a wrong file,
   with the number of this step's `db/schema.sql` (2,687 lines, sha256
   `f9d4a7b3c42b44128265bf80a0faa298597bc458b65a6cc29207be52ae627b53`),
@@ -26279,6 +26968,14 @@ Beyond 1.1, with nothing kept in the repo:
   Afterwards `site_follows` had four columns and `business_pods` still
   16, the two functions were that plain role's own, each with its two
   settings, and the role's own call of the count answered.
+  (Since 2026-12-01, section 43, `db/schema.sql` is another file again:
+  2,827 lines, sha256
+  `24197a027cae1ab546c1a8b083b0f4f91d426e7a58a839d864a3e8008c34441c`.
+  Against a stand-in that the file of section 42 built its schema line
+  printed `OK`, then `58`, then 750 short lines, then `61` and
+  `masterpodsoftware`, and against one of before section 39 `48` and
+  then `61`: the one schema line of the update carries the personal
+  sites block too. Afterwards `site_follows` had five columns. 43.7.)
 - A look of the build's own at what the count reads, after the second
   read (below): on a scratch database that held the schema file and
   nothing else, in a transaction that was rolled back, with no row of
@@ -26373,3 +27070,1988 @@ opening comment of `db/schema.sql` and one of the comment over its
 business sites block, two sentences of the README, and the empty lines
 inside three of the README's tables, of which 41.10 names the two in the
 table of levels. Left as they are.
+
+## 43. Personal sites (2026-12-01)
+
+Design settled 2026-11-27 in the design talk of the business pods
+addition, on 2026-11-29 and 2026-11-30 in the planning of the business
+sites, and on 2026-11-30 and 2026-12-01 in a planning chat of its own,
+and written as a plan
+(`~/Desktop/Z-TestNet/forclaude/personal-sites-plan-1.md`, FINAL,
+2026-12-01, on the user's word "Yes to all four, and the plan is
+final."). The work note of the plan is
+`~/Desktop/Z-TestNet/forclaude/notes/project-personal-sites-plan.md`. It
+is plan 8 of that addition, whose design is
+`~/Desktop/Z-TestNet/forclaude/business-pods-proposal-1.md`; its parts 9
+to 12 tell the personal site. Where the plan differs from that file, the
+plan's part "Decided" says so, and the file is not changed. What it is:
+a person can make a site of their own, with one request, for nothing.
+Every anoPod that has finished its setup can find it, and sees whose it
+is, how many follow it, and a few lines that its owner wrote. Its posts,
+words and up to four pictures, are for its followers alone. Nobody
+follows it with one tap: a pod asks, and the owner approves or rejects,
+as a chat room takes a new member. The owner can remove a follower
+again. A follower reads the posts on the site, and gets the new ones in
+its anoBox, among the posts of the businesses that it follows. The words
+of a post are encrypted in the owner's wallet and opened in a
+follower's: this server stores them and cannot read them. A picture is
+checked by this server as a business's picture is, and is then encrypted
+by this server so that only the followers' wallets open it. The user,
+2026-11-27: "Public means that every logged-in anoPod can read it.  For
+business sites, yes, for personal, no." And: "Then only those approved
+can see the posts, this basically is how it works with chats." Three
+steps: this server (this section, step 1), the wallet (its spec, step 2:
+one new page, a service that holds the opened keys of sites, a component
+that opens and shows a locked picture, a third tab and the part "Your
+site" on the Sites page, the anoBox and Home made to open a personal
+post, and one more type that the wallet's own server hands on for a
+post's picture) and the papers outside the two programs (step 3). The
+wallet's step is built after this one: its walk needs this server's
+code. Nothing of the plan goes live alone. By the user's word two more
+plans are built first, likes and comments and paying on a business site,
+and then everything of the addition goes out as one update. The plan's
+section 5 has this plan's part of that deploy, and 43.7 has this step's.
+What this server gets: three new tables, one new column of
+`site_follows`, seven new routes, three more kinds of notification, the
+business sites' routes and the anoBox's two lists made to serve both
+kinds of site, and one new file that encrypts a picture with Node's own
+`crypto`. No new setting and no new npm package. The redraw program, the
+AI server's program, the validators, the doormen, the signing servers
+and the keyholders are not changed. Nothing above this section changes
+except the items in 43.7.
+
+### 43.1 What a personal site is, and what was decided
+
+Decided by the user (the plan's decisions 1 to 12, as far as they are
+this server's):
+
+- A personal site is not public (decision 1): "Public means that every
+  logged-in anoPod can read it.  For business sites, yes, for personal,
+  no." And: "Most people don't want their public anoSites to be that
+  public.  I would assume that will people will request to follow their
+  public anoSite.  And then they will either approve, reject the
+  request." And: "Then only those approved can see the posts, this
+  basically is how it works with chats." 43.4 and 43.5.
+- Its posts are encrypted as a chat's are (decision 2): "10.  Post
+  tables would be like chat, so they are encrypted, much like chats
+  are." And: "Public sites can be encrypted however our disks does ,but
+  personal will be like the chats encrypt." 43.5.
+- A personal site is free, and posts have no low limit (decision 3):
+  "Personal sites are free." And: "People can unfollow sites that bother
+  them.  So we don't really need to set a limit, maybe a high one to
+  stop weird spammers, but if they post too much people will just
+  unfollow them." The business sites' high limit, a hundred posts of a
+  site in 24 hours, holds for a personal site too.
+- The owner can remove a follower (decision 4): "For number 9.  Let's go
+  ahead and make it so that a personal site can remove a follower.  That
+  should be easy then to add to chats as well, we'll add that to the
+  after production list but it's probably already there." 43.4.
+- A picture is handed out by its address, as locked bytes (decision 5):
+  "So you're saying with personal pods, the bytes a person would
+  download from the address are encrypted? Because that sounds fine to
+  me." And: "Alright, let's go with your address method for both then, I
+  think that's the simplest and easiest, and we can always change it
+  later." 43.5.
+- Every picture is checked first, and then encrypted to the site's key
+  (decision 6). The user's first sketch of the sites had both: "SO each
+  site will need a public encryption key so that the safey viewer can
+  deposit it." And later: "12.  We're making the safety viewer right
+  now, so it will be ready for sites.  We can plan it in." Of the route
+  on which this server has a picture drawn again by the redraw server
+  and judged by the AI server: "I like your way.  I think the VM is just
+  one more small step, and if that's better, then let's just do that.
+  THen we keep our AI server safe." So a personal site's picture goes
+  that way, and this server, which has the checked picture in its hands,
+  encrypts it. In the talk of the picture check the user had said, of a
+  picture that a member sends Joy, that a private picture needs no check
+  (38.1). The plan put that sentence beside this decision and asked for
+  a yes or a no (its reading 30). The user's word on the draft settles
+  it (below): the check stays.
+- Complaints come later (decision 7): "Complaints we'll deal with
+  later." So nothing of this section takes a report about a personal
+  site.
+- The order of the work (decision 8): "Let's go ahead and knock the rest
+  out so we're done.  After doing home screen, personal sites, likes and
+  comments and paying on a business site, then we'll deploy." So this
+  plan is built and not deployed. And no line of the design is deleted:
+  "Wait, don't go deleting any lines now."
+- The cut (decision 9). The planning chat's pick: this plan is the
+  personal site itself: creating it, the few lines, posts with pictures,
+  asking to follow, the two answers, removing a follower, finding it,
+  and its posts in the anoBox. Likes, comments and stickers come with
+  the next plan, for both kinds of site. Paying touches no personal
+  site. A personal site gets no report. The user: "1. Sounds good"
+- Where personal sites are found (decision 10). The planning chat's
+  pick: a list of their own beside the businesses', with its own search
+  by name and username. The user: "2. Sounds good" 43.3.
+- A no is told (decision 11). The planning chat's pick: a pod whose
+  request is rejected gets a notification, as after a declined request
+  to join a room, and can ask again. The user: "3. Sounds good" 43.4.
+- The few public lines (decision 12). The planning chat's pick: a
+  personal site has them, as a business site has, empty until the owner
+  writes some. The user: "4. Sounds good" 43.3.
+
+Told in the planning chat's first message before it asked anything, and
+not objected to (the plan's decisions 13 to 18):
+
+- Nobody can check what a personal site posts (13). This server cannot
+  read a post's text. So there is no report and no moderator's take-down
+  on a personal site. Its pictures do pass the picture check, before
+  they are encrypted.
+- A pod that is approved can read everything that was posted before
+  (14). The site has one key, and an approval hands it over. The anoBox
+  still holds only what is posted after the approval, as for a
+  business's site.
+- What everybody can read (15): the person's own name, username and
+  picture, the few lines, and how many follow. No moderator's route
+  takes the few lines down, as on a business's site.
+- What this server sees (16): who follows whom, who asked, and when. It
+  has each picture in the clear for the seconds of the check.
+- Removing a follower does not change the site's key (17). This server
+  stops handing that pod the posts, and that is what keeps it out. The
+  pod keeps what it has read. The address of a picture that it saw still
+  hands out the encrypted bytes, and the pod once held the key that
+  opens them.
+- A site cannot be deleted once it is made (18). A pod that is removed
+  is not told, and can ask again. A business pod has no personal site,
+  and can ask to follow one. Nobody but the owner is handed who follows.
+
+The plan's own readings, as far as they are this server's. None of them
+is the user's word. Four were put to the user with the draft for a yes
+or a no (below); the others were told with the draft, and the plan
+became final with them in it.
+
+- A picture is encrypted in one step (reading 1). The design's part 12
+  words it as a random key for the picture, and that key encrypted to
+  the site's public half. This server encrypts the picture straight to
+  the site's public halves, in the form in which the keyholders are sent
+  a secret. Each picture still gets a key of its own: the one that this
+  form makes from a fresh X25519 pair and a fresh ML-KEM ciphertext. It
+  costs 1,628 bytes on every stored picture. 43.5.
+- The tables of a post are not changed, so a personal site's text has a
+  table of its own (reading 2). A new column of `site_posts`, or a wider
+  check of `site_post_pictures`, would make the schema file lock that
+  table whole at every update, and the anoBox's reads take those two
+  tables in another order than the file would. So a personal site's post
+  is a row of `site_posts` with an empty text, its ciphertext lies in
+  `site_post_texts`, and an encrypted picture keeps to the 600,000 bytes
+  that the pictures' table takes. `site_follows` gets its one new
+  column: that table is locked whole already. 43.2 and 43.5.
+- A post is a personal site's exactly when it has a row in
+  `site_post_texts` (reading 3). Nothing else marks it. A personal
+  site's post with no words has a ciphertext too, of an empty text.
+- The list of the sites that a pod follows is one read with three lists
+  (reading 6), and every answer of `/list-sites` says whether the caller
+  has made a personal site (reading 7). 43.3.
+- The site's secret is 96 bytes, and a text's key comes from it (reading
+  8). 43.2.
+- This server counts a text's bytes, and the wallet its characters
+  (reading 9). 43.5.
+- A picture opens only as the picture it is (reading 10): this server
+  encrypts it with the post's id and the picture's number as
+  authenticated data. 43.5.
+- The owner's delete deletes the ciphertext (reading 11). 43.5.
+- A moderator's take-down and a report find no personal site (reading
+  12). 43.5.
+- Open requests have no limit, and a request cannot be taken back
+  (reading 13). 43.4.
+- The three notifications lead to the site (reading 14): their reference
+  is the personal site's id. A removal writes none, and neither does a
+  new post. 43.4.
+- A pod that unfollows, or that is removed, keeps the posts that it
+  moved into a folder, locked (reading 15). 43.6.
+- The anoBox's answers carry the wrapped copies (reading 16). 43.6.
+- Four answers change for a personal anoPod (reading 18).
+  `/set-site-about` and `/delete-site-post` answered `403 not a business
+  pod` and now answer `403 no personal site` to a personal anoPod that
+  has made no site. `/create-site-post` and `/edit-site-post` answered
+  the same and now answer `400 bad request shape` to a personal anoPod
+  that sends a business's form. 43.3 and 43.5.
+- The search of personal sites goes by the person's name and username
+  (reading 20). 43.3.
+- The order of two tables in the business sites' code is turned around
+  (reading 22, which calls it one line): the three reads of a business's
+  site named `business_pods` before `anopods`, and the schema file locks
+  `anopods` first. 43.7.
+- A wrapped copy has exactly one length (reading 26): this server takes
+  a copy of 1,725 bytes and no other, at the making of a site and at an
+  approval. 43.2.
+- Who asks and who follows is marked as a business or not (reading 27).
+  43.4.
+
+The user's word on the draft, 2026-12-01. The draft was handed over with
+four points for a yes or a no, each with the planning chat's pick. The
+user's answer, whole: "Yes to all four, and the plan is final." Two of
+the four are this server's. Reading 30: every picture of a personal site
+is checked, and then this server encrypts it. The hand-over held the
+user's sentence of 2026-11-28 against it, of a picture that a member
+sends Joy, "I suppose if it's private we don't need to check it" (38.1),
+and said what the check costs: this server has each picture unencrypted
+for the seconds of the check, and it is this server that encrypts it,
+not the person's own device. And reading 22: the one line of the
+business sites' code is turned around. The other two are the wallet's:
+the owner's button reads Decline (reading 23), and the Sites page's
+first tab is renamed Businesses (reading 5). The route and the kind of
+notification keep the user's first word, `/reject-site-follow` and
+`siteFollowRejected`.
+
+**Who has a personal site.** A personal site has a row that says it is
+there, in `personal_sites`, and a route makes it:
+`/create-personal-site` (43.2). So:
+
+| The pod | Its site |
+| ------- | -------- |
+| a personal anoPod that has made its site | it has one, for good: no route deletes a site, and the row is never deleted |
+| a personal anoPod that has made none | none: `404 site not found` |
+| a business pod | no personal site: `/create-personal-site` answers it `403 not a personal anopod`. Whether it has a business's site is 41.1 |
+
+A pod has at most one site, and the site's id is the pod's id, as for a
+business's site. A personal site needs no license and is never "not
+active". A pod has to have finished its setup to make one: the route is
+at the level setup.
+
+**What a personal site shows.** It comes from four places: the pod's row
+of `anopods` (the username, and the person's own name, first and last),
+its row of `personal_sites` (that the site is there, and since when),
+its row of `sites` when it has one (the few lines), and `site_follows`
+(how many follow it). The person's picture is the pod's row of
+`public_selfies`. No route of this section hands that picture out: the
+wallet reads it through `/get-anopod-profile`, as it reads every face. A
+personal site has no name and no picture of its own, and no route of the
+sites changes the pod's.
+
+**Who can read what.**
+
+- That a person has a site, the person's name, username and picture, the
+  few lines, and how many follow: every anoPod that has finished its
+  setup, a business pod among them.
+- The posts, texts and pictures: the site's owner and its followers.
+  `/list-site-posts` answers everybody else `403 not a follower`.
+- Who asks to follow, and who follows: the owner alone.
+- A picture's encrypted bytes: whoever has the picture's address, with
+  no anoPod. They open only with the site's secret. An address is the
+  post's id and a number; a post's id is 32 random bytes, and only the
+  lists that the owner and the followers are handed name it.
+- A pod that was removed or that unfollowed: nothing new. What its
+  wallet showed it, it has seen. Of a post that it moved into a folder
+  it is still handed that the post is there, and when it was written and
+  changed, and the post is gone from the folder once its owner deletes
+  it (43.6).
+- A post's running number goes to every reader of a post, as before
+  (41.1). All posts take their numbers from one counter, and
+  `/mark-anobox-seen` answers the highest number there is (42.4). So any
+  pod that asks again and again can see that some post was written
+  somewhere at some moment, a personal site's among them. It does not
+  learn whose.
+
+**What this server can and cannot read.** In the clear in its database:
+who has a personal site and since when; the few lines; who follows which
+site since when, and who asked and when; when each post was written and
+changed; how long each post's text is, in bytes, which the length of its
+ciphertext tells; and how many pictures a post has, with their sizes in
+pixels and in bytes. In the clear for the seconds of a request: each
+picture of a new post, here, at the redraw server and at the AI server,
+while the picture check runs. It cannot read a post's text, and it
+cannot open a stored picture or a wrapped copy of a site's secret: it
+holds no secret half of any site's key.
+
+**The levels.** All seven new routes are at the level setup: before
+anything of their own they answer `403 anopod not vouched` to a pod
+whose `vouched` is not set, which for a business pod means that two
+moderators have not approved it yet, and `403 setup not complete` to a
+pod that has not finished its setup. The refusals of a session request
+(section 3) come before both, and so before every answer of a route. A
+body that is no object is refused there too, `400 bad request shape`. An
+id in a body is 32 bytes in hex, in small or capital letters, or in
+base64, as everywhere (`decodeId`); an id in an answer is small hex. A
+key and a wrapped copy in a body are hex or base64 (`decodeBytes`); a
+wrapped copy in an answer is small hex, and no answer holds a site's
+key. A text's ciphertext, `sealed`, is base64 both ways. A moment in an
+answer is an ISO string in UTC with milliseconds.
+
+### 43.2 The site's key, its wrapped copies, and making a site
+
+The personal sites block, the last thing in `db/schema.sql`, behind the
+anoBox block, makes three tables and gives `site_follows` one column:
+
+```sql
+CREATE TABLE IF NOT EXISTS personal_sites (
+  anopod_id  BYTEA       PRIMARY KEY CHECK (octet_length(anopod_id) = 32),
+  key_x25519 BYTEA       NOT NULL CHECK (octet_length(key_x25519) = 32),
+  key_mlkem  BYTEA       NOT NULL CHECK (octet_length(key_mlkem) = 1568),
+  owner_key  BYTEA       NOT NULL CHECK (octet_length(owner_key) BETWEEN 1 AND 4096),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS site_follow_requests (
+  request_id          BYTEA       PRIMARY KEY CHECK (octet_length(request_id) = 32),
+  anopod_id           BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  requester_anopod_id BYTEA       NOT NULL CHECK (octet_length(requester_anopod_id) = 32),
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT site_follow_requests_one_open_key
+    UNIQUE (anopod_id, requester_anopod_id),
+  CONSTRAINT site_follow_requests_not_own_check
+    CHECK (anopod_id <> requester_anopod_id)
+);
+CREATE INDEX IF NOT EXISTS site_follow_requests_site_idx ON site_follow_requests (anopod_id, created_at);
+CREATE INDEX IF NOT EXISTS site_follow_requests_requester_idx ON site_follow_requests (requester_anopod_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS site_post_texts (
+  post_id    BYTEA       PRIMARY KEY CHECK (octet_length(post_id) = 32),
+  sealed     BYTEA       NOT NULL CHECK (octet_length(sealed) BETWEEN 28 AND 20028),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE site_follows ADD COLUMN IF NOT EXISTS site_key BYTEA CHECK (octet_length(site_key) BETWEEN 1 AND 4096);
+```
+
+Two of the three tables have `updated_at` with their trigger,
+`personal_sites_set_updated_at` and `site_post_texts_set_updated_at`
+(`CREATE OR REPLACE TRIGGER`), which the block makes with the table.
+`site_follow_requests` has `created_at` alone: a request's row is
+written and deleted and never changed. Every one of the three tables and
+of their columns, and the new column of `site_follows`, has its `COMMENT
+ON` in the file. No table has a foreign key, as everywhere: the code
+deletes what belongs together. The block makes no sequence, no function,
+and no index or trigger on a table of before. This part tells
+`personal_sites` and the column; `site_follow_requests` is in 43.4 and
+`site_post_texts` in 43.5.
+
+**The site's key.** When a person makes a site, the person's wallet
+makes a key pair of X25519 with ML-KEM-1024, the pair that a dispute
+case has (13.6). Three things come of it.
+
+- The public halves, 32 and 1,568 bytes. They go to this server, into
+  the site's row. This server encrypts each checked picture of the
+  site's posts to them (43.5), and uses them for nothing else.
+- The secret, 96 bytes: the X25519 secret and then the ML-KEM seed. It
+  never reaches this server. Whoever holds it can open every picture of
+  the site, and can work out the key of the site's texts from it, by
+  HKDF-SHA-256 with the info `masterpod/site-text/v1`, which opens and
+  writes every text (the wallet's spec).
+- Wrapped copies of the secret, 1,725 bytes each. A copy is the secret
+  encrypted to one pod's chat public key, exactly as a dispute case's
+  secret is wrapped for an attestor (13.6): an ephemeral P-256 public
+  key (33 bytes), an ML-KEM-1024 ciphertext (1,568) and the secret under
+  the derived key (124). The owner's wallet makes one for the owner when
+  it makes the site, and one for each pod that it approves. This server
+  stores them, the owner's in the site's row and a follower's in that
+  pod's row of `site_follows`, and cannot open one.
+
+So this server holds the public halves and wrapped copies, and nothing
+that opens anything. A pod's chat keys are written once, at
+`/complete-setup`, which answers `409 setup already complete`
+afterwards: so a copy that was wrapped to a pod's chat key stays good
+for that pod's whole life, as a room's key does. A follower holds what
+it takes to write a text too, since the texts' key comes from the
+secret; what stops a follower from posting is this server, which takes a
+post from the site's own pod alone.
+
+**The table `personal_sites`**, one row for each personal site.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `anopod_id` | the site: the id of the personal anoPod it belongs to. It is the key: a pod has one site, and a business pod has none here |
+| `key_x25519` | the X25519 public key of the site's pair, 32 bytes, as the owner's wallet sent it. Never changed |
+| `key_mlkem` | the ML-KEM-1024 public key of the site's pair, 1,568 bytes. Never changed |
+| `owner_key` | the owner's own wrapped copy of the pair's 96 secret bytes: 1,725 bytes. The table's check takes 1 to 4,096 bytes, for a wrap of another form one day; the route takes 1,725 alone |
+| `created_at`, `updated_at` | when the site was made, and when the row last changed, by the trigger `personal_sites_set_updated_at`. No route changes a row |
+
+- The row is what makes a personal anoPod have a site. It is written by
+  `/create-personal-site` and never deleted.
+- The write of a post on the site locks this row first, as a business's
+  post locks the business pod's row (43.5).
+- `/get-site` hands `owner_key` to the owner alone, as `siteKey` (43.3).
+  No route hands out the public halves: a wallet makes its pair again
+  from the secret.
+- No index beside the key.
+
+**The column `site_follows.site_key`.**
+
+| Column | What it holds |
+| ------ | ------------- |
+| `site_key` | for a follow of a personal site: the site's 96 secret bytes wrapped to the follower's chat public key by the owner's wallet, 1,725 bytes. Null for a follow of a business site. The table's check takes 1 to 4,096 bytes, as it does for the owner's copy; the route takes 1,725 alone |
+
+- In the `CREATE TABLE` of `site_follows` (41.2) the column stands after
+  `from_seq` and before the key, as `site_key BYTEA CHECK
+  (octet_length(site_key) BETWEEN 1 AND 4096)`, so that a fresh database
+  and an upgraded one have it in the same place. A database that has the
+  table already gets the column from the `ALTER TABLE` above. It is null
+  in every row that was there, and nothing fills it: a follow of a
+  business site needs no key.
+- It is written with the row, by `/approve-site-follow` (43.4), and
+  never changed. An unfollow and the owner's removal of a follower
+  delete the row, and the wrapped copy with it. So still no route
+  changes a row of `site_follows`, and the table still has `created_at`
+  alone.
+- The site's key itself never changes. A pod that was taken out is kept
+  out by this server, which hands it no post of the site any more
+  (43.5).
+- `/get-site` hands a follower its own copy, as `siteKey` (43.3), and
+  `/list-anobox` hands it beside the posts, in `siteKeys` (43.6).
+
+Fourteen more places of the file change with the block: the list of
+blocks in the file's opening comment; the three kinds in the `CREATE
+TABLE` of `notifications`, in the one drop-and-add of its check, in the
+comment over that drop-and-add and in the comments of
+`notifications.kind` and `notifications.reference_id` (43.4); one clause
+in the comment over the business sites block and one in the comment over
+the anoBox block; the column's line in the `CREATE TABLE` of
+`site_follows` (above); and the comments of the tables `sites`,
+`site_posts`, `site_post_pictures` and `site_follows` and of seven of
+their columns, which now say what a row of a personal site holds (43.7).
+
+The block is idempotent: `IF NOT EXISTS` and `OR REPLACE`. Run on a
+database that holds sites, posts, follows and rows of the anoBox, it
+leaves every row of `site_follows`, `site_posts`, `site_post_pictures`,
+`sites`, `anopods`, `business_pods`, `anobox_folders`, `anobox_posts`,
+`anobox_marks` and `notifications` as it was, in every column the row
+had, and a second and a third run change nothing. A database has 61
+tables with it, where it had 58; `site_follows` has five columns, where
+it had four; and the check of the notifications' kinds takes 31, where
+it took 28 (43.7 has it as tried). The block does not touch
+`business_pods`, which keeps its 16 columns.
+
+Why the ciphertext of a text has a table of its own and is no column of
+`site_posts`, and why an encrypted picture keeps to the 600,000 bytes of
+`site_post_pictures.image`: `db/schema.sql` is run whole, in one
+transaction, at every update, while this server answers, and an `ALTER
+TABLE` in it locks its table whole until the run ends. A new column or a
+wider check would make the file lock `site_posts` or
+`site_post_pictures` whole at every update, and the anoBox's reads take
+those two tables in another order than the file would (42.3 has the
+order). `site_follows` is locked whole by the anoBox block already, so
+its new column adds no table to that list. 43.4 says in which order the
+new routes write their tables, for the same reason.
+
+The order of a deploy is the one of the sections before: the schema file
+first, on the database, and only then the code. The code of before this
+section names its columns and reads none of the new tables, so it runs
+on a database that has the block: its lists of sites and its anoBox
+answer as before and show no personal site and no personal site's post,
+and its `/follow-site` writes a row with no key (tried, 43.7). The code
+of this section reads `personal_sites` at every list of sites that a
+personal anoPod asks for, at every list with `followed` or `personal`,
+and wherever a route asks whether an id that names no business's site
+names a personal site: `/get-site`, `/list-site-posts`, `/follow-site`
+and `/unfollow-site`. It reads `site_post_texts` at every list of the
+anoBox, at every list of a site's posts, at every picture's address, and
+at every delete and take-down of a post, a business's among them. On a
+database without the block those reads fail (`relation "personal_sites"
+does not exist`, `relation "site_post_texts" does not exist`). Tried
+there, with a person: the health page, a new person, the status of a
+person who has not finished the setup, the status of a person whose
+setup is complete, a person's notifications and the list of folders
+answer; `/list-sites` and `/list-anobox` each answer `500` (43.7). That
+the other reads fail there too, the posts and the pictures of a
+business's site among them, is read in the code. So without the schema
+line the wallet's Sites page fails for every person, and the anoBox,
+Home's list of the anoBox and the posts and pictures of every site fail
+for everybody. The status does not: this section adds nothing to it.
+
+**POST /create-personal-site** (setup), new. Body `{ publicKey: {
+x25519, mlkem }, siteKey }`: the public halves of the site's key, and
+the site's secret wrapped to the caller's own chat key, each as hex or
+base64. The wallet's part is the plan's step 2, which is built after
+this one. By the plan the wallet sends this request once in a pod's
+life, after the person has pressed Create your site and said yes in a
+confirmation box, and the wallet opens its own wrapped copy once before
+it sends it.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `publicKey` is missing or no object, one of its two halves is missing or no text, or `siteKey` is missing or no text |
+| `403 not a personal anopod` | the caller is a business pod |
+| `400 invalid publicKey` | `x25519` is not 32 bytes, `mlkem` is not 1,568 bytes, or the two are no key that this server can encrypt to: one encryption of nothing to them is tried |
+| `400 invalid siteKey` | `siteKey` is not exactly 1,725 bytes |
+| `409 site already made` | the caller has a site already |
+| `201 { anopodId }` | the site is made: the caller's own id, which is the site's id |
+
+- The try of one encryption is what a later post's picture meets: a key
+  that passes here does not make that encryption throw
+  (`isHybridPublicKey`). It refuses an X25519 half of zeros or of small
+  order and an ML-KEM half that Node does not take as a key, such as one
+  of 0xff bytes. An ML-KEM half of zeros passes: Node takes it. A person
+  who sends that for their own site weakens their own pictures and
+  nobody else's.
+- This server cannot tell whether `siteKey` opens: it is ciphertext to
+  the caller's chat key. It holds it to the one length that the wallet's
+  wrap has. A copy that does not open would leave a site on which nobody
+  can ever post, since the owner's copy is written once and a site
+  cannot be made a second time: that is why the wallet opens its copy
+  before it sends it.
+- Writes, one transaction of one statement: the row of `personal_sites`.
+  Of two requests of one pod at the same moment the second meets the
+  table's key and is answered `409 site already made`.
+- Nothing else is written: a new site has no row of `sites` and no
+  follower, and nobody is notified.
+
+The code: `createSite`, `decodeWrappedKey` and `WRAPPED_KEY_BYTES` in
+`src/sites/personal.service.js`; `insertPersonalSite` in
+`src/sites/personal.queries.js`; `isHybridPublicKey` and the two lengths
+in `src/crypto/hybrid.js`; `decodeBytes` in `src/crypto/bytes.js`.
+
+### 43.3 A personal site as it is handed out, and its few lines
+
+**A personal site, as it is handed out** by `/get-site`, and by
+`/list-sites` without `about` and `siteKey`:
+
+```
+{ anopodId, username, name, kind,
+  createdAt, followers, following, requested,
+  about, siteKey }
+```
+
+- `anopodId` is the personal anoPod's id, which is also the site's id.
+  `username` is the pod's own, and `name` is the person's own name, the
+  first name and the last name with one blank between them.
+- `kind` is always `personal`. A business's site has `solo` or
+  `registered` there (41.3), so the one field tells the two kinds of
+  site apart.
+- `createdAt` is when the site was made.
+- `followers` is how many pods follow the site. `following` says whether
+  the caller does. `requested` says whether the caller has asked to
+  follow and has no answer yet.
+- `about` is the few lines that the person wrote, an empty text when
+  there are none. A site in a list comes without the field, as a
+  business's site does.
+- `siteKey` is the caller's own wrapped copy of the site's secret, as
+  small hex, 3,450 characters: the owner's own copy for the owner, the
+  follower's copy for a follower, and null for everybody else. A site in
+  a list comes without the field.
+- It has none of a business's fields: no `country`, `approvedAt`,
+  `anoCheck`, `anoCheckedAt` and `active`.
+
+The code: `PERSONAL_COLUMNS`, `PERSONAL_JOINS`, `OWN_FOLLOW` and
+`personalSiteFromRow` in `src/sites/personal.queries.js`. A statement
+there that reads `anopods` and `site_follows` names `anopods` first,
+which is the order in which the schema file locks the two whole (42.3).
+
+**POST /get-site** (setup; 41.3), for both kinds. Body `{ anopodId }`:
+the pod whose site it is. The answers are those of 41.3. What is new:
+the id can be a personal anoPod's.
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `anopodId` is missing or no text |
+| `400 invalid anopodId` | the id is no id |
+| `404 site not found` | the pod has no site: a business pod that has never paid a license, a personal anoPod that has made no site, or no pod at all |
+| `200 { site }` | every other case: a business's site in the form of 41.3, or a personal site in the form above |
+
+- The route asks for a business's site first (`findSite`) and, when
+  there is none, for a personal site (`findPersonalSiteFor`). So every
+  look at a personal site passes through the read of a business's site.
+  That read named `business_pods` before `anopods`, where the schema
+  file locks `anopods` first; it names `anopods` first since this
+  section (43.7).
+- A person reads their own site the same way: `following` and
+  `requested` are then false, and `siteKey` is the owner's own copy.
+- By the plan the wallet sends this request when a personal site's page
+  opens and at its Refresh, and asks for the posts only when the answer
+  says that the caller is handed them: for the owner and for a follower.
+  So a stranger's look at a personal site is this one request.
+
+**POST /list-sites** (setup; 41.3), in three forms. Body `{ limit,
+offset, search, followed, personal }`, all optional; a field that is
+null counts as left out.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 invalid limit` | `limit` is no whole number from 1 to 200 |
+| `400 invalid offset` | `offset` is no whole number from 0 up |
+| `400 invalid followed` | `followed` is neither true nor false |
+| `400 invalid personal` | `personal` is neither true nor false, or `personal: true` stands together with `followed: true` |
+| `400 invalid search` | as in 41.3; a search still does not go with `followed: true` |
+| `200 { sites: [ site ], personal: [ site ], requested: [ site ], ownPersonalSite }` | with `followed: true` |
+| `200 { sites: [ site ], ownPersonalSite }` | every other case |
+
+- With neither `followed` nor `personal`: the sites of the business
+  pods, as in 41.3.
+- With `personal: true`: the personal sites in the place of the business
+  sites, each in the form above without `about` and `siteKey`. The most
+  followed first, then the newest site first (the site's `created_at`),
+  then by the pod's id. 50 unless `limit` says another number; `offset`
+  skips that many. `search` keeps the sites whose person's name, first
+  and last with one blank between them, or whose username holds it
+  anywhere, capital and small letters alike (`strpos` on the two in
+  small letters). It is compared as text, so `%` and `_` mean
+  themselves.
+- With `followed: true`: three lists in one answer. `sites` is the
+  business sites that the caller follows, as in 41.3. `personal` is the
+  personal sites that the caller follows, the one followed last first,
+  which for a personal site is the one that approved the caller last.
+  `requested` is the personal sites that the caller has asked to follow
+  and that have not answered, the one asked last first: it is how a
+  person finds a request again. `limit` and `offset` hold for each of
+  the three lists by itself.
+- `ownPersonalSite`, in every answer: true when the caller is a personal
+  anoPod that has made its site, false for one that has made none and
+  for a business pod. The wallet's Sites page reads one of these lists
+  whenever it opens, and so knows whether to offer Create your site with
+  no request of its own. The other way, a `/get-site` with the caller's
+  own id, is a refusal at every opening of the page for everybody who
+  has no site; the planning chat's walk showed that, and the plan
+  answers it this way (its reading 7).
+- The route writes nothing. With `followed: true` three statements run
+  side by side; otherwise one. Before them, for a personal anoPod, one
+  look whether the caller has a site, which reads none of the row's
+  columns (`hasPersonalSite`). The list of personal sites counts the
+  followers of every site that the search keeps, to put the sites in
+  their order, as the list of business sites does.
+
+The code: `list` in `src/sites/sites.service.js`; `listPersonalSites`,
+`listFollowedPersonalSites`, `listRequestedPersonalSites` and
+`hasPersonalSite` in `src/sites/personal.queries.js`.
+
+**POST /set-site-about** (setup; 41.4), for both kinds. Body `{ about
+}`: the few lines, 0 to 1,000 characters. An empty text takes the lines
+away. A personal anoPod that has made its site writes the few lines of
+that site by this route; no license is asked of it.
+
+The answers for a personal anoPod, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `about` is missing or no text |
+| `403 no personal site` | the caller has made no site |
+| `400 invalid about` | more than 1,000 characters, or the character that PostgreSQL takes in no text |
+| `200 { anopodId, about }` | every other case: the pod's own id, and the lines as they were stored |
+
+- A business pod is answered as in 41.4. Until this section a personal
+  anoPod was answered `403 not a business pod` here.
+- The lines are stored as a business's are: in the table `sites`, in the
+  clear, as they came, by the same statement. A personal site has a row
+  there from its owner's first save on, and none before. Everybody who
+  is handed the site reads them.
+- No moderator's route takes the few lines of a personal site away, as
+  none takes a business's.
+
+The code: `setAbout` and `ownPersonalSite` in
+`src/sites/sites.service.js`; `upsertAbout` in
+`src/sites/sites.queries.js`. `ownPersonalSite(anopod)` is what a route
+of a personal site's owner asks right after the check of its body's
+shape: it reads the caller's row of `personal_sites` and answers `403 no
+personal site` for a pod that has made none, a business pod among them.
+`/set-site-about`, `/create-site-post`, `/edit-site-post` and
+`/delete-site-post` ask it for a personal anoPod, and `ownBusiness`
+(41.4) for a business pod. `siteKindOf(anopodId)`, in the same file,
+says which kind of site a pod has, `business`, `personal` or none:
+`/list-site-posts`, `/follow-site` and `/unfollow-site` ask it.
+
+### 43.4 Asking to follow, the two answers, and the followers
+
+Nobody follows a personal site with one tap. A pod asks, the owner is
+notified, and the owner approves or rejects in the owner's own wallet.
+That is how a chat room takes a new member (`/request-to-join`,
+`/approve-join`, `/decline-join`), and the key goes the same way: the
+request carries none, and the approval brings the site's secret wrapped
+to the asker's chat key. So an approval can only come from the owner's
+own wallet, and a request waits until the owner opens it.
+
+**The table `site_follow_requests`**, the open requests.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `request_id` | a random id, 32 bytes |
+| `anopod_id` | the personal site that is asked: the id of its personal anoPod |
+| `requester_anopod_id` | the pod that asks, never the site's own (`site_follow_requests_not_own_check`) |
+| `created_at` | when the request was sent |
+
+- One pod has one open request for one site at a time
+  (`site_follow_requests_one_open_key`, unique on the site and the
+  requester).
+- A row is written by `/request-site-follow` and deleted by the owner's
+  answer, `/approve-site-follow` or `/reject-site-follow`. No route
+  changes a row, so the table has `created_at` alone. An open request
+  has no end of its own: it waits until the owner answers.
+- Two indexes beside the two keys: `site_follow_requests_site_idx`, on
+  `(anopod_id, created_at)`, for the owner's list, and
+  `site_follow_requests_requester_idx`, on `(requester_anopod_id,
+  created_at DESC)`, for the list of the sites that a pod has asked.
+
+**POST /request-site-follow** (setup), new. Body `{ anopodId }`: the
+personal anoPod whose site the caller asks to follow. The request
+carries no key.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `anopodId` is missing or no text |
+| `400 invalid anopodId` | the id is no id |
+| `404 site not found` | no personal site has that id: a personal anoPod that has made none, a business pod, or no pod at all |
+| `400 your own site` | the caller names its own site |
+| `409 already following` | the caller follows the site |
+| `409 request already open` | the caller has asked, and the owner has not answered yet |
+| `201 { requestId }` | the request is written, and the owner is notified |
+
+- Writes, one transaction: the notification for the owner,
+  `siteFollowRequest`, and the row of `site_follow_requests`.
+- The follow is read once more inside that transaction, after the
+  notification's write: an approval of an earlier request of the same
+  pod can be committed between the route's reads and its write. The
+  request is then gone and the follow is there, and without the second
+  read the pod would follow and have an open request at once, which no
+  approval could ever end. A pod that follows by then is answered `409
+  already following`, and nothing is written.
+- Of two requests of one pod for one site at the same moment, the second
+  meets the table's key and is answered `409 request already open`, with
+  its notification rolled back.
+- A business pod can ask, as every pod that has finished its setup can.
+  A pod that was rejected or removed can ask again, at once and as often
+  as it likes. Nothing limits how many requests a pod sends over time,
+  nor how many sites it asks.
+- A request cannot be taken back: no route deletes a pod's own request.
+
+**POST /list-site-follow-requests** (setup), new. Body `{ }`. The open
+requests to follow the caller's own site.
+
+| Answer | When |
+| ------ | ---- |
+| `200 { open, requests: [ request ] }` | always |
+
+A request is `{ requestId, createdAt, from: { anopodId, username,
+firstName, lastName, business } }`: `from` is who asks, by the pod's id,
+its username and its first and last name. `business` is true for a
+business pod, whose `firstName` is the business's name and whose
+`lastName` is empty. The oldest request comes first, at most 100; `open`
+is how many there are in all. A pod with no personal site, a business
+pod among them, is answered `{ open: 0, requests: [] }`. The route
+writes nothing; the list and the count are two reads side by side.
+
+**POST /approve-site-follow** (setup), new. Body `{ requestId, siteKey
+}`: a request to follow the caller's own site, and the site's secret
+wrapped to the chat key of the pod that asked, as hex or base64. By the
+plan the owner's wallet asks this server for the asker's two public chat
+keys first, by the chat's own `/get-chat-public-keys`, and wraps the
+secret to them.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `requestId` or `siteKey` is missing or no text |
+| `400 invalid requestId` | the id is no id |
+| `400 invalid siteKey` | `siteKey` is not exactly 1,725 bytes |
+| `404 request not found` | the caller's site has no such open request: it is gone, it is another site's, or the caller has no site |
+| `409 already following` | the pod follows the site already. That happens only in the one order of two requests that 43.7 leaves open, and nothing is written |
+| `200 { anopodId, followers }` | the pod that asked follows the site: its id, and how many follow the site now |
+
+- Writes, one transaction, in this order: the request's row is read
+  under a row lock; the notification for the pod that asked,
+  `siteFollowApproved`; the row of `site_follows`, with `site_key`; and
+  the delete of the request's row, last. The follow's `from_seq` is set
+  by the trigger of 42.2, as for every follow: the insert names no
+  number.
+- From that moment the pod is handed the site's posts, the ones of
+  before the approval too (43.5), and its anoBox gets what the site
+  posts from then on (43.6).
+- This server cannot tell whether `siteKey` opens. A copy that does not
+  open leaves a follower whose wallet cannot read the site; by the plan
+  the wallet's page says so and names the way out, an unfollow and a new
+  request.
+
+**POST /reject-site-follow** (setup), new. Body `{ requestId }`: a
+request to follow the caller's own site. By the plan the button for it
+reads Decline in the wallet; the route and the kind of notification keep
+the user's first word.
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `requestId` is missing or no text |
+| `400 invalid requestId` | the id is no id |
+| `404 request not found` | as for `/approve-site-follow` |
+| `200 { anopodId }` | the request is taken off: the id of the pod that asked |
+
+Writes, one transaction, in this order: the request's row is read under
+a row lock; the notification for the pod that asked,
+`siteFollowRejected`; and the delete of the request's row. The pod can
+ask again.
+
+**Two answers to one request.** An approval and a rejection both begin
+by reading the request's row under a row lock (`lockFollowRequest`, `FOR
+UPDATE`), and both delete it as their last write. Of two answers to one
+request that are sent at the same moment, from two windows of the
+owner's wallet, the second waits for the first at that lock and then
+finds nothing: `404 request not found`. So one request gives one follow
+or none, and one notification.
+
+**POST /list-site-followers** (setup), new. Body `{ limit, offset }`,
+both optional; a field that is null counts as left out. The pods that
+follow the caller's own personal site.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 invalid limit` | `limit` is no whole number from 1 to 200 |
+| `400 invalid offset` | `offset` is no whole number from 0 up |
+| `403 no personal site` | the caller has made no personal site; a business pod among them |
+| `200 { followers: [ follower ] }` | every other case |
+
+A follower is `{ anopodId, username, firstName, lastName, business,
+since }`; `since` is when the follow was written, which is the moment of
+the approval. The one approved last comes first. 50 unless `limit` says
+another number; `offset` skips that many. Only a personal site's owner
+is handed its followers: a business's site says how many follow it and
+never who (41.1). The route writes nothing.
+
+**POST /remove-site-follower** (setup), new. Body `{ anopodId }`: a pod
+that follows the caller's own personal site.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `anopodId` is missing or no text |
+| `400 invalid anopodId` | the id is no id |
+| `403 no personal site` | the caller has made no personal site |
+| `404 not a follower` | that pod does not follow the caller's site |
+| `200 { anopodId, removed: true, followers }` | the pod is taken out: its id, and how many follow the site now |
+
+- Writes, one transaction of one statement: the delete of the pod's row
+  of `site_follows`, and so of its wrapped copy of the site's secret. It
+  is what the pod's own `/unfollow-site` deletes, done by the owner.
+- Nobody is notified. The pod sees it at its next look: this server
+  hands it no post of the site any more, `403 not a follower` (43.5),
+  and its anoBox no longer holds the site's posts (43.6).
+- The site's key stays as it is. The pod's wallet may still hold the
+  opened secret until its session ends, and the pod keeps what it has
+  read. The address of a picture that it saw still hands out the
+  encrypted bytes. What keeps the pod out from then on is this server.
+- The pod can ask to follow again, and the owner can reject again.
+
+**POST /follow-site** and **POST /unfollow-site** (setup; 41.4), with a
+personal site.
+
+- `/follow-site` answers `403 follow by request` for a personal site. It
+  is checked after the answers of 41.4, `404 site not found` and `400
+  your own site` among them, and nothing is written. A business's site
+  is followed as before.
+- `/unfollow-site` ends the follow of a personal site as it ends a
+  business's: the delete of the caller's row of `site_follows`, and with
+  it of the caller's wrapped copy. One who did not follow gets the same
+  good answer. An open request of the caller is not touched by it.
+  Nobody is told. By the plan the wallet asks once in its confirmation
+  box before it sends an unfollow of a personal site, and says there
+  that following again takes a new request.
+
+**The three kinds of notification.** Three more kinds, thirty-one in
+all:
+
+| kind | to | reference_id | written by |
+| ---- | -- | ------------ | ---------- |
+| `siteFollowRequest` | the owner of a personal site that a pod asks to follow | the owner's own `anopod_id`, which is the site's id | `/request-site-follow` |
+| `siteFollowApproved` | the pod that asked | the `anopod_id` of the personal site that was asked | `/approve-site-follow` |
+| `siteFollowRejected` | the pod that asked | the `anopod_id` of the personal site that was asked | `/reject-site-follow` |
+
+- Each is written inside the transaction of the event it reports, as
+  section 6's are.
+- The reference is always the personal site's id, so by the plan each of
+  the three leads to that site in the wallet: the first to the owner's
+  own site, where the request stands, and the other two to the site that
+  answered. None names the pod that asked: the owner reads who asks from
+  `/list-site-follow-requests`.
+- A removal of a follower writes no notification, and neither does an
+  unfollow. A new post writes none, as in 42.1.
+- The three names are in the check on `notifications.kind`, in both
+  lists of `db/schema.sql`, the `CREATE TABLE` and the one drop-and-add
+  (41.2 says why it is the one), and in `KINDS` of
+  `src/notifications/notifications.service.js`, so `kinds` of
+  `/list-notifications` takes a list of 1 to 31 names. The code of
+  before this section refuses a new name there, `400 invalid kinds`.
+- None of the three goes out by email or to the phone: that is for the
+  four kinds of the security alerts (section 25). All three are polled.
+- By the plan the wallet's Notifications page puts the three into its
+  filter Sites, with the four of 41.9. That is the wallet's step.
+
+**The order of the writes.** A run of `db/schema.sql` locks tables one
+after the other and holds each lock until the run ends: against reads
+where it has an `ALTER TABLE`, and against writes also where it has a
+trigger's or an index's statement. Of the tables that these routes
+write, it locks against writers, in this order: `notifications`,
+`site_posts`, `site_follows`, `personal_sites`, `site_follow_requests`
+and `site_post_texts`. A transaction that writes two of them writes them
+in that order, so that it waits at the first table that an update holds,
+with nothing held that the update asks for, and the two cannot wait for
+each other in a ring. That is why a request writes its notification
+first; why an approval and a rejection read the request's row under a
+row lock, which no run of the file waits for, write the notification and
+the follow, and delete the request last; and why a post's write takes
+`site_posts` before `site_post_texts` (43.5). The first form of an
+approval deleted the request's row and then wrote the notification: with
+it, PostgreSQL ended an approval that met an update half-way, and the
+answer was a `500`. The planning chat's trial found it, and its parts L
+and L2 hold the order now (43.7).
+
+A read is held to the file's order too. A statement of
+`src/sites/personal.queries.js` that reads `anopods` and `site_follows`
+names `anopods` first, and the owner's two lists name `anopods`,
+`business_pods` and then `site_follow_requests` or `site_follows`: the
+order in which the file locks those tables whole (42.3).
+
+The code: `requestFollow`, `listRequests`, `approve`, `reject`,
+`listFollowers` and `removeFollower`, with the constants
+`REQUESTS_LIMIT`, `FOLLOWERS_DEFAULT_LIMIT` and `FOLLOWERS_MAX_LIMIT`,
+in `src/sites/personal.service.js`; `isFollower`, `followRequestOpen`,
+`insertFollowRequest`, `lockFollowRequest`, `deleteFollowRequest`,
+`listFollowRequests`, `countFollowRequests`, `insertApprovedFollow`,
+`listFollowers` and `deleteFollower` in `src/sites/personal.queries.js`;
+`follow`, `unfollow` and `namedSite` in `src/sites/sites.service.js`;
+`notify` in `src/notifications/notifications.queries.js`.
+
+### 43.5 The posts: the sealed text, the pictures, and who reads them
+
+A post of a personal site is a row of `site_posts` like every post, with
+a running number from the one counter `site_post_seq` (41.2). It differs
+from a business's post in three things. Its text comes as ciphertext,
+which this server stores in a table of its own and cannot read. Its
+pictures are checked as a business's are and then encrypted by this
+server, and the encrypted bytes are what is stored. And it is handed to
+the site's owner and its followers alone. The four routes of 41.5 serve
+both kinds: `/list-site-posts`, `/create-site-post`, `/edit-site-post`
+and `/delete-site-post`. A personal site needs no license.
+
+**The table `site_post_texts`**, the text of a personal site's post.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `post_id` | the post: `site_posts.post_id`. It is the key: a post has one text |
+| `sealed` | the ciphertext of the post's UTF-8 text, `iv (12) \|\| ciphertext \|\| tag (16)`, made by the owner's wallet under the site's text key (43.2): 28 bytes for an empty text, at most 20,028 |
+| `created_at`, `updated_at` | when the row was written, with its post, and when the text was last replaced, by the trigger `site_post_texts_set_updated_at` |
+
+- A post is a personal site's exactly when it has a row here, from its
+  write until its owner deletes it. Nothing else marks it. A business's
+  post has no row, and its text is `site_posts.body`. A personal site's
+  post has an empty `body`, whatever the post holds, and a post of
+  pictures alone has a row here too, with the ciphertext of an empty
+  text.
+- Written with the post's row by `/create-site-post`, replaced by
+  `/edit-site-post`, and deleted by the owner's `/delete-site-post`.
+- This server cannot count the characters of a text that it cannot read.
+  A text is at most 5,000 characters, as a business's: the wallet keeps
+  that count, and this server takes as many bytes as 5,000 characters of
+  four bytes each come to, with the 28 bytes that the encryption adds:
+  20,028. The table's check holds the same two bounds.
+- A text is not bound to its post, as a chat's message is not: nothing
+  in the ciphertext names the post, whose id this server makes after the
+  text is encrypted. A picture is bound (below).
+
+**A post, as it is handed out** by `/list-site-posts` for a personal
+site: the form of 41.5 with one field more.
+
+```
+{ postId, seq, body, pictures: [ { number, width, height } ],
+  createdAt, editedAt, takenDown, sealed }
+```
+
+- `sealed` is the ciphertext of the text, as base64. `body` is an empty
+  text.
+- `pictures` names each picture by its number, with the width and the
+  height of the plain picture in pixels, so that a page can keep the
+  picture's place before it has fetched and opened the bytes.
+- `takenDown` is always false: no moderator takes such a post down.
+- A business's post is handed out as before, with no `sealed`: the field
+  is there for a post that has a row in `site_post_texts`, and for no
+  other.
+
+**POST /list-site-posts** (setup; 41.5), for both kinds. Body `{
+anopodId, before, limit }`, as in 41.5.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `anopodId` is missing or no text |
+| `400 invalid anopodId` | the id is no id |
+| `400 invalid before` | `before` is no whole number from 1 up |
+| `400 invalid limit` | `limit` is no whole number from 1 to 50 |
+| `404 site not found` | the pod has no site of either kind |
+| `403 not a follower` | the site is a personal site, the caller is not its owner, and the caller does not follow it |
+| `200 { posts: [ post ] }` | every other case: the posts, the newest first |
+
+- A follower is handed all of the site's posts that stand, the ones of
+  before its approval too: the site has one key, and the approval hands
+  it over. Only the anoBox goes by the moment a follow began (43.6).
+- A pod that has asked and has no answer yet is no follower: `403 not a
+  follower`. So is a pod that was removed or that unfollowed.
+- Who is handed a personal site's posts is this route's check, a read of
+  the caller's row of `site_follows` (`isFollower`). The statement that
+  reads the posts hands out whatever site it is asked for.
+- A post that its owner deleted is in nobody's list, as for a business's
+  site.
+
+**POST /create-site-post** (setup; 41.5), for a personal anoPod. Body `{
+sealed, pictures }`: the text's ciphertext as base64, which the owner's
+wallet made, and optionally a list of 0 to 4 pictures, each `{
+contentType, image }` as everywhere (section 1), in the clear, as a
+business sends them. `pictures` left out, or null, is no pictures. A
+post has a text or a picture.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `sealed` is missing or no text, or `pictures` is there and is neither null nor a list. A personal anoPod that sends a business's form, `body` and no `sealed`, is answered this |
+| `403 no personal site` | the caller has made no site |
+| `400 invalid sealed` | `sealed` is no base64 of 28 to 20,028 bytes |
+| `400 a post has at most 4 pictures` | five or more |
+| `400 empty post` | no picture, and a `sealed` of 28 bytes, which is the ciphertext of an empty text |
+| `400 invalid picture <n>: <why>` | picture n, counted from 1, is not as it has to be: the reasons of 41.5, in their order, with `image must be at most 598372 bytes` where a business's post has 600000. Nothing was sent to the image scanner |
+| `429 too many posts today` | the site wrote 100 posts in the last 24 hours, the removed ones among them |
+| `400 invalid picture <n>: image could not be read` | the image scanner: the redraw server could not open picture n |
+| `400 invalid picture <n>: image must be at most 598372 bytes` | the image scanner: the redrawn picture n is heavier than that |
+| `422 picture <n> stopped: <rule>` | the image scanner: the AI server stopped picture n (38.3) |
+| `503 picture check unavailable` | the image scanner: one of its two servers gave no answer that can be used in its time, or the post's pictures were not through in time (41.5) |
+| `403 no personal site`, `429 too many posts today` | once more at the write, with the site's row locked |
+| `201 { postId, seq, createdAt }` | the post is stored, with its ciphertext and its encrypted pictures |
+
+- This server cannot tell a text of blanks alone from any other: it
+  takes every ciphertext of more than 28 bytes as a text. By the plan
+  the wallet's page sends no post of blanks alone with no picture.
+- The pictures go the way of a business's pictures: the checks of
+  `decodeImage` and `pictureProblem`, and with the image scanner on the
+  redraw server and then the AI server, one picture after the other,
+  inside the 28 seconds of 41.5. The two helpers are `decodePictures`
+  and `scanPictures`, which both paths of the route use; the business's
+  path does what it did.
+- A picture may weigh 598,372 bytes, 1,628 fewer than a business's
+  (`PERSONAL_PICTURE_MAX_BYTES`): the stored picture, encrypted, is
+  1,628 bytes heavier and keeps to the 600,000 bytes of
+  `site_post_pictures.image`, whose check is not changed (43.2 says
+  why). The heaviest picture that the redraw server can write for 720 by
+  720 pixels had 369,725 bytes in the trial of 41.1.
+- With the image scanner switched off, a picture is checked by this
+  server alone, as a room's picture is, for its type, its size and its
+  pixels. It is not drawn again and not judged, it keeps the type it
+  came with, and it is stored encrypted all the same.
+
+**How a picture is encrypted.** After the checks, and before the write,
+this server makes the post's id, 32 random bytes, and encrypts each
+picture to the site's public halves (`encryptToHybrid` in
+`src/crypto/hybrid.js`). It is the form in which a wallet encrypts a
+secret to the keyholders (the keyholders' spec, 7.1), so a wallet opens
+it with code that it has. One encryption, for a recipient with the
+public halves `x25519` (32 bytes) and `mlkem` (1,568 bytes):
+
+- a fresh X25519 pair `e`, made for this one encryption;
+- `ss1` = X25519(`e`, the recipient's `x25519`), 32 bytes;
+- `(ct, ss2)` = the ML-KEM-1024 encapsulation to the recipient's
+  `mlkem`: `ct` is 1,568 bytes, `ss2` 32;
+- the key = HKDF-SHA-256 of `ss1 || ss2`, with the salt `e.public || ct`
+  and the info `keyholder/hybrid/v1`, 32 bytes;
+- AES-256-GCM under that key, with a random 12-byte iv and the
+  authenticated data below.
+
+What is stored is `e.public (32) || ct (1568) || iv (12) || ciphertext
+|| tag (16)`: 1,628 bytes more than the picture
+(`HYBRID_OVERHEAD_BYTES`). The authenticated data is the label
+`masterpod/site-picture/v1`, the post's 32-byte id and the picture's
+number as one byte. A wallet builds the same bytes to open the picture,
+so bytes that are handed out under another post's address, or under
+another number, do not open. Every picture goes under a key of its own,
+which is gone when the call returns: this server keeps no key and no
+secret half, and cannot open what it stored. The design's part 12 words
+the lock as a random key for the picture, and that key encrypted to the
+site's public half; this is one known form in the place of a new one
+(the plan's reading 1).
+
+All of it is built into Node: X25519, ML-KEM-1024
+(`crypto.encapsulate`), HKDF-SHA-256 and AES-256-GCM. No npm package is
+added. `crypto.encapsulate` came with Node 24.7.0, by Node's own
+documentation of the 24 line, so this server now needs that version or a
+newer one; the README says so. Production runs 24.22.2. OpenSSL takes a
+public key as SubjectPublicKeyInfo: for a fixed algorithm and key length
+that is a constant prefix in front of the raw bytes, and the file holds
+the two prefixes, read off keys that Node made itself.
+
+What the row of a picture holds for a personal site's post: `image` is
+the encrypted bytes; `content_type` is the type of the picture inside,
+`image/jpeg` with the image scanner on; `width` and `height` are the
+plain picture's, read from its header before it is encrypted. The table
+and its checks are as they were.
+
+**The write.** As for a business's post, the day's count is read twice:
+before the pictures are sent, and again in the transaction that writes
+the post. That transaction locks the site's row of `personal_sites`
+first (`lockPersonalSite`, `FOR UPDATE`), where a business's post locks
+the business pod's row. Two posts of one site come one after the other
+at that lock, so the hundred holds for posts that are sent at the same
+moment, and the posts of one site are committed in the order of their
+numbers, which is what makes a follow's `from_seq` exact (42.2). In that
+one transaction: the lock, the count, the row of `site_posts` with an
+empty `body`, the row of `site_post_texts`, and one row of
+`site_post_pictures` for each picture. `site_posts` comes before
+`site_post_texts`, which is the order of 43.4. No database connection is
+held while the scanner's calls run, and the pictures are encrypted
+before the transaction begins. The plain pictures are gone when the
+request ends.
+
+- At the write the code has the refusal `403 no personal site` for a pod
+  whose row of `personal_sites` is gone. No route removes that row, so
+  only a deletion by hand brings it about.
+- A second request with the same post writes the post twice, as for a
+  business's.
+
+**POST /edit-site-post** (setup; 41.5), for a personal anoPod. Body `{
+postId, sealed }`: a new text's ciphertext for a post of the caller's
+own site. The pictures stay as they are.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `postId` or `sealed` is missing or no text |
+| `403 no personal site` | the caller has made no site |
+| `400 invalid postId` | the id is no id |
+| `400 invalid sealed` | as for `/create-site-post` |
+| `404 post not found` | the caller's site has no such post that stands |
+| `400 empty post` | the post has no picture, and the new `sealed` has 28 bytes |
+| `200 { postId, editedAt }` | every other case |
+
+Writes, one transaction of two statements: the row's `edited_at = now()`
+in `site_posts`, for a post of the caller's site that stands, and then
+the new ciphertext in the place of the old one in `site_post_texts`.
+When the post was removed between the read and the write, the answer is
+`404 post not found`, and no ciphertext is changed. No earlier
+ciphertext is kept. The code: `editPersonal` and `decodeSealed` in
+`src/sites/posts.service.js`; `updatePostSealed` in
+`src/sites/posts.queries.js`.
+
+**POST /delete-site-post** (setup; 41.5), for a personal anoPod. Body `{
+postId }`.
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `postId` is missing or no text |
+| `403 no personal site` | the caller has made no site |
+| `400 invalid postId` | the id is no id |
+| `404 post not found` | the caller's site has no such post that stands |
+| `200 { postId, deleted: true }` | every other case |
+
+Writes, one transaction: the post's row gets `removed_at = now()` and
+`removed_by`, the caller's own pod; the post's rows of
+`site_post_pictures` are deleted; and the post's row of
+`site_post_texts` is deleted. The post's row stays, marked, and holds no
+text. So a deleted post of a business keeps its last text in the
+database, and a deleted post of a personal site keeps nothing of its
+text and nothing of its pictures (the plan's reading 11). From then on
+no route hands the post out, it is gone from every anoBox and every
+folder (43.6), and its pictures' addresses answer `404`.
+
+**GET /site-post-picture/:postId/:number** (none; 41.5), for both kinds.
+No session, no signature and no body, as before. For a picture of a
+personal site's post the answer is `200` with the bytes as they are
+stored, the picture encrypted to the site's key, under the
+`Content-Type` `application/octet-stream`, with `X-Content-Type-Options:
+nosniff`. The type in the picture's row is the type of the picture
+inside, and is not handed out. The route tells such a picture by its
+post's row in `site_post_texts` (`locked` in `findPostPicture`). The
+checks and the `404 no picture` are those of 41.5.
+
+- Whoever has the address is handed the encrypted bytes, with no anoPod,
+  and cannot open them without the site's secret. So the route needs no
+  login for a personal site either: what keeps a picture is the
+  encryption. A pod that was removed, and that saw a picture's address,
+  is still handed its bytes, and once held the key that opens them
+  (decision 17).
+- By the plan the wallet's page fetches the bytes by this address, opens
+  them with the site's secret, the post's id and the number, reads the
+  picture's type off its first bytes, and shows the picture. The
+  wallet's own server hands the answer on under
+  `application/octet-stream`, with the thirty days in the browser's
+  keeping that a business's picture has: what a browser keeps is the
+  encrypted bytes. That is the wallet's step.
+
+**A moderator's take-down and a report** do not reach a personal site
+(the plan's reading 12). `/take-down-site-post` (41.7) answers `404 post
+not found` for a post that has a row in `site_post_texts`: the statement
+that removes a post for a moderator leaves such a post aside
+(`removePost` in `src/sites/posts.queries.js`, when no site is named).
+`/report-business` answers `404 site not found` for a personal anoPod's
+id, as it did before: it asks for a business's site alone. Neither
+route's code in `src/sites/reports.service.js` is changed.
+
+The code: `list`, `create`, `createPersonal`, `decodePictures`,
+`scanPictures`, `edit`, `editPersonal`, `decodeSealed`, `remove` and
+`getPicture`, with the constants `PERSONAL_PICTURE_MAX_BYTES`,
+`SEALED_EMPTY_BYTES`, `SEALED_MAX_BYTES` and `PICTURE_AAD_LABEL`, in
+`src/sites/posts.service.js`; `insertPost`, `listPosts`,
+`updatePostSealed`, `removePost`, `deletePostText` and `findPostPicture`
+in `src/sites/posts.queries.js`; `lockPersonalSite` and `isFollower` in
+`src/sites/personal.queries.js`; `encryptToHybrid` in
+`src/crypto/hybrid.js`; `decodeBase64` in `src/util/images.js`; and the
+handler `getSitePostPicture` in `src/sites/sites.handlers.js`.
+
+### 43.6 The anoBox: `site.kind`, `sealed`, `siteKeys` and `locked`
+
+A personal site's posts arrive in a follower's anoBox the way a
+business's do (section 42), and nothing of the anoBox's tables and of
+its two functions is changed for it. A personal site's post is a row of
+`site_posts` with a running number from the one counter, and its follows
+are rows of `site_follows`, each with the number where it begins
+(`from_seq`), which the trigger of 42.2 sets when the owner's approval
+writes the row. So `anobox_count_new` counts such a post, and
+`anobox_newest` hands it on, as they do a business's: both read
+`site_follows` and `site_posts`, the count with the pod's mark and the
+list with the pod's own rows of `anobox_posts`, and neither asks
+anything about a business. The posts of both kinds come in one order,
+the order of their running numbers, and the number on the wallet's menu
+stays the count of what is new, of both kinds. What changes is what the
+two lists of `/list-anobox` hand out for such a post.
+
+**A post of a personal site, as `/list-anobox` hands it out**: the form
+of 42.3 with two fields more, `kind` in its `site` and `sealed`. A post
+that is locked has `locked` in the place of `sealed`.
+
+```
+{ postId, seq, body, pictures: [ { number, width, height } ],
+  createdAt, editedAt,
+  site: { anopodId, username, name, kind, anoCheck, following },
+  canGoBack, sealed }
+```
+
+- `site.kind` is the one word `personal`. `site.anopodId` is the
+  personal anoPod's id, `site.name` the person's own name, first and
+  last, and `site.anoCheck` null. A business's post is handed out as
+  before, with no `kind`: this list hands out neither a business's kind
+  nor its country (39.10 and 42.3 say so, and it stays true).
+- `sealed` is the ciphertext of the post's text, as base64, and `body`
+  is an empty text. The pictures are named as on the site, by number,
+  width and height; their bytes are fetched by the picture's address,
+  encrypted (43.5).
+- A post that lies in a folder, and whose personal site the caller no
+  longer follows, comes with `locked: true` in the place of `sealed`,
+  and with an empty list of pictures. Its `following` and `canGoBack`
+  are false, as for a business's post of a site that the caller no
+  longer follows. The caller is still handed that the post is there, the
+  site it is on, and when it was written and changed.
+- In the anoBox's own list every post is of a site that the caller
+  follows, so no post is locked there.
+
+**The answer of `/list-anobox`** (42.3) is `{ posts, seenSeq, siteKeys
+}`. `siteKeys` is `[ { anopodId, siteKey } ]`: for each personal site
+among the posts that the caller follows, the caller's own wrapped copy
+of the site's secret, as small hex, as it lies in the caller's row of
+`site_follows`. It comes once for a site, however many of the site's
+posts the list holds, and it is an empty list when no post is a personal
+site's. The other answers of the route, and the seven other routes of
+the anoBox, are as they were.
+
+- With it a wallet opens a personal site's post in its anoBox, and on
+  its Home, with no second request. The copies travel again with every
+  such answer, though a wallet that has opened a site's copy needs it no
+  more until its page is loaded anew. A copy is 3,450 characters. In the
+  planning chat's trial, and in the build's again, an answer of twenty
+  business posts had 7,885 bytes, and one in which ten of the twenty are
+  of ten different personal sites had 44,354. It is tens of kilobytes
+  when a page opens, and nothing that is asked on a timer. The plan
+  leaves it so (its reading 16) and holds a line for the list of things
+  to do after production.
+- The status poll of every five seconds is not changed: no new field,
+  and the count behind `anoBoxNew` is the function of before.
+
+**How the two lists are read.** `listAnoBox` and `listFolderPosts` in
+`src/anobox/anobox.queries.js`:
+
+- Both take the business's row by a `LEFT JOIN`, since a personal anoPod
+  has no row of `business_pods`. `name` is the business's name for a
+  business pod and the person's own name for a personal anoPod.
+- Both read the post's row of `site_post_texts` by a `LEFT JOIN` on the
+  post's id, a look-up by key: a post is a personal site's when that row
+  is there.
+- A post is handed out when its site is a business pod's or the post has
+  a ciphertext. So a post whose business has no row of `business_pods`
+  is still left out, as the last point of 42.7's list of what is left
+  tells for a row that was deleted by hand: that stays true of a
+  business's site.
+- The caller's own wrapped copy: the anoBox's own list reads it from the
+  caller's row of `site_follows` by a look-up by key for each post; a
+  folder's list has the caller's follow in its statement already and
+  takes the column from there.
+- `postFromRow` hands a personal site's post out with `sealed` when the
+  caller follows its site, and with `locked` when not, and
+  `withSiteKeys` gathers the wrapped copies, one for a site.
+- The order of the locks (42.3) holds. The schema file with the personal
+  sites block locks the same tables whole as before: its one `ALTER
+  TABLE` is on `site_follows`, which the anoBox block locks whole
+  already. `site_post_texts` is never locked whole by the file. The
+  statement of the anoBox's list still names `anopods` and
+  `business_pods` first, and reads `site_follows`, for the wrapped copy
+  and inside the function, after them; a folder's list names the three
+  in that order too.
+
+**What follows by itself**, as in 42.1:
+
+| What happens | What it does to an anoBox |
+| ------------ | ------------------------- |
+| the owner of a personal site approves a pod | the site's posts that are written from then on arrive in that pod's anoBox. The posts of before do not: the pod reads those on the site |
+| the owner writes a post | it is counted for each follower at the follower's next status, and is in the follower's list |
+| the owner changes a post's text | the post is read with its new ciphertext and with the moment of the change, keeps its number and its place, and is not counted as new again |
+| the owner deletes a post | the post is gone from every anoBox and every folder at the next read |
+| a pod unfollows, or the owner removes it | the site's posts are gone from the pod's anoBox, because the follow's row is gone; the ones in folders stay there, locked |
+| the owner approves the pod again | the posts in its folders open again. In the anoBox it gets what is posted from then on; a post in a folder that was written before the new follow cannot go back to the anoBox (42.6) |
+
+- A mark, a move into a folder, a move back and a delete from the anoBox
+  work for a personal site's post as for a business's (42.4 to 42.6). A
+  locked post can be moved to another folder and deleted from the
+  caller's lists; it cannot go back to the anoBox, `409 post cannot go
+  back`, as every post of a site that the caller no longer follows.
+- The mark is about what arrived: a wallet counts a personal site's post
+  as seen also when it could not read it.
+- A pod that was removed is still handed, for a post in its folders,
+  that the post is there and when it was changed, and the post leaves
+  the folder when its owner deletes it.
+- No moderator's take-down is among the rows above: none reaches a
+  personal site's post (43.5).
+
+The code: `postFromRow`, `withSiteKeys`, `SITE_OF_POST`, `HAS_A_SITE`,
+`listAnoBox` and `listFolderPosts` in `src/anobox/anobox.queries.js`;
+`list` in `src/anobox/anobox.service.js`.
+
+### 43.7 The files, what is left as it is, and notes from the build
+
+**The files.** Three new files and fifteen changed ones, and the two
+papers. Sixteen of the eighteen are the plan's. The other two, and
+comments in five of the plan's files, came on the user's word after the
+build's report (the notes below).
+
+- `src/crypto/hybrid.js`, new: `encryptToHybrid(recipient, plaintext,
+  aad)`, the keyholders' form of an encryption to a pair of X25519 and
+  ML-KEM-1024 public keys, with Node's own `crypto`;
+  `isHybridPublicKey`, which tries one encryption of nothing; and the
+  three lengths, `X25519_PUBLIC_BYTES`, `ML_KEM_1024_PUBLIC_BYTES` and
+  `HYBRID_OVERHEAD_BYTES`. It is no copy of a file of anossoftware's, as
+  the other files of `src/crypto/` are.
+- `src/sites/personal.queries.js`, new: the row of a personal site read,
+  locked and written (`findPersonalSite`, `hasPersonalSite`,
+  `lockPersonalSite`, `insertPersonalSite`); a personal site as a reader
+  is handed it (`findPersonalSiteFor`); the three lists of personal
+  sites (`listPersonalSites`, `listFollowedPersonalSites`,
+  `listRequestedPersonalSites`); the requests read, written, locked and
+  deleted (`followRequestOpen`, `insertFollowRequest`,
+  `lockFollowRequest`, `deleteFollowRequest`, `listFollowRequests`,
+  `countFollowRequests`); the follow that an approval writes
+  (`insertApprovedFollow`); and the followers looked up, listed and one
+  taken out (`isFollower`, `listFollowers`, `deleteFollower`). Its head
+  says in which order a statement names its tables and a transaction
+  writes them.
+- `src/sites/personal.service.js`, new: the seven routes' checks, and
+  the numbers of the feature as constants.
+- `src/sites/sites.queries.js`: the order of two tables turned around,
+  `anopods` before `business_pods`, in the two lines of `SITE_JOINS`
+  that name them, which the three reads of a business's site share
+  (`findSite`, `listSites`, `listFollowedSites`), and the comment that
+  says why. The schema file locks `anopods` whole before `business_pods`
+  at every update, so a read that named them the other way round could
+  wait in a ring with an update, and PostgreSQL ends one of the two. It
+  is older than this section, and no plan saw it; this section sends
+  every look at a personal site through `findSite`, so the plan turns
+  the line around (its reading 22, to which the user said yes).
+- `src/sites/posts.service.js`: the business's path as it was, with its
+  picture checks drawn out into two helpers that both paths use,
+  `decodePictures` and `scanPictures`; the personal anoPod's path beside
+  it for `/create-site-post` and `/edit-site-post` (`createPersonal`,
+  `editPersonal`, `decodeSealed`); `/delete-site-post` and
+  `/list-site-posts` for both kinds; and the picture's answer, which
+  says whether it is a locked one.
+- `src/sites/posts.queries.js`: a post's ciphertext written, changed and
+  deleted (`insertPost`, `updatePostSealed`, `deletePostText`); the list
+  hands `sealed` out; a moderator's take-down finds no post that has a
+  ciphertext (`removePost`); and the picture's read says `locked`
+  (`findPostPicture`).
+- `src/sites/sites.service.js`: `ownPersonalSite` and `siteKindOf`;
+  `/list-sites` with `personal`, the three lists of `followed` and
+  `ownPersonalSite`; `/get-site` and `/set-site-about` for both kinds;
+  and `/follow-site`, which refuses a personal site.
+- `src/sites/sites.router.js` and `src/sites/sites.handlers.js`: the
+  seven routes, twenty-one in the folder, and the type of a locked
+  picture's answer.
+- `src/anobox/anobox.queries.js` and `src/anobox/anobox.service.js`: the
+  two lists take a business's row as optional, read a post's ciphertext
+  and the caller's own follow, and answer `{ posts, siteKeys }`. The two
+  functions of the database are not touched.
+- `src/notifications/notifications.service.js`: the three kinds in
+  `KINDS`, and the comments of `KINDS` and of `areKinds`.
+  `src/notifications/notifications.queries.js`: the comment of `notify`.
+- `src/app.js` and `src/util/images.js`: comments alone, one and two. No
+  line of code changes in these two files, nor in
+  `notifications.queries.js`.
+- `src/pictures/scanner.js` and `src/sites/reports.service.js`, on the
+  user's word: one comment each, that of `scanPicture` and that of
+  `takeDown`. No line of code.
+- On the user's word too, comments in five of the plan's files: the head
+  of `src/sites/sites.queries.js`; the comments of `ABOUT_MAX_CHARS` and
+  of `SEARCH_MAX_CHARS` in `src/sites/sites.service.js`; the comment at
+  the `409` of `approve` in `src/sites/personal.service.js`; the comment
+  of `scanPictures` in `src/sites/posts.service.js`; and the head of
+  `src/sites/personal.queries.js`. No line of code.
+- `db/schema.sql`, fifteen places: the personal sites block at the end,
+  behind the comment of the function `anobox_newest`, and the fourteen
+  that 43.2 lists.
+- `README.md`, twenty-eight places: the opening, which gets one
+  paragraph; the line of Node.js under Requirements; the row of `npm run
+  db:setup`; one sentence behind the sentence on the routes that are no
+  `POST`; the row of the level setup; in the Endpoints table seven new
+  rows and the rows of `/list-sites`, `/get-site`, `/list-site-posts`,
+  `/follow-site`, `/unfollow-site`, `/set-site-about`,
+  `/create-site-post`, `/edit-site-post`, `/delete-site-post`,
+  `/take-down-site-post`, the picture's `GET` and `/list-anobox`; the
+  paragraph under that table; in the list of tables three new rows and
+  the rows of `sites`, `site_posts`, `site_post_pictures`,
+  `site_follows` and `notifications`; the row of `PICTURE_CHECK_URL`;
+  and in the Layout the lines of `crypto/` and of `sites/`.
+- Here: 121 dated clauses in sections 1, 2, 4, 5, 6, 7, 11, 19, 30, 34
+  and 38 to 42, which the notes below count, one new heading in section
+  4, and this section.
+
+Nothing else changes: not `package.json`, not `package-lock.json`, not
+`scripts/`, not `network/`, not `joy/shared-memory.md`, not
+`.example.env`, and no file of `src/` beside the seventeen above. Three
+new tables, one new column, seven new routes, three new kinds of
+notification, and one new file of encryption; no setting, no npm
+package, no sequence, and no function of the database.
+
+**What is left as it is.** The plan's part "What it does not do", and
+what its readers found and the plan left, as far as they are this
+server's:
+
+- No likes, comments or stickers on a post, of either kind of site: the
+  next plan. No paying on a business site.
+- No report and no take-down of anything on a personal site (decision
+  13). Nobody can check what a personal site posts, but for the
+  pictures' check.
+- A site cannot be deleted or hidden. Its owner can delete every post,
+  empty the few lines and remove every follower; the row, the name and
+  the picture stay findable.
+- A request cannot be taken back, and open requests have no limit. The
+  owner's list hands out the hundred oldest and says how many there are
+  in all.
+- A removed pod is not told, and nothing stops it from asking again. The
+  owner can reject again.
+- The key does not change when a follower is removed (decision 17).
+- A text is not tied to its post, as a picture is (43.5). A server that
+  lied could give a follower one post's words under another post of the
+  same site, or the words of before a change.
+- An owner whose own copy of the key does not open cannot be helped, and
+  a site cannot be made a second time. The one length that this server
+  takes, and the wallet's opening of its copy before it sends it, are
+  what keep that from happening.
+- No notification and no sound for a new post, as in 42.1.
+- Nobody but the owner is handed who follows a personal site, and a
+  follower is not handed who else follows.
+- Any pod that has finished its setup can see that some post was
+  written, a personal site's among them, by the one counter that all
+  posts share (43.1). It learns neither whose nor of which kind.
+- A pod that was removed sees that a post in one of its folders was
+  changed or deleted (43.6).
+- Two lists are sorted with no index. The list of personal sites counts
+  the followers of every site at each read, as the list of business
+  sites does, and the owner's list of followers sorts all of a site's
+  follows. Read from the code, not measured. It matters only with very
+  many sites or followers.
+- The owner's list of followers is paged by `offset`. When a follower
+  leaves between two reads, the next page passes one over.
+- One order of two requests is still open. A pod sends two requests to
+  follow at the same moment; the first stands still after its last read,
+  the one inside its transaction; the second is written, listed by the
+  owner and approved; only then the first goes on. It is taken, and the
+  pod follows and has an open request at once. It needs the first
+  request to stand still for as long as an owner takes to approve. An
+  approval of the request that is left over is answered `409 already
+  following`, and the owner rejects it. Found by the plan's reader of
+  this server's code at its second reading, who found no way to reach it
+  in practice.
+- Two older write paths of the moderators take their tables in another
+  order than the schema file locks them. A take-down of a business's
+  post writes `site_posts` before `notifications`. The close of a report
+  writes `business_reports`, and for an upheld one `business_pods`,
+  before `notifications`. They are the code of section 41, and this
+  section sends nothing more through them.
+- The wrapped copies travel with every list of the anoBox that holds a
+  personal site's post (43.6).
+- The pictures stay in this server's database, encrypted. The move of
+  pictures to the buckets is a later plan, and moves such a picture as
+  it is: nothing has to open it.
+- With the image scanner switched off, a personal site's picture is
+  stored encrypted without the two servers' check. So the two settings
+  lines of 38.4 have to be on every masterpod server by the one update,
+  as 41.10 says for a business's post.
+- Nothing on this server limits how many requests to follow a pod sends
+  over time, how many sites it asks, or how many pods follow a personal
+  site. The limits that this section has are the one open request of a
+  pod for a site, the hundred posts of a site in a day, and the one site
+  of a pod.
+- No timer runs, and this section adds nothing that a wallet reads every
+  five seconds.
+
+And what the build leaves as it is:
+
+- The tables of sections 2 and 6 keep their rows of before, and section
+  5 has no entry for the seven routes. The routes stand in 43.2 to 43.4
+  and the three kinds in 43.4, each with a dated clause at its old
+  place.
+- The tables of answers of sections 41 and 42 keep their rows. Where a
+  route of those sections now answers a personal anoPod, or answers one
+  thing more, a dated clause behind its table says so, and 43.3 to 43.6
+  tell the route for a personal site, with a table of its own where the
+  answers differ.
+- The table of the columns of `site_follows` in 41.2 keeps its three
+  rows. The fourth column has its row in 42.2 and the fifth in 43.2, and
+  each has its clause under that table's points.
+- The sentences that call an earlier block the last thing in
+  `db/schema.sql` keep their words. The sentences of 41.2 and of 42.2
+  each got their clause. The personal sites block now stands at the
+  file's end.
+- `package.json` still says `"node": ">=22"` under `engines`. This
+  server needs Node 24.7.0 or newer since this section, and the README
+  says so; the plan leaves `package.json` as it is.
+- The head of `scripts/setup-db.sh` says that the schema file never
+  changes a table that already exists. That was untrue before this plan,
+  which adds one more column that way. Left as it is, as 42.7 left it.
+- `.example.env` is opened by no chat, and this section has no setting.
+  If its words on `PICTURE_REDRAW_URL` and `PICTURE_CHECK_URL` say what
+  the two are for, the user adds "and for the pictures of a post on a
+  personal site" there.
+- The database keeps the old words of thirteen comments until the schema
+  line of the deploy, which this section needs anyway: those of
+  `notifications.kind` and `notifications.reference_id`, of the tables
+  `sites`, `site_posts`, `site_post_pictures` and `site_follows`, and of
+  seven of their columns.
+- The table of section 7 keeps its rows. What a wallet makes for a
+  personal site stands in a clause under it and in 43.2 and 43.5.
+
+**Notes from the build.**
+
+#### Build 1, the masterpod (2026-12-01)
+
+Built from `~/Desktop/Z-TestNet/forclaude/personal-sites-plan-1.md`, its
+section 1 and its appendix A, on main at df13fb0, the working tree
+clean, in a build chat of its own. No new npm package and no test script
+in the repo. Nothing was deployed. One thing left this Mac: one read of
+Node's own documentation, for the version below. Every call of the
+trials went to 127.0.0.1.
+
+The deploy of this step is a part of the plan's section 5, and it does
+not go out alone. By the user's word two more plans are built first,
+likes and comments and paying on a business site, and then the business
+pods, the license, the sites, the anoBox, the personal sites and those
+two go out as one update. That update waits until every validator runs
+version 4 (40.9) and until the image scanner is switched on (41.10).
+This plan adds one look to that list: the masterpod's Node has
+`crypto.encapsulate`, which production's 24.22.2 has. Its order, after
+the commit is on GitHub's `main`: first the schema line on the leader,
+before any server is restarted with the new code; then, on prod1, prod2
+and prod3, one at a time and the leader last, the pull and the restart,
+and after each restart a look at the new route. This step has no
+settings line and no `npm ci`. Its steps fall together with those of
+sections 39 to 42: one schema line, with the number of the last
+`db/schema.sql`, which is this step's file until a later plan changes it
+again, and one restart of each server. The list of steps, each with what
+it prints when right, came with the build's report.
+
+What the plan left open and how it was decided:
+
+- The code is the plan's, letter for letter, but for sentences of eight
+  comments that came later, on the user's word (below). The plan's own
+  script (`edits.py` in its tools folder) read the 103 places and the
+  three new files out of the plan and put them into the files of
+  df13fb0: "16 files written: 103 places in 13 files, 3 new files."
+  Every Old stood exactly once. The same script then said of the working
+  folder: "All 16 named files are the original with their places put
+  in." And of the plan against the planning chat's kept list of places:
+  "The same: 16 files, 103 places, letter for letter (the order of the
+  files aside)."
+- The comparison with the tried copy. The planning chat kept the code
+  that ran in its trials as one patch. On a copy of df13fb0 `git apply
+  --check` took the patch, and the sixteen files that it makes were the
+  sixteen files of the working folder, byte for byte (`cmp`). The build
+  did not read the patch to write anything. Since the user's word on the
+  thirteen places (below), eleven of the sixteen are the tried copy's
+  bytes, and five differ from it in comments alone:
+  `src/sites/sites.queries.js`, `src/sites/sites.service.js`,
+  `src/sites/personal.service.js`, `src/sites/posts.service.js` and
+  `src/sites/personal.queries.js`.
+- The number and the date. The plan's code cites this section as "spec
+  section 43", and two comments of this server's code name a part: 43.2
+  for a wrapped copy, and 43.3 for a personal site's form. By the plan
+  the wallet's code names 43.3 to 43.6. The plan says BUILD-DATE for the
+  day: 2026-12-01, the day of this build, which is also the day of the
+  plan's FINAL.
+- The shape of this section is the one of section 42, with the seven
+  parts that the plan numbers. Each request that this server answers
+  stands with its body and its answers as the plan's part "How it works"
+  has them: the seven new ones in 43.2 and 43.4, and the routes of
+  sections 41 and 42 that now serve both kinds in 43.3 to 43.6, with a
+  table for a personal anoPod where the answers differ. A table of
+  answers here has a route's own `400 bad request shape`, the one that
+  the route's code gives. `/list-site-follow-requests` has none.
+  `/list-site-followers` has one in its code (`listFollowers`) that can
+  never be reached: a body that is no object is refused by the session's
+  check before the route, with the same words, so a caller still meets
+  `400 bad request shape` there. The headings of 43.1 to 43.5 are
+  shorter than the plan words them, to fit a line; each part holds what
+  the plan lays out for it.
+- Node's version. The plan asks the build to look up from which version
+  on Node has `crypto.encapsulate`. Node's own documentation of the 24
+  line, `https://nodejs.org/docs/latest-v24.x/api/crypto.html`, read on
+  2026-12-01, says of `crypto.encapsulate` and of `crypto.decapsulate`
+  "Added in: v24.7.0", and of the key pairs that support for ML-KEM came
+  in v24.7.0 too. So the README's line reads "Node.js 24.7.0 or newer".
+  This Mac's Node is 24.22.0, and production runs 24.22.2.
+- The dated clauses: 121, each in brackets, each beginning "Since
+  2026-12-01, section 43", the old words beside them unchanged. The
+  plan's list (`documentation-places.md` in its tools folder, part 1.2)
+  names 130 places, and each of them has its clause. Where entries stand
+  together they share one: the two on the images and the two on what
+  reaches this server in the clear in section 1; the three of section 2;
+  the two under the heading of the five tables in section 4; in 41.1 the
+  two on who has a site; in 41.2 the two on the table `site_follows`; in
+  41.3 the three on `/list-sites`; in 41.4 the two on `/set-site-about`
+  and two of the three on a follow and an unfollow; in 41.5 the two on a
+  post's form; in 41.10 the two on the upgrade trial; and in 42.3 the
+  three on a post's form. One entry has two clauses: the numbers of the
+  plan's readings 26 and 27 in 41.1, one under each reading. That makes
+  116, one of them under the new heading of section 4. The last five
+  came on the user's word, at the five sentences that the list does not
+  name (below). By section: 1 (5), 2 (1), 4 (4, one of them under the
+  new heading), 5 (2), 6 (1), 7 (1), 11 (1), 19 (1), 30 (1), 34 (1), 38
+  (8), 39 (5), 40 (5), 41 (58) and 42 (27).
+- The list marks 20 of the 130 "Dated": notes of the builds of sections
+  41 and 42, points of their lists of what is left as it is, and lines
+  of their lists of files. Each got its clause, as the plan asks and as
+  41.10 and 42.7 did. It marks 39 "Untrue". Each of those got its clause
+  beside the old words too: a sentence of section 41 or 42 that tells a
+  business's site stays true of a business's site, and its clause says
+  what holds for a personal site.
+- The points that the list has under "Not sure" are answered at the
+  list's top, by the planning chat. Where an answer says that a sentence
+  stays true, the sentence has no clause, and this section tells the
+  matter: that a business's site goes away only by hand, and a personal
+  site never (43.1 and the clause in 41.1); what this section's code
+  answers on a database without the block (43.2); that the anoBox's list
+  hands out no kind for a business's site (43.6); that the order of the
+  locks holds (43.6); that nothing limits the requests and the followers
+  (above); that the three new kinds are written, sent and polled as the
+  others (43.4); and what happens to a personal site's picture with the
+  image scanner off (43.5).
+- Section 4 got one heading for the three tables, with its clause under
+  it, as the three tables of the anoBox have one.
+- In `README.md` the rows were changed in place, as that file is kept:
+  it tells what is built today. Its twenty-eight places are the 31
+  entries of the list's part 1.1 and one more. The three entries on the
+  opening share the one new paragraph, the two on the row of the level
+  setup share the two sentences added there, and the two on the
+  paragraph under the Endpoints table share one new paragraph: that
+  makes 27. The twenty-eighth is the line of Node.js under Requirements,
+  which the plan names by itself. Two of the 28 change words that stood
+  there: that line, and the count of the kinds in the row of
+  `notifications`. The others add words behind the ones that stand.
+- Where the plan's text and the plan's code differ, this section follows
+  the code. Six things, all small, and all told to the user in the
+  build's report. The plan's section 1 says that
+  `src/sites/posts.service.js` is "written anew as a whole"; its
+  appendix gives the file as 23 places, which leave every line of the
+  business's path that they do not name as it was. The plan calls the
+  change of `src/sites/sites.queries.js` one line turned around; it is
+  two lines, the two that name the tables. The plan's text says that the
+  moderators' two older write paths, a take-down and the close of a
+  report, write `site_posts` before `notifications`; the close of a
+  report writes no `site_posts`: it writes `business_reports`, and for
+  an upheld report `business_pods`, before `notifications` (the list
+  above has it the code's way). And three comments of the plan's own new
+  code said a little less than that code and the plan's own text. In
+  `src/sites/personal.service.js`, the comment at the `409` of an
+  approval said "which no route lets happen while its request is open";
+  the plan's own open order of two requests is one way in which it
+  happens. In `src/sites/posts.service.js`, the comment of
+  `scanPictures` says "the redrawn JPEG is stored" and "With the scanner
+  off the pictures are stored as they came"; for a personal site's post
+  each is encrypted first. And in `src/sites/personal.queries.js`, the
+  file's head said that what a personal site shows comes from three
+  places; the moment the site was made, which a site shows too, is a
+  fourth, the row of `personal_sites`. The plan file is not the build's
+  to change; the three comments were brought in line with the ten places
+  of the next point.
+- Thirteen places that the plan and its list name no fix for. This step
+  made each of them say less than is true, or left it false. Five
+  comments of older code: in `src/pictures/scanner.js`, the comment of
+  `scanPicture`, which says of the redrawn picture "that one is stored";
+  in `src/sites/reports.service.js`, the comment of `takeDown`, "404
+  when no such post stands"; the head of `src/sites/sites.queries.js`,
+  "for the sites of business pods"; and in `src/sites/sites.service.js`
+  the comments of `ABOUT_MAX_CHARS` and of `SEARCH_MAX_CHARS`, which
+  spoke of a business alone. The three comments of the plan's own new
+  code (the point above). And five sentences of this file outside the
+  plan's list: in 38.1, 38.2 and 38.3 a post's limit of 600,000 bytes,
+  where a personal site's picture has 598,372; in 41.10 "A post's row
+  holds its last text, also once the post is deleted or taken down.";
+  and in section 1 "Hex is the wire form for every byte string except
+  images and the WebAuthn JSON". The build had found three of the
+  thirteen, and the second read found the other ten (below). The build
+  left each as it was, listed the thirteen in its report and asked in
+  one line. The user, 2026-12-01: "Yes, fix them". So the thirteen were
+  brought in line: one sentence more, or a few other words, in each of
+  the eight comments, with no line of code changed, and a dated clause
+  behind each of the five sentences. `db/schema.sql` is not among them,
+  so that file's check number and the schema line of the deploy are as
+  they were. With the comments and the blanks taken out, each of the
+  seven files of code is, byte for byte, the code that it was. Every
+  check below ran again on the final files.
+
+The checks of the plan's 1.1, each with what it printed:
+
+- `git status --short` first, before anything was put in: nothing, on
+  main at df13fb0. `node --check` on the seventeen changed and new files
+  of `src/`: clean, on Node 24.22.0.
+- The kept trials, each from a scratch copy of the working folder, on a
+  PostgreSQL 17.11 that was started for this build alone: a data folder
+  of its own in the build chat's scratch folder, listening on 127.0.0.1
+  port 58431 and nowhere else, with no socket file. A database made from
+  the copy's `db/schema.sql` has 61 tables, and one from the file of
+  df13fb0 has 58. This Mac's own PostgreSQL on port 5432 was not
+  touched, and `scripts/setup-db.sh` was not run.
+- `personal-trial.mjs`, run by `run-personal-trial.sh`: the copy's whole
+  app over real HTTP on 127.0.0.1, with a second copy for the image
+  scanner switched on and two stand-ins for the scanner's servers, and
+  beside it the code of df13fb0 on the same database; passkeys from a
+  device made in Node, requests signed as the wallet signs them, and
+  every key of a site made, wrapped and opened by the wallet's own
+  crypto service, bundled for Node from a scratch copy of the wallet
+  with the plan's places in it. So what a check opens is what a wallet
+  would open. 176 lines "ok", none "BAD", and the last line "176 checks,
+  everything as expected". The checks' numbers and names are the
+  planning chat's kept print's, line for line. What the 176 hold is in
+  the plan's part "What was tried", point 4. In the order of the trial's
+  parts: the schema; making a site and its refusals, two makings at the
+  same moment and a copy that is one byte short or one byte long among
+  them; the site as its owner, a follower and a stranger are handed it,
+  and the three lists with their search and with `ownPersonalSite`;
+  asking, and its refusals, with who asks marked as a business or not;
+  the two answers, with two approvals, an approval and a rejection, and
+  two requests at the same moment; posts with the image scanner off; a
+  text changed and a post deleted; the scanner on, where the redraw
+  stand-in answers with another picture and what a follower's wallet
+  opens is that one, and where a stop, an unreadable picture and a
+  redraw server that is away each refuse the post; the anoBox with both
+  kinds of post in one order, the wrapped copy once for a site, the
+  mark, a folder, and the locked post after the owner took the follower
+  out; an unfollow and a removal; the hundred posts of a day; eleven
+  reads and six writes, each sent while a second connection holds the
+  tables as an update of the schema does, where each waited and then
+  went through, and the update never waited for one of them; two more
+  reads, a site's posts and one picture, which touch none of the tables
+  that an update locks whole and answered while it held them; a request
+  that is held at such a lock while its pod becomes a follower, which is
+  then refused with nothing written; and the code of df13fb0 on this
+  database, which shows no personal site and no personal site's post.
+- The same trial against a copy with four mended faults put back, as the
+  tools' `planted/README.md` says: the three reads of a business's site
+  name `business_pods` first again, a request no longer reads the follow
+  inside its transaction, and an approval and a rejection delete the
+  request first again. Its last line: "176 checks, 6 NOT as expected",
+  and the six are the ones that have to fail: 154, 155 and 156, the
+  three reads, each ended by PostgreSQL with an error; 168 and 169, the
+  approval and the rejection, each answered `500`; and 173, the request,
+  which was taken. So the checks see what they are there for.
+- `upgrade-personal-trial.sh`: the copy's schema file on a database that
+  the file of df13fb0 built and in which the code of df13fb0 made four
+  people, two business pods, three posts and two follows over HTTP, with
+  a folder, a post in it and a mark added by hand. Its last line:
+  "everything as expected", and but for the ids and the health page's
+  two numbers its print is the kept print, line for line. The file went
+  over the database three times, each time in one transaction, the third
+  time over rows of every new table. Every row of ten tables was as it
+  was, in every column it had; 58 tables became 61, `site_follows` has
+  five columns, no follow has a key, and the check of the notifications'
+  kinds takes 31. The upgraded database and one built from the copy's
+  file alone have the same description, line for line (`pg_dump
+  --schema-only`, 6,625 lines). The code of df13fb0 then made the same
+  world once more on the upgraded database, and its follows got their
+  numbers from the trigger and no key. The new tables and the new column
+  refused a second site of one pod, halves of 31 and of 1,567 bytes, an
+  owner's copy of no bytes and one of 4,097, a second open request of
+  one pod for one site, a request to follow one's own site, a ciphertext
+  of 27 and one of 20,029 bytes, a second ciphertext for one post, a
+  follow's key of no bytes and one of 4,097, and a kind of notification
+  that is none; and `notifications` took the three new kinds. And this
+  section's code on a database that has NOT had the file, asked by a
+  person: the health page, a new person, both statuses, the
+  notifications and the folders answered; the list of sites and the
+  anoBox answered `500`. What else fails there is read in the code
+  (43.2).
+- `lock-trial.mjs`: what this server encrypts, the wallet's own code
+  opens, and nothing else does. 26 lines "ok", and the last line "all of
+  it held (v24.22.0)". For 0, 1, 51,000 and 600,000 bytes this server's
+  output is 1,628 bytes longer and the wallet opens it; the pair made
+  again from its 96 secret bytes opens it too; other authenticated data,
+  one changed bit of the picture, of the fresh key or of the ML-KEM
+  part, and another site's key do not; the same picture encrypted twice
+  gives two different outputs. An X25519 half of zeros, of 31 bytes, of
+  small order or equal to p - 1, and an ML-KEM half of 1,567 bytes or of
+  0xff bytes, are refused; an ML-KEM half of zeros is taken.
+- `run-timing.sh`, the middle one of 21 runs of each read; the numbers
+  are this Mac's, of the first of the build's runs. On the anoBox plan's
+  large made-up database, 400,000 posts of 200 sites and 1,001 readers
+  who each follow all 200, the count for five readers and the list for
+  the four of them who are handed posts (the fifth began to follow after
+  every post): with the code of df13fb0 the count for the status took
+  0.16 to 0.33 milliseconds and a list of twenty posts 2.65 to 3.92;
+  with this section's code 0.15 to 0.35 and 2.77 to 3.93; and with this
+  section's code after every second site was made a personal one, with a
+  ciphertext for each of its posts and a wrapped copy in each of its
+  follows, 0.16 to 0.32 and 3.17 to 4.33. `site_follows` had grown to
+  246 MB by then. The middle run of every count stayed under a
+  millisecond, as the plan asks; the slowest single run of a count took
+  2.80. PostgreSQL's plan for the list is the walk of before, with one
+  look-up by key for a post's ciphertext and one for the caller's own
+  follow. What grew is the answer: 7,861 bytes for twenty business posts
+  with the code of df13fb0, 7,885 with this section's code, and 44,354
+  when ten of the twenty are of ten personal sites.
+- The trials of the two plans before, against this step's code. The
+  anoBox plan's (`anobox-trial.mjs`): 135 of its 141 checks as that plan
+  keeps them. The six that differ are the six that the tools'
+  `the-trials-before/README.md` lists, word for word: 61 tables where it
+  expects 58; `siteKeys` in an answer; two checks that "the code of
+  before" has no anoBox, which the last commit now has; and two checks
+  of the locks that end by asking whether a list is an array, where it
+  is now `{ posts, siteKeys }`. The sites plan's (`sites-trial.mjs`):
+  221 of 229. The eight are the eight that the same file lists, word for
+  word: a list's answer says `ownPersonalSite`; the four answers that
+  change for a personal anoPod (43.1); and three checks about that
+  trial's "code of before". No other line of either print has another
+  verdict than in the kept prints.
+- `count-routes.mjs`: the whole app, loaded with no server
+  (`createApp()`, with made-up database settings and a host that does
+  not exist), has 153 routes, 4 of them by `GET`. On the code of
+  df13fb0: 146, 4 of them by `GET`. The 153 are the 146 and the seven of
+  this section, `POST /approve-site-follow`, `POST
+  /create-personal-site`, `POST /list-site-follow-requests`, `POST
+  /list-site-followers`, `POST /reject-site-follow`, `POST
+  /remove-site-follower` and `POST /request-site-follow`, and none of
+  the 146 is missing.
+- No walk in the rig: by the plan the walk is the wallet's check, and
+  this server alone has no page to walk.
+
+Beyond 1.1, with nothing kept in the repo:
+
+- The masterpod's three lines of the plan's section 5, which a person
+  pastes on a server at the deploy, each taken from the plan's own text
+  and run against stand-ins, by a script of the build's own in the form
+  of the same script of 42.7. The look at Node gave `function`. The look
+  at the schema gave `61`, `5`, `0` and `31`: the tables, the columns of
+  `site_follows`, no row yet in the three new tables, and the kinds that
+  the notifications' check takes. On a database that the schema file did
+  not reach it gave `58`, `4`, an error (`relation "personal_sites" does
+  not exist`) and then `28`. The look at the new route gave
+  `{"error":"bad request shape"}` from the copy, and `{"error":"Not
+  Found","path":"/create-personal-site"}` from the code of df13fb0. The
+  copy on a database of before gave `{"error":"bad request shape"}` too:
+  that look asks no table, so it tells the code and not the schema,
+  which the look before it tells.
+- The schema line of the deploy, in the form that stops on a wrong file,
+  with the number of this step's `db/schema.sql` (2,827 lines, sha256
+  `24197a027cae1ab546c1a8b083b0f4f91d426e7a58a839d864a3e8008c34441c`),
+  against a stand-in of the leader: a database owned by the role
+  `masterpodsoftware`, a plain role and no superuser, that the file of
+  df13fb0 built. It printed `OK`, then `58`, then 750 short lines, then
+  `61` and `masterpodsoftware`. With the file of df13fb0 in the new
+  file's place it printed `FAILED`, ended with code 1 and left 58
+  tables. A second run printed the same lines with `61` twice. On a
+  stand-in that the file of df1d026 built, a database of before section
+  39, it printed `48` and then `61`: the one schema line of the update
+  carries the blocks of sections 39, 40, 41 and 42 and this section's.
+  Afterwards `site_follows` had five columns and `business_pods` still
+  16, the three new tables were that plain role's own, the check took 31
+  kinds, and the two functions of the anoBox were as they were, each
+  with its two settings.
+
+The checks of 1.1 ran first on the code alone, before the papers were
+written, and the plan's lines and the schema line right after them. The
+papers change no file that a trial reads: after they were put in, and
+again after the second read's mends, the sixteen files of the code were
+held against the tried copy once more, byte for byte, and
+`db/schema.sql` had the check number above. The plan's three lines ran a
+second time after the second read, so that the kept print holds
+everything that the look at the schema printed. Then, after the eight
+comments were brought in line on the user's word, all of it, 1.1 and
+beyond, ran once more in one go on a fresh scratch copy of the working
+folder: nothing bad. In that run `node --check` was clean on the
+seventeen files; eleven of the tried copy's sixteen files were the
+working folder's byte for byte, and with the comments and the blanks
+taken out the code of all seventeen files was the tried copy's; the
+trial over HTTP ended with "176 checks, everything as expected", and
+with the faults put back with the same six; the two plans before
+differed in the same six and eight lines; the middle run of the counts
+took 0.15 to 0.36 milliseconds and a list of twenty 3.17 to 4.66, with
+3.04 as the slowest single run of a count; and the routes, the three
+looks and the schema line gave what they gave before.
+
+Not tried by the build:
+
+- The wallet and the rig. The walk through the new pages is the plan's
+  step 2, and it needs this step's code.
+- Nothing on a server, nothing on Linux, nothing through PgBouncer or
+  this server's own doormen, and not PostgreSQL 16, which this server's
+  database servers run: this Mac has 17. By the plan the new statements
+  use nothing that 17 has and 16 lacks.
+- Node 24.22.2, which production runs, and a Node between 24.7.0 and
+  24.22.0: every trial ran on 24.22.0. That 24.7.0 is the first version
+  with `crypto.encapsulate` is read in Node's documentation, not tried.
+- The real redraw program and the real AI server with a personal site's
+  picture. The route to them is the business sites' own; what is new
+  begins after their answer.
+- More than one masterpod of this code at once. Production runs three on
+  one database; every trial ran one of this code, and the HTTP trial one
+  of df13fb0 beside it.
+- Many followers and many requests: the lists' paging stands on `limit`
+  and `offset`, which the trial covers with a few rows.
+- `.example.env`: no chat opens it.
+
+A second read. A second reader, with the code, the plan, the plan's list
+of places and what the checks printed, and with none of the build's
+conclusions, held this section, the 116 clauses and the README's changed
+places against the code, the plan and the prints. It found right: each
+route's table, with its statuses, the words of its refusals and the
+order of its checks; every wire form; the SQL of 43.2 against the schema
+file, line for line; the columns, checks, keys, indexes and triggers;
+the order of the tables in every statement; the encryption of 43.5
+against `src/crypto/hybrid.js`; the 27 pieces of the user's words
+against the plan's part "Decided", letter for letter; and the counts:
+the clauses and their sections, the README's places, the files, the
+places, the tables, the kinds and the routes, and every number from a
+print but one. It found three sentences that were false as they stood,
+eight that said a little more or a little less than the code or a print
+does, one count that read wrong, eight sentences outside the plan's list
+that this step leaves short, more comments of the code than the three
+that the build had named, and some small things of wording. The three
+false ones: this part said, with the plan, that the close of a report
+writes `site_posts` before `notifications`, where it writes
+`business_reports` and `business_pods`; the clause of 41.4 said that the
+code of `/unfollow-site` is as it was, where its first step,
+`namedSite`, now finds a personal site too; and 43.6 said that the two
+functions of the database read `site_follows` and `site_posts` alone,
+where each reads one table of the anoBox's own too. Among the eight:
+this part said that thirteen reads waited for an update's locks, where
+eleven waited and two answered meanwhile; 43.2 said that every list of
+sites reads the new tables, where a business pod's plain list does not,
+and did not say that the posts and the pictures of every site fail too
+on a database without the block; and the kept print of the look at the
+schema was cut before its last number. Each was mended before the
+commit, and that look ran again. Of the eight sentences outside the
+list, three stood at a clause of this build's and are now told there:
+that one statement reads a list of sites (41.3), the scanner's limit of
+bytes for a personal site's post (41.5), and `400 your own site` for a
+personal anoPod (41.4, and the README's row of `/follow-site`). The
+other five and the comments went to the user and were then brought in
+line (above). What was mended after the second read, and the five
+clauses and the eight comments that came on the user's word, were read
+by the build alone. The second reader ran no trial, did not read Node's
+documentation, the tried copy's patch or the wallet's part of the plan,
+and read sections 2 to 40 of this file by word alone.

@@ -10,7 +10,7 @@
 -- attestation, marketplace, wallet memory, case chat, seen position,
 -- first key blob, chat change, message edit, Joy search, Joy picture,
 -- notification number, Joy upload, business pods, business license,
--- business sites and anoBox blocks at the end.
+-- business sites, anoBox and personal sites blocks at the end.
 -- After changing this file, rebuild the local database from scratch with
 --
 --   npm run db:reset
@@ -375,7 +375,8 @@ CREATE TABLE IF NOT EXISTS notifications (
                         'alertSettingsChanged',
                         'businessVouchApproved', 'businessVouchDeclined', 'businessPodApproved',
                         'businessReportUpheld', 'businessReportDismissed',
-                        'sitePostTakenDown', 'anoCheckRestarted')),
+                        'sitePostTakenDown', 'anoCheckRestarted',
+                        'siteFollowRequest', 'siteFollowApproved', 'siteFollowRejected')),
   reference_id        BYTEA       NOT NULL CHECK (octet_length(reference_id) = 32),
   read_at             TIMESTAMPTZ,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -392,8 +393,8 @@ CREATE OR REPLACE TRIGGER notifications_set_updated_at
 COMMENT ON TABLE  notifications                     IS 'One row per event a pod should hear about, written inside the transaction of the event it reports. Read, never deleted.';
 COMMENT ON COLUMN notifications.notification_number IS 'Random id, 32 raw bytes.';
 COMMENT ON COLUMN notifications.anopod_id           IS 'The pod notified.';
-COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted.';
-COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted).';
+COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected.';
+COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected).';
 COMMENT ON COLUMN notifications.read_at             IS 'When the phone marked it read; null while unread.';
 COMMENT ON COLUMN notifications.created_at          IS 'When the row was inserted. Set by default, never changed.';
 COMMENT ON COLUMN notifications.updated_at          IS 'When the row last changed. Maintained by the notifications_set_updated_at trigger.';
@@ -1066,7 +1067,8 @@ COMMENT ON COLUMN attestor_events.created_at IS 'When the row was inserted: the 
 -- alertSettingsChanged (spec section 25), and to businessVouchApproved,
 -- businessVouchDeclined and businessPodApproved (spec section 39), and to
 -- businessReportUpheld, businessReportDismissed, sitePostTakenDown and
--- anoCheckRestarted (spec section 41).
+-- anoCheckRestarted (spec section 41), and to siteFollowRequest,
+-- siteFollowApproved and siteFollowRejected (spec section 43).
 -- Idempotent: a
 -- drop-and-add of the check under its one name, as the challenges check
 -- above.
@@ -1083,7 +1085,8 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check
                   'alertSettingsChanged',
                   'businessVouchApproved', 'businessVouchDeclined', 'businessPodApproved',
                   'businessReportUpheld', 'businessReportDismissed',
-                  'sitePostTakenDown', 'anoCheckRestarted'));
+                  'sitePostTakenDown', 'anoCheckRestarted',
+                  'siteFollowRequest', 'siteFollowApproved', 'siteFollowRejected'));
 
 
 -- The marketplace block (2026-11-06): chat_rooms.listing_id, the listing a
@@ -2272,6 +2275,11 @@ COMMENT ON COLUMN business_pods.paid_until IS 'The date the pod''s license is pa
 -- moderator took one of its posts down, and that its three months have
 -- started again.
 --
+-- Since spec section 43 the tables sites, site_posts, site_post_pictures
+-- and site_follows also hold the few lines, the posts, the pictures and
+-- the follows of the personal sites (the personal sites block, at the end
+-- of this file). A site's id there is then a personal anoPod's.
+--
 -- The code of before this block names its columns and reads none of the
 -- new tables, so it runs on a database that has the block. The code of
 -- this block reads ano_check_from whenever it reads a business pod's row,
@@ -2297,8 +2305,8 @@ CREATE OR REPLACE TRIGGER sites_set_updated_at
   WHEN (OLD.* IS DISTINCT FROM NEW.*)
   EXECUTE FUNCTION set_updated_at();
 
-COMMENT ON TABLE  sites            IS 'The few lines a business writes about itself on its site (spec section 41), one row per site that has some. A row is written by the owner''s first /set-site-about; a business pod without a row has a site all the same. In the clear and public. Stand-alone; no foreign keys.';
-COMMENT ON COLUMN sites.anopod_id  IS 'The site: the id of the business pod it belongs to. A pod has one site.';
+COMMENT ON TABLE  sites            IS 'The few lines a business writes about itself on its site (spec section 41), one row per site that has some. A row is written by the owner''s first /set-site-about; a business pod without a row has a site all the same. In the clear and public. Since spec section 43 also the few lines of a personal site, written by the same route and in the clear too; whether a personal anoPod has a site is said by personal_sites, not by a row here. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN sites.anopod_id  IS 'The site: the id of the pod it belongs to, a business pod or, since spec section 43, a personal anoPod. A pod has one site.';
 COMMENT ON COLUMN sites.about      IS 'The few lines, as the owner typed them: 0 to 1000 characters, plain text.';
 COMMENT ON COLUMN sites.created_at IS 'When the lines were first saved. Set by default, never changed.';
 COMMENT ON COLUMN sites.updated_at IS 'When the lines last changed. Maintained by the sites_set_updated_at trigger.';
@@ -2328,11 +2336,11 @@ CREATE OR REPLACE TRIGGER site_posts_set_updated_at
   WHEN (OLD.* IS DISTINCT FROM NEW.*)
   EXECUTE FUNCTION set_updated_at();
 
-COMMENT ON TABLE  site_posts            IS 'One row per post of a site (spec section 41), with its text in the clear. Written by /create-site-post. A row is never deleted: the owner''s /delete-site-post and a moderator''s /take-down-site-post write removed_at and removed_by, and no route hands a removed post or its pictures out, but for the owner''s own list, which still shows a post that a moderator took down, without its pictures. Stand-alone; no foreign keys.';
+COMMENT ON TABLE  site_posts            IS 'One row per post of a site (spec section 41), with its text in the clear. Written by /create-site-post. A row is never deleted: the owner''s /delete-site-post and a moderator''s /take-down-site-post write removed_at and removed_by, and no route hands a removed post or its pictures out, but for the owner''s own list, which still shows a post that a moderator took down, without its pictures. Since spec section 43 a post of a personal site is a row here too, with an empty body: its text is ciphertext in site_post_texts, and it is handed to the site''s owner and followers alone. Stand-alone; no foreign keys.';
 COMMENT ON COLUMN site_posts.post_id    IS 'Random id, 32 raw bytes. It is part of the address of each of the post''s pictures.';
-COMMENT ON COLUMN site_posts.anopod_id  IS 'The site the post is on: the id of its business pod.';
-COMMENT ON COLUMN site_posts.seq        IS 'The post''s running number: the next value of the counter site_post_seq, taken by the column''s default when the row is written. A post that is written later takes a higher number, over all sites. Within one site that is also the order in which the posts are committed (the business pod''s row lock, spec 41.5); over two sites a post with a lower number can be committed after one with a higher number. A site''s posts are handed out in the order of this number, the highest first. Since spec section 42 the number is also where a follow begins (site_follows.from_seq) and what a pod''s mark is held against (anobox_marks.seen_seq).';
-COMMENT ON COLUMN site_posts.body       IS 'The post''s text as the owner typed it, 0 to 5000 characters, plain text. Empty for a post of pictures alone. /edit-site-post replaces it.';
+COMMENT ON COLUMN site_posts.anopod_id  IS 'The site the post is on: the id of its business pod, or, since spec section 43, of the personal anoPod whose personal site it is.';
+COMMENT ON COLUMN site_posts.seq        IS 'The post''s running number: the next value of the counter site_post_seq, taken by the column''s default when the row is written. A post that is written later takes a higher number, over all sites. Within one site that is also the order in which the posts are committed (the business pod''s row lock, spec 41.5, and for a personal site the lock of its row of personal_sites, spec section 43); over two sites a post with a lower number can be committed after one with a higher number. A site''s posts are handed out in the order of this number, the highest first. Since spec section 42 the number is also where a follow begins (site_follows.from_seq) and what a pod''s mark is held against (anobox_marks.seen_seq).';
+COMMENT ON COLUMN site_posts.body       IS 'The post''s text as the owner typed it, 0 to 5000 characters, plain text. Empty for a post of pictures alone. /edit-site-post replaces it. Always empty for a post of a personal site (spec section 43), whose text is in site_post_texts.';
 COMMENT ON COLUMN site_posts.edited_at  IS 'When the text was last changed by /edit-site-post; null for a post that was never changed.';
 COMMENT ON COLUMN site_posts.removed_at IS 'When the post was removed; null while it stands. Set with removed_by (site_posts_removed_check).';
 COMMENT ON COLUMN site_posts.removed_by IS 'The pod that removed the post: the site''s own pod when the owner deleted it, a moderator''s pod when a moderator took it down. The owner is still shown a post that a moderator took down, marked so.';
@@ -2350,11 +2358,11 @@ CREATE TABLE IF NOT EXISTS site_post_pictures (
   PRIMARY KEY (post_id, number)
 );
 
-COMMENT ON TABLE  site_post_pictures              IS 'The pictures of a site''s posts (spec section 41), at most four for a post. In the clear and public, like the post. Written with the post by /create-site-post and never changed; handed out by GET /site-post-picture/<post id>/<number>, to anybody who has that address, while the post stands. Deleted when the owner deletes the post (/delete-site-post); kept, and read by no route, when a moderator took the post down. Stand-alone; no foreign keys.';
+COMMENT ON TABLE  site_post_pictures              IS 'The pictures of a site''s posts (spec section 41), at most four for a post. In the clear and public, like the post. Written with the post by /create-site-post and never changed; handed out by GET /site-post-picture/<post id>/<number>, to anybody who has that address, while the post stands. Deleted when the owner deletes the post (/delete-site-post); kept, and read by no route, when a moderator took the post down. Since spec section 43 the pictures of a personal site''s post are rows here too, and those are not in the clear: image holds the picture encrypted to the site''s key, and the same address hands those bytes out. Stand-alone; no foreign keys.';
 COMMENT ON COLUMN site_post_pictures.post_id      IS 'The post the picture belongs to: site_posts.post_id.';
 COMMENT ON COLUMN site_post_pictures.number       IS 'The picture''s place in its post, 1 to 4.';
-COMMENT ON COLUMN site_post_pictures.content_type IS 'image/jpeg, image/png or image/webp. With the image scanner on (spec section 38) every picture is stored as image/jpeg.';
-COMMENT ON COLUMN site_post_pictures.image        IS 'The picture''s bytes: as uploaded, or with the image scanner on (spec section 38) the JPEG that the redraw server drew from them. At most 720 pixels wide and high and at most 600,000 bytes.';
+COMMENT ON COLUMN site_post_pictures.content_type IS 'image/jpeg, image/png or image/webp. With the image scanner on (spec section 38) every picture is stored as image/jpeg. For a picture of a personal site''s post (spec section 43) it is the type of the picture inside the encrypted bytes, and it is not handed out with them.';
+COMMENT ON COLUMN site_post_pictures.image        IS 'The picture''s bytes: as uploaded, or with the image scanner on (spec section 38) the JPEG that the redraw server drew from them. At most 720 pixels wide and high and at most 600,000 bytes. For a picture of a personal site''s post (spec section 43): those same bytes encrypted to the site''s key by this server, right after the picture check, as e.public (32) || ML-KEM-1024 ciphertext (1568) || iv (12) || ciphertext || tag (16), which is 1,628 bytes more than the picture; so such a picture itself has at most 598,372 bytes. Only a wallet that holds the site''s secret opens it. width and height are the plain picture''s.';
 COMMENT ON COLUMN site_post_pictures.width        IS 'The picture''s width in pixels, as its own header names it. A list of posts hands it out, so that a page can keep the picture''s place before the picture has come.';
 COMMENT ON COLUMN site_post_pictures.height       IS 'The picture''s height in pixels, as its own header names it.';
 COMMENT ON COLUMN site_post_pictures.created_at   IS 'When the row was inserted, with its post. Set by default, never changed.';
@@ -2364,14 +2372,15 @@ CREATE TABLE IF NOT EXISTS site_follows (
   follower_anopod_id BYTEA       NOT NULL CHECK (octet_length(follower_anopod_id) = 32),
   created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
   from_seq           BIGINT      NOT NULL CHECK (from_seq >= 0),
+  site_key           BYTEA       CHECK (octet_length(site_key) BETWEEN 1 AND 4096),
   PRIMARY KEY (anopod_id, follower_anopod_id),
   CONSTRAINT site_follows_not_own_check
     CHECK (anopod_id <> follower_anopod_id)
 );
 CREATE INDEX IF NOT EXISTS site_follows_follower_idx ON site_follows (follower_anopod_id, created_at DESC);
 
-COMMENT ON TABLE  site_follows                    IS 'Who follows which site (spec section 41), one row per site and follower. Written by /follow-site and deleted by /unfollow-site. No route updates a row. Since spec section 42 a row also carries from_seq, where the follow begins for the follower''s anoBox: a trigger sets it at the insert, and the anoBox block filled it once in the rows that were there before the column. Stand-alone; no foreign keys.';
-COMMENT ON COLUMN site_follows.anopod_id          IS 'The site that is followed: the id of its business pod.';
+COMMENT ON TABLE  site_follows                    IS 'Who follows which site (spec section 41), one row per site and follower. Written by /follow-site and deleted by /unfollow-site. No route updates a row. Since spec section 42 a row also carries from_seq, where the follow begins for the follower''s anoBox: a trigger sets it at the insert, and the anoBox block filled it once in the rows that were there before the column. Since spec section 43 a follow of a personal site is a row here too: written by /approve-site-follow, when the site''s owner approves a request, with site_key, and deleted by the follower''s /unfollow-site or by the owner''s /remove-site-follower. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN site_follows.anopod_id          IS 'The site that is followed: the id of its business pod, or, since spec section 43, of the personal anoPod whose personal site it is.';
 COMMENT ON COLUMN site_follows.follower_anopod_id IS 'The pod that follows it, never the site''s own (site_follows_not_own_check).';
 COMMENT ON COLUMN site_follows.created_at         IS 'When the pod began to follow the site. Set by default, never changed.';
 
@@ -2437,6 +2446,10 @@ COMMENT ON COLUMN business_reports.updated_at         IS 'When the row last chan
 -- is committed (spec 41.5), so every post of the site that is committed
 -- after the trigger's read has a higher number. A removed post never
 -- stands again, so it does not matter that the trigger passes it over.
+-- (Since spec section 43 a personal site's post is written with the
+-- site's row of personal_sites locked in the same way, and a follow of a
+-- personal site, which an approval writes, gets its number from the same
+-- trigger.)
 --
 -- site_posts_newest_idx is the index that the anoBox's reads go by: a
 -- site's standing posts, the newest first. It is on (anopod_id, (- seq))
@@ -2685,3 +2698,130 @@ $$;
 
 COMMENT ON FUNCTION anobox_count_new(BYTEA, INTEGER) IS 'How many posts of a pod''s anoBox have a running number above the pod''s mark, counted to the second argument at the most (spec section 42): the number on the wallet''s menu, which /check-anopod-status asks for. It walks site_posts_newest_idx for each followed site and never asks anobox_posts. It carries two settings that keep PostgreSQL to that walk.';
 COMMENT ON FUNCTION anobox_newest(BYTEA, BIGINT, INTEGER) IS 'One page of a pod''s anoBox (spec section 42): the newest posts below a running number, at most as many as the third argument says, over all the sites the pod follows, without the posts that the pod moved or deleted. Read by /list-anobox. It walks site_posts_newest_idx for each followed site, and carries two settings that keep PostgreSQL to that walk.';
+
+-- ---------------------------------------------------------------------------
+-- The personal sites block (spec section 43): three new tables, one column
+-- of site_follows, and the notifications check widened.
+--
+-- A personal anoPod can have a site of its own, a personal site. It is
+-- made with one request and costs nothing. Everybody with a finished
+-- setup can find it and sees whose it is, the few lines its owner wrote
+-- (a row of sites) and how many follow it. Its posts are for its
+-- followers alone. Nobody follows it with one tap: a pod asks, and the
+-- owner approves or rejects, as a chat room's creator answers a request
+-- to join.
+--
+-- personal_sites is one row for each personal site: the row is what makes
+-- a personal anoPod have a site. It holds the public halves of the site's
+-- key, a hybrid pair of X25519 and ML-KEM-1024 that the owner's wallet
+-- made, and the owner's own copy of the pair's secret, wrapped to the
+-- owner's chat key. This server never holds the secret in the clear. It
+-- needs the public halves for one thing: to encrypt a picture of the
+-- site's post to the site, right after the picture check.
+--
+-- site_follow_requests is the open requests to follow a personal site. A
+-- request carries nothing. The owner's approval deletes it and writes the
+-- follow; a rejection deletes it. One pod has one open request for one
+-- site at a time.
+--
+-- site_follows.site_key is what an approval brings: the site's secret
+-- wrapped to the follower's chat key by the owner's wallet, as chat_hpke
+-- holds a room's key for a member. Null for a follow of a business site,
+-- which needs no key. An unfollow and the owner's removal of a follower
+-- delete the row and the wrapped copy with it. The site's key itself
+-- never changes: a pod that was taken out is kept out by this server,
+-- which hands it no post of the site any more.
+--
+-- site_post_texts is the text of a personal site's post, as ciphertext
+-- under a key that the site's followers hold. The post itself is a row of
+-- site_posts like every post, with an empty body and a running number
+-- from the one counter, so that the anoBox takes it in as it takes a
+-- business's post (spec section 42). The pictures of such a post are rows
+-- of site_post_pictures, each encrypted to the site's public halves.
+--
+-- Why the ciphertext has a table of its own and is no column of
+-- site_posts, and why a personal site's picture keeps to the 600,000
+-- bytes of site_post_pictures.image: a new column or a wider check would
+-- make this file lock site_posts or site_post_pictures whole at every
+-- update, and the anoBox's reads take those two tables in another order
+-- than this file would (spec section 42 has the order). site_follows is
+-- locked whole by the anoBox block already, so its new column adds no
+-- table to that list.
+--
+-- The notifications check is widened by three kinds, in the one
+-- drop-and-add above and in the CREATE TABLE: siteFollowRequest tells an
+-- owner that somebody asks to follow the site; siteFollowApproved and
+-- siteFollowRejected tell the pod that asked how the owner answered.
+--
+-- The code of before this block names its columns and reads none of the
+-- new tables, so it runs on a database that has the block. The code of
+-- this block reads the three tables and site_key at the reads of a site,
+-- of a site's posts and of the anoBox, so the block goes onto a database
+-- before that code runs. Stand-alone: no foreign keys. Idempotent: IF NOT
+-- EXISTS and OR REPLACE.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS personal_sites (
+  anopod_id  BYTEA       PRIMARY KEY CHECK (octet_length(anopod_id) = 32),
+  key_x25519 BYTEA       NOT NULL CHECK (octet_length(key_x25519) = 32),
+  key_mlkem  BYTEA       NOT NULL CHECK (octet_length(key_mlkem) = 1568),
+  owner_key  BYTEA       NOT NULL CHECK (octet_length(owner_key) BETWEEN 1 AND 4096),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE OR REPLACE TRIGGER personal_sites_set_updated_at
+  BEFORE UPDATE ON personal_sites
+  FOR EACH ROW
+  WHEN (OLD.* IS DISTINCT FROM NEW.*)
+  EXECUTE FUNCTION set_updated_at();
+
+COMMENT ON TABLE  personal_sites            IS 'One row per personal site (spec section 43): the site of a personal anoPod, which has one once its owner made it with /create-personal-site. The row is what says that the site is there, and it is never deleted. It holds the public halves of the site''s key and the owner''s own wrapped copy of the key''s secret. The site''s few lines are a row of sites, its posts rows of site_posts, its follows rows of site_follows. The write of a post locks this row first, as a business''s post locks the business pod''s row. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN personal_sites.anopod_id  IS 'The site: the id of the personal anoPod it belongs to. A pod has one site, and a business pod has none here.';
+COMMENT ON COLUMN personal_sites.key_x25519 IS 'X25519 public key of the site''s hybrid pair, 32 bytes, as the owner''s wallet sent it. With the ML-KEM key, what this server encrypts a checked picture of the site''s post to (site_post_pictures.image). Never changed.';
+COMMENT ON COLUMN personal_sites.key_mlkem  IS 'ML-KEM-1024 public key of the site''s hybrid pair, 1568 bytes. Never changed.';
+COMMENT ON COLUMN personal_sites.owner_key  IS 'The owner''s own copy of the pair''s 96 secret bytes (x25519 secret || ml-kem seed), wrapped to the owner''s chat public key as a dispute case''s secret is wrapped (escrow_dispute_keys.wrapped_key): ephemeral P-256 public key (33) || ML-KEM-1024 ciphertext (1568) || the secret under the derived key (124): 1725 bytes. At most 4096. Only the owner''s wallet can open it; /get-site hands it to the owner alone.';
+COMMENT ON COLUMN personal_sites.created_at IS 'When the site was made. Set by default, never changed.';
+COMMENT ON COLUMN personal_sites.updated_at IS 'When the row last changed. No route changes a row; maintained by the personal_sites_set_updated_at trigger.';
+
+CREATE TABLE IF NOT EXISTS site_follow_requests (
+  request_id          BYTEA       PRIMARY KEY CHECK (octet_length(request_id) = 32),
+  anopod_id           BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  requester_anopod_id BYTEA       NOT NULL CHECK (octet_length(requester_anopod_id) = 32),
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT site_follow_requests_one_open_key
+    UNIQUE (anopod_id, requester_anopod_id),
+  CONSTRAINT site_follow_requests_not_own_check
+    CHECK (anopod_id <> requester_anopod_id)
+);
+CREATE INDEX IF NOT EXISTS site_follow_requests_site_idx ON site_follow_requests (anopod_id, created_at);
+CREATE INDEX IF NOT EXISTS site_follow_requests_requester_idx ON site_follow_requests (requester_anopod_id, created_at DESC);
+
+COMMENT ON TABLE  site_follow_requests                     IS 'Open requests to follow a personal site (spec section 43), one row per request. Written by /request-site-follow; the owner''s /approve-site-follow and /reject-site-follow delete the row, the first with the follow written in the same transaction. A request carries nothing: the approval brings the wrapped key. One open request per site and requester. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN site_follow_requests.request_id          IS 'Random id, 32 raw bytes.';
+COMMENT ON COLUMN site_follow_requests.anopod_id           IS 'The personal site that is asked: the id of its personal anoPod.';
+COMMENT ON COLUMN site_follow_requests.requester_anopod_id IS 'The pod that asks, never the site''s own (site_follow_requests_not_own_check). One pod has one open request for one site at a time (site_follow_requests_one_open_key).';
+COMMENT ON COLUMN site_follow_requests.created_at          IS 'When the request was sent. Set by default, never changed.';
+
+CREATE TABLE IF NOT EXISTS site_post_texts (
+  post_id    BYTEA       PRIMARY KEY CHECK (octet_length(post_id) = 32),
+  sealed     BYTEA       NOT NULL CHECK (octet_length(sealed) BETWEEN 28 AND 20028),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE OR REPLACE TRIGGER site_post_texts_set_updated_at
+  BEFORE UPDATE ON site_post_texts
+  FOR EACH ROW
+  WHEN (OLD.* IS DISTINCT FROM NEW.*)
+  EXECUTE FUNCTION set_updated_at();
+
+COMMENT ON TABLE  site_post_texts            IS 'The text of a personal site''s post, as ciphertext (spec section 43), one row per such post. Written with the post''s row of site_posts by /create-site-post, replaced by /edit-site-post, and deleted when the owner deletes the post (/delete-site-post). A post is a personal site''s exactly when it has a row here; a business site''s post has none, and its text is site_posts.body. This server cannot read a row. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN site_post_texts.post_id    IS 'The post: site_posts.post_id.';
+COMMENT ON COLUMN site_post_texts.sealed     IS 'Ciphertext of the post''s UTF-8 text (iv || ciphertext || tag), made by the owner''s wallet under the site''s text key, which a wallet works out from the site''s secret. 28 bytes for an empty text, the text of a post of pictures alone; at most 20,028, which holds 5,000 characters of four bytes each. The wallet keeps a text to 5,000 characters; this server can only count bytes.';
+COMMENT ON COLUMN site_post_texts.created_at IS 'When the row was inserted, with its post. Set by default, never changed.';
+COMMENT ON COLUMN site_post_texts.updated_at IS 'When the text was last replaced. Maintained by the site_post_texts_set_updated_at trigger.';
+
+ALTER TABLE site_follows ADD COLUMN IF NOT EXISTS site_key BYTEA CHECK (octet_length(site_key) BETWEEN 1 AND 4096);
+
+COMMENT ON COLUMN site_follows.site_key IS 'For a follow of a personal site (spec section 43): the site''s 96 secret bytes wrapped to the follower''s chat public key by the owner''s wallet, as personal_sites.owner_key is wrapped for the owner: 1725 bytes, at most 4096. Written by /approve-site-follow and never changed; only the follower''s wallet can open it. Null for a follow of a business site.';

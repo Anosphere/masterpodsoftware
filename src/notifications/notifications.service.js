@@ -11,11 +11,12 @@ const MAX_LIMIT = 500;
 const MAX_MARK = 500;
 
 /**
- * The twenty-eight kinds of a notification: the names in the check on
+ * The thirty-one kinds of a notification: the names in the check on
  * notifications.kind (db/schema.sql; spec section 6). `kinds` of
  * /list-notifications takes these names and no other. Three are a
- * business pod's (spec section 39), and the last four are the business
- * sites' (spec section 41).
+ * business pod's (spec section 39), four are the business sites' (spec
+ * section 41), and the last three are the personal sites' (spec section
+ * 43).
  */
 const KINDS = [
   'vouchRequest', 'vouchApproved', 'vouchDeclined', 'vouched',
@@ -28,6 +29,7 @@ const KINDS = [
   'alertSettingsChanged',
   'businessVouchApproved', 'businessVouchDeclined', 'businessPodApproved',
   'businessReportUpheld', 'businessReportDismissed', 'sitePostTakenDown', 'anoCheckRestarted',
+  'siteFollowRequest', 'siteFollowApproved', 'siteFollowRejected',
 ];
 
 /** True when a body names a field: the value is there and not null. */
@@ -40,7 +42,7 @@ function isNumberFrom(value, min) {
   return Number.isSafeInteger(value) && value >= min;
 }
 
-/** True for the `kinds` of /list-notifications: a list of 1 to 28 of the kinds, each of them once. */
+/** True for the `kinds` of /list-notifications: a list of 1 to 31 of the kinds, each of them once. */
 function areKinds(value) {
   return (
     Array.isArray(value) &&

@@ -113,7 +113,9 @@ function unavailable(which, why) {
  *
  * Returns { picture: { contentType: 'image/jpeg', bytes } }, the redrawn
  * picture, when the AI server passed it: that one is stored, never the
- * bytes that were uploaded. Otherwise { refusal }, what the route answers:
+ * bytes that were uploaded. (For a post of a personal site, spec section
+ * 43, the route encrypts that picture to the site's key first and stores
+ * the encrypted bytes.) Otherwise { refusal }, what the route answers:
  *
  *   400 invalid picture: image could not be read      the redraw server could not open it
  *   400 invalid picture: image must be at most <n> bytes   the redrawn JPEG is heavier than the route allows

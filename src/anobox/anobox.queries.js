@@ -14,6 +14,17 @@ import { toHex } from '../util/ids.js';
  * of the pod in anobox_posts: those are in a folder (folder_id is set) or
  * deleted for that pod (folder_id is null).
  *
+ * Since spec section 43 the sites a pod follows can be personal sites,
+ * whose posts and follows are rows of the same tables. So they arrive in
+ * the anoBox with the business sites' posts, in the one order of the
+ * running number, and are counted with them. The two functions below are
+ * as they were. What differs is what the two lists hand out for such a
+ * post: its site with the mark `kind`, its text as ciphertext (`sealed`),
+ * or `locked` for a post in a folder whose site the pod no longer
+ * follows, and with the list the pod's own wrapped copy of each such
+ * site's secret (`siteKeys`), which the pod's wallet opens the text and
+ * the pictures with.
+ *
  * The two reads that walk a site's posts, the count of the new posts
  * and a page of the anoBox, are functions of the database, and this file
  * calls them: anobox_count_new and anobox_newest (db/schema.sql, the
@@ -48,30 +59,77 @@ function picturesOf(alias) {
  * A post in its wire form (spec 42.3): what /list-site-posts hands out of
  * a post, but for its `takenDown`, since no removed post is handed out
  * here, and with it the site it is on, as { anopodId, username, name,
- * anoCheck, following }, and `canGoBack`. `following` says whether the
- * reader follows that site at this moment. `canGoBack` says whether the
- * post stands in the reader's anoBox once it has no row in anobox_posts:
- * the reader follows its site, and began to before the post was written.
- * Both are true for every post of the anoBox's own list.
+ * anoCheck, following }, and `canGoBack`. `following` says whether
+ * the reader follows that site at this moment. `canGoBack` says whether
+ * the post stands in the reader's anoBox once it has no row in
+ * anobox_posts: the reader follows its site, and began to before the post
+ * was written. Both are true for every post of the anoBox's own list.
+ *
+ * For a personal site's post (spec section 43) the site also has `kind`,
+ * the one word "personal"; its `name` is the person's own and its
+ * `anoCheck` is null. A business's site has no `kind` here: this list
+ * hands out neither a business's kind nor its country, as before. A
+ * personal site's post has an empty `body` and its text in `sealed`, the
+ * ciphertext as base64. Only a follower is handed that: a post of a
+ * personal site that the reader no longer follows, which can still lie in
+ * a folder, comes with `locked` true, without `sealed` and without its
+ * pictures.
  */
 function postFromRow(row) {
-  return {
+  const opens = !row.personal || row.following;
+  const post = {
     postId: toHex(row.post_id),
     seq: Number(row.seq),
     body: row.body,
-    pictures: row.pictures,
+    pictures: opens ? row.pictures : [],
     createdAt: row.created_at.toISOString(),
     editedAt: row.edited_at === null ? null : row.edited_at.toISOString(),
     site: {
       anopodId: toHex(row.site_id),
       username: row.username,
       name: row.name,
+      ...(row.personal ? { kind: 'personal' } : {}),
       anoCheck: row.vouched_at === null ? null : row.ano_checked ? 'checked' : 'pending',
       following: row.following,
     },
     canGoBack: row.can_go_back,
   };
+  if (row.personal && opens) post.sealed = row.sealed.toString('base64');
+  if (row.personal && !opens) post.locked = true;
+  return post;
 }
+
+/**
+ * What a list of posts hands out with them (spec section 43):
+ * { posts, siteKeys }. `siteKeys` is [ { anopodId, siteKey } ], one entry
+ * for each personal site among the posts that the reader follows: the
+ * site's secret wrapped to the reader's chat key, as lowercase hex, as it
+ * lies in the reader's row of site_follows. It comes once for a site,
+ * however many of the site's posts the list holds. A list with no post
+ * of a personal site has none.
+ */
+function withSiteKeys(rows) {
+  const siteKeys = new Map();
+  for (const row of rows) {
+    if (row.personal && row.following && row.site_key !== null) siteKeys.set(toHex(row.site_id), toHex(row.site_key));
+  }
+  return { posts: rows.map(postFromRow), siteKeys: [...siteKeys].map(([anopodId, siteKey]) => ({ anopodId, siteKey })) };
+}
+
+/**
+ * The columns that say whose site a post is on, for a statement that has
+ * anopods as a, business_pods as b (a LEFT JOIN: a personal anoPod has no
+ * such row) and site_post_texts as tx (a LEFT JOIN: only a personal
+ * site's post has a row there). `personal` is that row's being there.
+ * `name` is the business's name for a business pod and the person's own,
+ * first and last, for a personal anoPod.
+ */
+const SITE_OF_POST = `a.username,
+            CASE WHEN b.anopod_id IS NULL THEN btrim(a.first_name || ' ' || a.last_name) ELSE a.first_name END AS name,
+            b.vouched_at, (tx.post_id IS NOT NULL) AS personal, tx.sealed`;
+
+/** A post is handed out when its site is a business pod's or the post is a personal site's: a row of anopods alone, with neither, is no site. */
+const HAS_A_SITE = '(b.anopod_id IS NOT NULL OR tx.post_id IS NOT NULL)';
 
 /** The mark of `anopodId`: the running number up to which it has seen its anoBox, 0 for a pod that has none. */
 export async function seenSeqOf(anopodId) {
@@ -124,32 +182,41 @@ const NO_BEFORE = '9223372036854775807';
  * keeps the posts with a running number below it: how a page reads older
  * posts. Which posts those are is the database's function anobox_newest
  * (db/schema.sql), which hands out at most `limit` rows; this statement
- * puts each together with the business it is of and with its pictures.
- * One read works through about `limit` posts for each followed site, and
+ * puts each together with the site it is on and with its pictures. One
+ * read works through about `limit` posts for each followed site, and
  * through the posts at a site's top that the pod itself moved or deleted.
+ * Since spec section 43 a followed site can be a personal site: the
+ * business's row is then not there, and the post's text comes from
+ * site_post_texts, as ciphertext, with the pod's own wrapped copy of the
+ * site's secret. The answer is { posts, siteKeys } (withSiteKeys above).
  *
  * anopods and business_pods are named first and in this order because
  * db/schema.sql locks them whole in this order at every update, and
  * site_follows, which the function reads, after them. A statement takes
  * the locks of the tables of its FROM in their order, then those of its
  * select list (here site_post_pictures, which the file never locks
- * whole), and a function takes its own when it runs. So this read waits
- * at the first table that an update holds, with nothing held that the
- * update asks for, and the two cannot wait for each other in a ring.
+ * whole, and site_follows, for the wrapped copy), and a function takes
+ * its own when it runs. So this read waits at the first table that an
+ * update holds, with nothing held that the update asks for, and the two
+ * cannot wait for each other in a ring. site_post_texts is never locked
+ * whole by the file either.
  */
 export async function listAnoBox(anopodId, before, limit) {
   const { rows } = await pool.query(
     `SELECT p.post_id, p.seq, p.body, p.created_at, p.edited_at,
-            p.site_id, a.username, a.first_name AS name, b.vouched_at,
+            p.site_id, ${SITE_OF_POST},
             ${workedOutColumns('b.')},
-            true AS following, true AS can_go_back, ${picturesOf('p')} AS pictures
+            true AS following, true AS can_go_back, ${picturesOf('p')} AS pictures,
+            (SELECT own.site_key FROM site_follows own WHERE own.anopod_id = p.site_id AND own.follower_anopod_id = $1) AS site_key
      FROM anopods a
-     JOIN business_pods b ON b.anopod_id = a.anopod_id
+     LEFT JOIN business_pods b ON b.anopod_id = a.anopod_id
      JOIN anobox_newest($1, $2::bigint, $3) p ON p.site_id = a.anopod_id
+     LEFT JOIN site_post_texts tx ON tx.post_id = p.post_id
+     WHERE ${HAS_A_SITE}
      ORDER BY p.seq DESC`,
     [anopodId, before ?? NO_BEFORE, limit],
   );
-  return rows.map(postFromRow);
+  return withSiteKeys(rows);
 }
 
 /**
@@ -159,31 +226,39 @@ export async function listAnoBox(anopodId, before, limit) {
  * pod no longer follows its site: `following` and `canGoBack` say so.
  * All rows of the folder are read to find its newest `limit`: a folder
  * holds what one person put into it by hand. anopods, business_pods and
- * site_follows come in the order of listAnoBox, for its reason.
+ * site_follows come in the order of listAnoBox, for its reason. Since
+ * spec section 43 a post in a folder can be a personal site's: while the
+ * pod follows that site it comes as in the anoBox, with the wrapped copy
+ * from the pod's own follow; once the pod no longer follows, or was
+ * taken out by the owner, it comes locked (postFromRow above). The
+ * answer is { posts, siteKeys }.
  */
 export async function listFolderPosts(anopodId, folderId, before, limit) {
   const { rows } = await pool.query(
     `SELECT t.*, ${picturesOf('t')} AS pictures
      FROM (
        SELECT p.post_id, p.seq, p.body, p.created_at, p.edited_at,
-              p.anopod_id AS site_id, a.username, a.first_name AS name, b.vouched_at,
+              p.anopod_id AS site_id, ${SITE_OF_POST},
               ${workedOutColumns('b.')},
               (f.anopod_id IS NOT NULL) AS following,
-              coalesce(p.seq > f.from_seq, false) AS can_go_back
+              coalesce(p.seq > f.from_seq, false) AS can_go_back,
+              f.site_key
        FROM anobox_posts x
        JOIN site_posts p ON p.post_id = x.post_id AND p.removed_at IS NULL
        JOIN anopods a ON a.anopod_id = p.anopod_id
-       JOIN business_pods b ON b.anopod_id = p.anopod_id
+       LEFT JOIN business_pods b ON b.anopod_id = p.anopod_id
        LEFT JOIN site_follows f ON f.anopod_id = p.anopod_id AND f.follower_anopod_id = $1
+       LEFT JOIN site_post_texts tx ON tx.post_id = p.post_id
        WHERE x.anopod_id = $1 AND x.folder_id = $4
          AND p.seq < $2::bigint
+         AND ${HAS_A_SITE}
        ORDER BY p.seq DESC
        LIMIT $3
      ) t
      ORDER BY t.seq DESC`,
     [anopodId, before ?? NO_BEFORE, limit, folderId],
   );
-  return rows.map(postFromRow);
+  return withSiteKeys(rows);
 }
 
 /**

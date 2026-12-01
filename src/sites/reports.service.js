@@ -115,7 +115,8 @@ export async function close(anopod, body) {
  * POST /take-down-site-post (moderator). Body { postId }. The post is
  * removed: from then on no route hands it or its pictures out, but for
  * the owner's own list, which shows it marked as taken down. The business
- * is notified. 404 when no such post stands.
+ * is notified. 404 when no such post stands, and since spec section 43
+ * for a post of a personal site too: no moderator takes one down.
  */
 export async function takeDown(anopod, body) {
   if (!isObject(body) || typeof body.postId !== 'string') return refuse(400, BAD_SHAPE);
