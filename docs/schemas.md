@@ -2069,6 +2069,11 @@ post a moderator took down, with the post's `post_id`. And
 `anoCheckRestarted` goes to the business pod whose three months started
 again, with its own `anopod_id`. They stand in 41.9, not in the table
 above.)
+(Since 2026-11-30, the wallet's spec, 18.1 and 18.3: "marks what it has
+shown", above, holds for the wallet's Notifications page. The wallet's
+Home shows the three newest notifications too, read or not, and sends no
+`/mark-notifications-read`. They are marked when the Notifications page
+is opened, as before. No code of this server is changed for it.)
 
 ## 7. Client crypto
 
@@ -24732,6 +24737,12 @@ npm package and no new kind of notification. The redraw program, the AI
 server's program, the validators, the doormen, the signing servers and
 the keyholders are not changed. Nothing above this section changes
 except the items in 42.7.
+(Since 2026-11-30, the wallet's spec, section 18: the "one line on Home"
+of the wallet's step is gone again. The Home screen's own change was
+planned and built later that day, in the wallet alone. With it Home
+shows the anoBox's three newest posts as a short list, and asks for them
+with `/list-anobox` and `limit` 3. No code of this server is changed for
+it.)
 
 ### 42.1 What the anoBox is, what was decided, and who is answered
 
@@ -24768,6 +24779,11 @@ are this server's):
   plan of its own, and so do paying on a business site, personal sites,
   likes and comments, and the move of pictures to the buckets." The
   user: "1.  Your pick."
+  (Since 2026-11-30, later that day: the Home screen's own change was
+  planned and built after this plan, as
+  `~/Desktop/Z-TestNet/forclaude/home-screen-plan-1.md`. The one line
+  under "Things to do" left Home with it: Home shows the anoBox's newest
+  posts as one of three short lists. The wallet's spec, section 18.)
 - The folders (decision 9). The planning chat's pick: "a person makes
   folders by name, and there is none at first. A folder can be renamed
   and deleted, and the posts of a deleted folder go back into the
@@ -25369,6 +25385,18 @@ wallet's part is the plan's step 2, which is built after this one. By
 the plan the wallet sends this request when the anoBox page opens, at a
 tap on a chip, at Refresh, at Show and at Show older; nothing sends it
 on a timer.
+(Since 2026-11-30, later that day, the wallet's spec, 18.2: the wallet
+sends this request from its Home too, for a short list of the anoBox's
+three newest posts, with `limit` 3 and neither `folderId` nor `before`.
+Home sends it when it opens, and again each time the status's
+`anoBoxNew` has changed while Home is on the screen. After a read that
+got no answer, or an error of a server, Home sends it once more each
+time the wallet gets a new status, which it asks for every five seconds:
+up to three times in a row. And it sends it once more when the answer of
+the wallet's own `/mark-anobox-seen` came while a read of Home's was on
+its way: that read's answer may be of before the mark, and Home drops
+it. Home has no timer of its own for this: it goes by the status, which
+the wallet asks for anyway.)
 
 The answers, in the order they are checked:
 
@@ -25436,6 +25464,11 @@ clears it on the other. No single post is read or unread (decision 10).
 number of the newest post that the caller's page shows. The caller's
 mark is raised to it. By the plan the wallet sends it by itself, after a
 read of the anoBox's own list that brought a post above the mark.
+(Since 2026-11-30, later that day, the wallet's spec, 18.2: that holds
+for the wallet's anoBox page. The wallet's Home reads the anoBox's own
+list too, its three newest posts, and that read can bring a post above
+the mark: Home sends no mark after it. The anoBox page sends the mark,
+as before.)
 
 | Answer | When |
 | ------ | ---- |
@@ -25542,6 +25575,10 @@ capital and small letters alike.
   changed a folder or that moved or deleted a post in a folder, and when
   Delete folder is pressed. So a folder's number on a page is always
   this server's, never the page's own sum.
+  (Since 2026-11-30, later that day, the wallet's spec, 18.2: that holds
+  for the reads of the wallet's anoBox page. The wallet's Home reads the
+  first three posts of the anoBox's own list without this request: Home
+  shows no folders.)
 
 The code: `listFolders` in `src/anobox/anobox.service.js`, and
 `listFolders` in `src/anobox/anobox.queries.js`, which the service
@@ -25861,6 +25898,13 @@ they are this server's:
 - No timer runs on this server for the anoBox, and no wallet reads
   anything every five seconds that it did not read before: the status
   has one number more.
+  (Since 2026-11-30, later that day, the wallet's spec, 18.2: the second
+  half holds while nothing fails and the number of new posts stays as it
+  is. A wallet whose Home is on the screen sends `/list-anobox` once
+  more with each new status after a read that got no answer, or an error
+  of a server, up to three times in a row, and once at each change of
+  the number (42.3). Home has no timer of its own for it. The first half
+  holds as it stands.)
 
 And what the build leaves as it is:
 
