@@ -64,7 +64,7 @@ export function createApp() {
   app.use(sitePaymentsRouter); // owns the seven routes of paying on a business site, /set-site-pay-account to /list-site-payments
   app.use(anoboxRouter); // owns the eight routes of the anoBox, /list-anobox to /delete-anobox-folder
   app.use(securityRouter); // owns /add-to-security-bucket-one, /add-to-security-bucket-two, /list-security-records
-  app.use(chatRouter); // owns the eighteen chat routes, /create-chat-room to /get-chat-public-keys
+  app.use(chatRouter); // owns the nineteen chat routes, /create-chat-room to /get-chat-public-keys
   app.use(stickersRouter); // owns /list-stickers and GET /sticker-picture/:set/:number
   app.use(marketplaceRouter); // owns /create-listing, /close-listing, /list-listings, /get-listing
   app.use(anosAccountsRouter); // owns /create-anos-account, /mark-anos-account-submitted, /list-anos-accounts, /store-first-key-blob, /get-anos-account

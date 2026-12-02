@@ -13,6 +13,7 @@ import { decodeBase64, decodeImage, pictureProblem } from '../util/images.js';
 import { isObject } from '../util/is-object.js';
 import { ok, refuse } from '../util/result.js';
 import {
+  countRoomTrades,
   deleteInvite,
   deleteJoinRequest,
   deleteMember,
@@ -21,12 +22,14 @@ import {
   findJoinRequest,
   findRoom,
   findRoomPicture,
+  findTradeRoom,
   insertInvite,
   insertJoinRequest,
   insertMember,
   insertMessage,
   insertMessageChange,
   insertRoom,
+  insertRoomTrade,
   inviteOpen,
   isMember,
   joinRequestOpen,
@@ -40,7 +43,9 @@ import {
   listRoomsFor,
   listSeenSince,
   lockMessage,
+  lockRoomTrades,
   messageDeleted,
+  raiseRoomPeopleSeq,
   raiseSeenPosition,
   roomAboutListingBy,
   upsertRoomPicture,
@@ -50,7 +55,8 @@ import {
  * The chat feature: rooms, invites, join requests, membership, messages,
  * a person's edits and deletes of their own messages (since 2026-11-24),
  * how far each member has read (the seen positions, since 2026-11-19), the
- * picture of a public room (since 2026-11-22) and the chat public keys.
+ * picture of a public room (since 2026-11-22), the chat public keys, and
+ * which escrow trade belongs to which marketplace chat.
  * The server never opens a wrapped room key or a message; it checks who
  * may do what and stores bytes. Each function runs its route's checks in
  * the spec's order (section 5) and returns ok(status, body) or
@@ -73,6 +79,9 @@ const EDIT_MINUTES = 15;
 
 /** What /edit-message and /delete-message answer in a room where they are off (spec section 31). */
 const EDITS_OFF = 'editing and deleting are off in this chat';
+
+/** A marketplace chat holds at most this many trades. A chat's card starts one trade at a time and none after a trade that was released, so only a chat whose trades keep being cancelled, or whose transfers keep failing, comes near it. */
+const ROOM_TRADES_MAX = 20;
 
 /** Defaults and ceilings of the paged lists. */
 const PUBLIC_ROOMS_DEFAULT_LIMIT = 50;
@@ -386,7 +395,8 @@ export async function leave(anopod, body) {
  * created, with `seq`, the highest change number among them, and `counts`,
  * how many of each the caller has. With `since`, a number a wallet got as
  * `seq` before, the answer holds only what changed after it: a room whose
- * people, picture or listing changed whole, a room with only a new message
+ * people, picture or listing changed, or for which a trade was recorded
+ * (/record-chat-trade), whole, a room with only a new message
  * as { chatRoomId, lastMessage, lastPosition }, and the invites and the
  * join requests written since. Without `since` it holds everything.
  * Since spec section 31 an edit or a delete of a message counts as a new
@@ -555,6 +565,62 @@ export async function sendMessage(anopod, body) {
     insertMessage(client, { messageId, chatRoomId, senderAnopodId: anopod.anopodId, message }),
   );
   return ok(201, { messageId: toHex(messageId), position });
+}
+
+/**
+ * POST /record-chat-trade. Body { chatRoomId, transactionId }, two ids of
+ * 32 bytes. The seller of a marketplace chat, which is a private room
+ * about a listing, tells this server that the escrow trade with this
+ * transaction id belongs to this chat. The seller's wallet sends it after
+ * it has built the trade's transfer and before the transfer goes to a
+ * signing server or a validator, and sends nothing unless the answer is
+ * 201 or 200. The seller is the listing's owner when the listing sells,
+ * and the room's creator when it buys. Members only. 201 when the id is
+ * stored; 200 when this chat holds it already, for a request that came
+ * twice. 403 not a chat about a listing; 403 only the seller records a
+ * trade; 409 trade recorded in another chat, since one trade stands on
+ * one chat; 409 too many trades in this chat at ROOM_TRADES_MAX. This
+ * server does not ask the validators about the id. A stored id gives the
+ * room its next people_seq, so /list-chat-rooms hands the room whole,
+ * with its `trades`, to the wallets of its members.
+ *
+ * The room and the listing are read before the transaction and not in it:
+ * raiseRoomPeopleSeq (chat.queries.js) says what must not stand before it.
+ */
+export async function recordTrade(anopod, body) {
+  if (!isObject(body) || typeof body.chatRoomId !== 'string' || typeof body.transactionId !== 'string') {
+    return refuse(400, BAD_SHAPE);
+  }
+  const chatRoomId = decodeId(body.chatRoomId);
+  if (chatRoomId === null) return refuse(400, 'invalid chatRoomId');
+  const transactionId = decodeId(body.transactionId);
+  if (transactionId === null) return refuse(400, 'invalid transactionId');
+  if (!(await isMember(chatRoomId, anopod.anopodId))) return refuse(403, 'not a member');
+  const room = await findRoom(chatRoomId);
+  const listing = room === null || room.type !== 'private' || room.listingId === null ? null : await findListing(room.listingId);
+  if (listing === null) return refuse(403, 'not a chat about a listing');
+  const seller = listing.side === 'sell' ? listing.anopodId : room.creatorAnopodId;
+  if (!seller.equals(anopod.anopodId)) return refuse(403, 'only the seller records a trade');
+
+  let outcome;
+  try {
+    outcome = await withTransaction(async (client) => {
+      await lockRoomTrades(client, chatRoomId);
+      const holder = await findTradeRoom(transactionId, client);
+      if (holder !== null) return holder.equals(chatRoomId) ? 'again' : 'elsewhere';
+      if ((await countRoomTrades(client, chatRoomId)) >= ROOM_TRADES_MAX) return 'full';
+      await insertRoomTrade(client, { transactionId, chatRoomId, anopodId: anopod.anopodId });
+      await raiseRoomPeopleSeq(client, chatRoomId);
+      return 'new';
+    });
+  } catch (err) {
+    // Another room stored the same id at the same moment, and its row came first.
+    if (!isUniqueViolation(err)) throw err;
+    outcome = 'elsewhere';
+  }
+  if (outcome === 'elsewhere') return refuse(409, 'trade recorded in another chat');
+  if (outcome === 'full') return refuse(409, 'too many trades in this chat');
+  return ok(outcome === 'new' ? 201 : 200, { chatRoomId: toHex(chatRoomId), transactionId: toHex(transactionId) });
 }
 
 /**

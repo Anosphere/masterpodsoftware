@@ -303,12 +303,13 @@ are base64 / base64url as the browser produces them.
 | `/approve-join`                 | setup   | The creator lets the requester in with the wrapped key                                   |
 | `/decline-join`                 | setup   | Drops the join request                                                                   |
 | `/leave-chat-room`              | setup   | Leaves a room; the creator cannot                                                        |
-| `/list-chat-rooms`              | setup   | The caller's rooms (members, each with how far they have read, invited, own wrapped key, newest message, the listing a room is about with its owner, the case a room is about with its kind, and `pictureAt`, when the room's picture was last set), open invites (each with its listing and its case too), join requests on its rooms; every answer with `seq` and `counts`, and with `since` in the request only what changed after that number: a room whole, or its newest message alone (2026-11-24, section 29); since section 31 the newest message is given as it stands now, with `editPosition` and `deleted`: an edited one with its newest text, a deleted one without text |
+| `/list-chat-rooms`              | setup   | The caller's rooms (members, each with how far they have read, invited, own wrapped key, newest message, the listing a room is about with its owner, the case a room is about with its kind, and `pictureAt`, when the room's picture was last set), open invites (each with its listing and its case too), join requests on its rooms; every answer with `seq` and `counts`, and with `since` in the request only what changed after that number: a room whole, or its newest message alone (2026-11-24, section 29); since section 31 the newest message is given as it stands now, with `editPosition` and `deleted`: an edited one with its newest text, a deleted one without text; a marketplace chat, which is a private room about a listing, also carries `trades`, the transaction ids of the escrow trades that stand on it, the oldest first, and `tradeTextUntil`, the number of `chat_trade_text_cut` |
 | `/list-public-chat-rooms`       | setup   | Public rooms, the ones with the most members first; `search` narrows them by name (2026-11-22); each with `pictureAt`, when its picture was last set; paged |
 | `/set-chat-room-picture`        | setup   | The creator of a public room gives it a picture, or another in place of the one it has (2026-11-22, section 27): at most 320 pixels wide and high and 100,000 bytes; since section 38, with the image scanner on, the picture is drawn again and judged first and the redrawn JPEG is what is stored: `422 picture stopped: <rule>` for a picture that is stopped, `503 picture check unavailable` when the check gives no answer, and nothing is stored in either case |
 | `/get-chat-room-picture`        | setup   | A public room's picture, for any pod at this level: it is as public as the room's name   |
 | `/list-messages`                | setup   | A room's messages after a position, or the newest ones before a position, members only; with `seenSince` in the request also the members whose seen position rose after that number (2026-11-24, section 29); since section 31 the edits and the deletes of a message are rows among them, each row has `kind` and `targetMessageId`, and a row goes out without its ciphertext once a later row names the same message |
 | `/send-message`                 | setup   | Stores a ciphertext message, members only                                                |
+| `/record-chat-trade`            | setup   | The seller of a marketplace chat records that the escrow trade with this transaction id belongs to this chat, before the trade's transfer is sent: one trade stands on one chat, and a chat holds 20 at the most |
 | `/edit-message`                 | setup   | A member gives a message of their own a new text, until 15 minutes after it was sent (2026-11-24, section 31): a new row that names the message, and no row is changed; off in a room about a listing, in an old marketplace room and in a room about an attestor case |
 | `/delete-message`               | setup   | A member deletes a message of their own, at any time (2026-11-24, section 31): a new row that names the message, with no ciphertext, and no row is removed; off in the same three kinds of room |
 | `/mark-messages-seen`           | setup   | Records how far the caller has read in a room, members only                              |
@@ -479,7 +480,8 @@ keep the references straight. Every table and column has a `COMMENT ON`
 (`\d+ <table>` in psql). Beside the tables there are five sequences.
 `chat_change_seq` (2026-11-24, section 29) is the counter of the changes
 of the chat lists: triggers write its values into five columns of the
-chat tables. `notification_seq` (2026-11-25, section 34) is the counter
+chat tables, and `/record-chat-trade` writes one of the five,
+`chat_rooms.people_seq`, itself. `notification_seq` (2026-11-25, section 34) is the counter
 of the notifications: each new row of `notifications` takes its next
 value as its `seq`. `site_post_seq` (2026-11-30, section 41) is the
 counter of the posts of all sites: each new row of `site_posts` takes
@@ -531,6 +533,8 @@ complete. No route reads a counter itself.
 | `chat_room_join_requests` | Open join requests; `change_seq`, the counter's value when the request was written (section 29) |
 | `chat_room_messages`      | Ciphertext messages, numbered by `position`; since section 31 also the edits and the deletes of a message, each a row of its own with `kind` and `target_message_id`, a delete without ciphertext; no row is ever changed or removed |
 | `chat_room_pictures`      | The picture of a public room (section 27): at most one per room, in the clear like the room's name, set by the room's creator |
+| `chat_room_trades`        | One row per escrow trade of a marketplace chat: the id of the trade's transfer, which is the key, and the chat that the trade was started in |
+| `chat_trade_text_cut`     | One row, written once: the highest message position at the first run of `db/schema.sql` that has the table, up to which a marketplace chat's trade is still found by a transaction id in a message's text |
 | `sticker_sets`            | The sets of stickers of the wallet's chat (section 28), each with its place in the row of sets; written by `npm run stickers` alone; since section 44 a comment under a post of a site can be a sticker too |
 | `stickers`                | One row per sticker: its set, its two-digit number, its place in the set and its picture, a WebP of at most 150,000 bytes; in the clear, the same for everybody |
 | `sticker_tags`            | The tags of the stickers, one row per sticker and tag: the words that bring a sticker up while a person types; matched on the phone, never searched here |
@@ -681,7 +685,7 @@ src/
   appointments/      the appointments table's queries (section 16): who holds a live appointment as a moderator or an attestor, or as a pod that may stake for validator or masterPod; written only by scripts/appoint.js and scripts/revoke.js
   notifications/     /list-notifications, /mark-notifications-read; notify() for every feature, and since section 44 notifyOnce(), which writes none while the pod has an unread one of that kind about the same thing
   security/          the three bucket routes
-  chat/              the eighteen chat routes
+  chat/              the nineteen chat routes
   pictures/          scanner.js, the image scanner (section 38): the call to the redraw server and the call to the AI server, made by /set-chat-room-picture and, since section 41, by /create-site-post (sites/) for each picture of a post, when both of its settings are there
   stickers/          /list-stickers and GET /sticker-picture/:set/:number (section 28); the three sticker tables' queries, the reads of the routes and the reads and writes of scripts/stickers.js; sticker-rules.js, the form of a set's name and of a sticker's number and the limits of a picture and of a tag
   marketplace/       /create-listing, /close-listing, /list-listings

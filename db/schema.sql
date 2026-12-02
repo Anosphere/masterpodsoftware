@@ -1708,9 +1708,11 @@ COMMENT ON COLUMN sticker_tags.created_at IS 'When the row was inserted. Set by 
 -- chat_room_invites.change_seq and chat_room_join_requests.change_seq take
 -- it when the invite or the request is written, and
 -- chat_room_members.seen_seq when that member's seen_position changes.
--- Triggers set all five: no statement of the server names one of them in a
--- write, so the triggers also number the writes of a server that still
--- runs the code of before. The five columns are also inline in the four
+-- Triggers set all five, so the triggers also number the writes of a
+-- server that still runs the code of before. One statement of the server
+-- names one of them in a write: /record-chat-trade gives people_seq its
+-- next value itself, since chat_room_trades has no trigger (the chat trade
+-- block at the end says why). The five columns are also inline in the four
 -- CREATE TABLEs above, for a fresh database; their comments are here only.
 -- No index: message_seq changes with every message, and nothing looks a
 -- row up by one of the numbers. On its first run the block numbers once
@@ -1843,9 +1845,9 @@ CREATE OR REPLACE TRIGGER listings_set_listing_rooms_people_seq
   WHEN (OLD.status IS DISTINCT FROM NEW.status)
   EXECUTE FUNCTION set_listing_rooms_people_seq();
 
-COMMENT ON SEQUENCE chat_change_seq IS 'The one counter of the changes of the chat lists (spec section 29). Triggers take its next value into chat_rooms.message_seq and people_seq, chat_room_invites.change_seq, chat_room_join_requests.change_seq and chat_room_members.seen_seq. A number is taken when the row is written, a moment before its transaction is committed. No route reads the counter itself.';
+COMMENT ON SEQUENCE chat_change_seq IS 'The one counter of the changes of the chat lists (spec section 29). Triggers take its next value into chat_rooms.message_seq and people_seq, chat_room_invites.change_seq, chat_room_join_requests.change_seq and chat_room_members.seen_seq, and /record-chat-trade takes it into chat_rooms.people_seq by a statement of its own. A number is taken when the row is written, a moment before its transaction is committed. No route reads the counter itself.';
 COMMENT ON COLUMN chat_rooms.message_seq               IS 'The counter''s value (chat_change_seq) when a message, or since spec section 31 an edit or a delete of one, was last written in the room (spec section 29); 0 until the first such row after the column was added. Set by the chat_room_messages_set_room_message_seq trigger. /list-chat-rooms hands a room''s newest message to a wallet whose `since` is below it.';
-COMMENT ON COLUMN chat_rooms.people_seq                IS 'The counter''s value (chat_change_seq) when the room last changed in another way than by a message: a member joined or left, an invite to it was made or answered, its picture was set, its listing was closed (spec section 29); 0 until the first such change after the column was added. Set by triggers on chat_room_members, chat_room_invites, chat_room_pictures and listings. /list-chat-rooms hands the room whole to a wallet whose `since` is below it.';
+COMMENT ON COLUMN chat_rooms.people_seq                IS 'The counter''s value (chat_change_seq) when the room last changed in another way than by a message: a member joined or left, an invite to it was made or answered, its picture was set, its listing was closed (spec section 29), or a trade was recorded for it (chat_room_trades); 0 until the first such change after the column was added. Set by triggers on chat_room_members, chat_room_invites, chat_room_pictures and listings, and by /record-chat-trade''s own statement. /list-chat-rooms hands the room whole to a wallet whose `since` is below it.';
 COMMENT ON COLUMN chat_room_invites.change_seq         IS 'The counter''s value (chat_change_seq) when the invite was written (spec section 29). Set by the chat_room_invites_set_change_seq trigger; an invite that was open when the column was added got its number then. /list-chat-rooms hands the invite to a wallet whose `since` is below it.';
 COMMENT ON COLUMN chat_room_join_requests.change_seq   IS 'The counter''s value (chat_change_seq) when the request was written (spec section 29). Set by the chat_room_join_requests_set_change_seq trigger; a request that was open when the column was added got its number then. /list-chat-rooms hands the request to a wallet whose `since` is below it.';
 COMMENT ON COLUMN chat_room_members.seen_seq           IS 'The counter''s value (chat_change_seq) when the member''s seen_position last changed (spec section 29); 0 while seen_position is 0. Set by the chat_room_members_set_seen_seq trigger; a row that held a seen_position when the column was added got its number then. /list-messages hands the member''s position to a wallet whose `seenSince` is below it.';
@@ -3118,3 +3120,96 @@ COMMENT ON COLUMN site_payments.created_at     IS 'When the payment began: when 
 COMMENT ON COLUMN site_payments.checked_at     IS 'When the row was last taken for an ask of the validators, by this server''s clock or by its payer''s own question; null until it was. The clock takes a row that is processing once a minute in its first ten minutes, unless its payer asked in the last fifty seconds, once right after those minutes, and then once an hour. A payer''s question takes it once in three seconds at the most, in its first ten minutes alone.';
 COMMENT ON COLUMN site_payments.unanswered     IS 'True while the last ask that this server''s clock took the row for settled nothing: fewer than three validators answered, or the three did not agree. Such an ask does not count as the ask: the clock takes the row again fifty seconds after checked_at, at any age. The next taking of the row, by the clock or by its payer''s question, sets it back to false.';
 COMMENT ON COLUMN site_payments.completed_at   IS 'When the payment was marked complete, by this server''s clock: the moment this server learned that the transfer is written, which is later than the moment the validators wrote it. Null unless the payment is complete (site_payments_complete_check).';
+
+-- ---------------------------------------------------------------------------
+-- The chat trade block: which escrow trade belongs to which marketplace
+-- chat, in two new tables. The design is in
+-- forclaude/marketplace-chat-trade-plan-1.md.
+--
+-- A marketplace chat is a private room about a listing. Its seller puts
+-- anos in escrow for its buyer from the card at the top of the chat, and
+-- both wallets read from the validators whether the anos are held. The
+-- validators do not know the chat, so this server keeps which trade
+-- belongs to which chat.
+--
+-- chat_room_trades is one row for each trade: the id of the trade's
+-- transfer, which the seller's wallet knows as soon as it has built the
+-- transfer, and the chat that the trade was started in.
+-- /record-chat-trade writes the row BEFORE the transfer is sent, and the
+-- wallet sends nothing when the row is not written. The id is the
+-- primary key, so one trade stands on one chat and on no other. A wallet
+-- shows in a chat only a trade whose id that chat holds here, or that a
+-- message of before names (chat_trade_text_cut, below), so no trade that
+-- is started after this block's first run shows in two chats. This
+-- server never asks the validators about an id: a row whose transfer was
+-- never sent stays, and shows nothing. /list-chat-rooms hands each
+-- marketplace chat its ids as `trades`.
+--
+-- chat_trade_text_cut is one row, written once, by this block's first
+-- run on a database: the highest position of chat_room_messages at that
+-- moment, 0 on a database without messages. Before this block a wallet
+-- found a chat's trade by the transaction id in a message of the chat,
+-- which a member can also type by hand. A wallet still counts an id that
+-- a message names when the message's position is at or below this
+-- number, so that a chat of before keeps its trade, and it counts no
+-- later message. Positions count across all rooms, so a room that is
+-- made later has no message at or below the number. The INSERT below
+-- finds the row there at every later run and writes nothing. It must
+-- stay that way: a second, higher number would make messages count that
+-- were typed after the first, and a typed id is what this block is there
+-- against.
+--
+-- What chat_room_trades does not have, and why: no index by a statement
+-- of its own, no trigger and no updated_at. Each of those would make
+-- this file lock the table against writers at every update. Its two
+-- indexes are made with the table, by the primary key and by the UNIQUE.
+-- For the same reason no trigger numbers the chat when a row is
+-- written: /record-chat-trade gives chat_rooms.people_seq its next value
+-- itself (raiseRoomPeopleSeq in src/chat/chat.queries.js, which says
+-- what must not stand before it in its transaction).
+--
+-- For a later block: an ALTER TABLE of chat_room_trades would lock it
+-- whole, and the transaction of /record-chat-trade holds its new row
+-- while it waits for chat_rooms: the two could wait in a ring.
+--
+-- The code of before this block reads neither table, so it runs on a
+-- database that has the block. The code of this block reads both at
+-- every read of a chat list, so the block goes onto a database before
+-- that code runs. Stand-alone: no foreign keys. Idempotent: IF NOT
+-- EXISTS, and one INSERT that writes nothing the second time.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS chat_room_trades (
+  transaction_id BYTEA       PRIMARY KEY CHECK (octet_length(transaction_id) = 32),
+  chat_room_id   BYTEA       NOT NULL CHECK (octet_length(chat_room_id) = 32),
+  anopod_id      BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  position       BIGINT      GENERATED ALWAYS AS IDENTITY,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (chat_room_id, position)
+);
+
+COMMENT ON TABLE  chat_room_trades                IS 'The escrow trades of the marketplace chats, one row per trade: which chat a trade belongs to. Written by /record-chat-trade, by the chat''s seller, before the trade''s transfer is sent. One trade stands on one chat (the primary key), and a chat holds 20 at the most. /list-chat-rooms hands a marketplace chat its rows'' ids as `trades`, the oldest first, and a wallet shows in a chat only a trade that the chat holds here or that a message of before names (chat_trade_text_cut). This server does not ask the validators about a row: one whose transfer was never sent stays. No row is ever changed or deleted. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN chat_room_trades.transaction_id IS 'The id of the trade''s transfer: the SHA-256 of the transfer''s payload, which the seller''s wallet works out when it builds the transfer. It names the escrow trade on the validators.';
+COMMENT ON COLUMN chat_room_trades.chat_room_id   IS 'The marketplace chat the trade was started in: chat_rooms.chat_room_id of a private room about a listing.';
+COMMENT ON COLUMN chat_room_trades.anopod_id      IS 'The pod that stored the row: the chat''s seller, which is the owner of a listing that sells and the room''s creator for a listing that buys.';
+COMMENT ON COLUMN chat_room_trades.position       IS 'Counts up with every row written, across all chats. Orders a chat''s trades: a wallet takes the first of them that the validators hold.';
+COMMENT ON COLUMN chat_room_trades.created_at     IS 'When the row was written, which is before the trade''s transfer was sent. Set by default, never changed.';
+
+CREATE TABLE IF NOT EXISTS chat_trade_text_cut (
+  only_row   BOOLEAN     PRIMARY KEY DEFAULT true CHECK (only_row),
+  position   BIGINT      NOT NULL CHECK (position >= 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Written once. With the row there, the WHERE holds for no message, so
+-- none is read; the statement then offers the number 0, and ON CONFLICT
+-- drops it: nothing is written.
+INSERT INTO chat_trade_text_cut (position)
+SELECT COALESCE(max(position), 0) FROM chat_room_messages
+ WHERE NOT EXISTS (SELECT 1 FROM chat_trade_text_cut)
+ON CONFLICT (only_row) DO NOTHING;
+
+COMMENT ON TABLE  chat_trade_text_cut            IS 'Up to which message a marketplace chat''s trade is still found by a transaction id in a message''s text: one row, written once, by the first run of db/schema.sql that has this table, and never changed. /list-chat-rooms hands its number to every marketplace chat as `tradeTextUntil`. A wallet counts an id that a message names only when the message''s position is at or below the number. Every later trade is found by its row of chat_room_trades alone, so an id that somebody types into a chat counts for nothing.';
+COMMENT ON COLUMN chat_trade_text_cut.only_row   IS 'Always true, and the primary key: the table holds one row.';
+COMMENT ON COLUMN chat_trade_text_cut.position   IS 'The highest chat_room_messages.position when the row was written, 0 for a database that had no message then.';
+COMMENT ON COLUMN chat_trade_text_cut.created_at IS 'When the row was written. Set by default, never changed.';

@@ -7,10 +7,11 @@ import { encodeImage } from '../util/images.js';
 /**
  * SQL for the chat tables: chat_rooms, chat_room_pictures (since
  * 2026-11-22), chat_room_members with chat_hpke, chat_room_invites,
- * chat_room_join_requests and chat_room_messages. Ids and keys are
- * Buffers, matching the BYTEA columns. Reads take an optional `db` (a
- * client inside a transaction; the pool by default); writes take the
- * transaction's client first.
+ * chat_room_join_requests, chat_room_messages, and chat_room_trades with
+ * chat_trade_text_cut, which say which escrow trade belongs to which
+ * marketplace chat. Ids and keys are Buffers, matching the BYTEA columns.
+ * Reads take an optional `db` (a client inside a transaction; the pool by
+ * default); writes take the transaction's client first.
  */
 
 // ---------------------------------------------------------------------------
@@ -425,6 +426,73 @@ export async function listMessagesBefore(chatRoomId, beforePosition, limit) {
 }
 
 // ---------------------------------------------------------------------------
+// A marketplace chat's trades
+// ---------------------------------------------------------------------------
+
+/**
+ * The number that names this file's advisory locks among all advisory
+ * locks of the database. src/sites/feedback.queries.js has 44 and
+ * src/site-payments/site-payments.queries.js has 45.
+ */
+const TRADE_LOCKS = 46;
+
+/**
+ * Makes the writes of one room's trades come one after the other: an
+ * advisory lock of PostgreSQL, named by the first four bytes of the
+ * room's id and held until the transaction ends. /record-chat-trade takes
+ * it before anything else, which makes the count of a room's trades
+ * exact. It locks no row and no table, so no run of db/schema.sql waits
+ * for it. Two rooms whose ids begin with the same four bytes wait for
+ * each other, which costs a moment and nothing else.
+ */
+export async function lockRoomTrades(client, chatRoomId) {
+  await client.query(`SELECT pg_advisory_xact_lock($1::int, ('x' || encode(substring($2::bytea from 1 for 4), 'hex'))::bit(32)::int)`, [TRADE_LOCKS, chatRoomId]);
+}
+
+/** The room that holds the trade `transactionId` (a Buffer), as a Buffer, or null when no room holds it. */
+export async function findTradeRoom(transactionId, db = pool) {
+  const { rows } = await db.query('SELECT chat_room_id FROM chat_room_trades WHERE transaction_id = $1', [transactionId]);
+  return rows.length === 0 ? null : rows[0].chat_room_id;
+}
+
+/** How many trades the room holds, on `client`. */
+export async function countRoomTrades(client, chatRoomId) {
+  const { rows } = await client.query('SELECT count(*)::int AS count FROM chat_room_trades WHERE chat_room_id = $1', [
+    chatRoomId,
+  ]);
+  return rows[0].count;
+}
+
+/** Writes a trade of the room on `client`: the id of the trade's transfer, the room, and the pod that stores it. */
+export async function insertRoomTrade(client, { transactionId, chatRoomId, anopodId }) {
+  await client.query('INSERT INTO chat_room_trades (transaction_id, chat_room_id, anopod_id) VALUES ($1, $2, $3)', [
+    transactionId,
+    chatRoomId,
+    anopodId,
+  ]);
+}
+
+/**
+ * Gives the room its next people_seq on `client`, so that /list-chat-rooms
+ * hands the room whole, with its trades, to every wallet whose `since` is
+ * below it. The triggers of the chat change block do this for a member, an
+ * invite, a picture and a listing. chat_room_trades has no trigger
+ * (db/schema.sql, the chat trade block, says why), so /record-chat-trade
+ * calls this itself, after its insert, which leaves a request that stores
+ * nothing without any write. It must stay the only statement of that
+ * transaction that touches chat_rooms: a run of db/schema.sql holds
+ * chat_rooms against writers from early on and locks it whole further
+ * down, so a transaction that had read chat_rooms, or locked the room's
+ * row, before it waits here would hold what the run asks for next, and
+ * the two would wait in a ring.
+ */
+export async function raiseRoomPeopleSeq(client, chatRoomId) {
+  await client.query(`UPDATE chat_rooms SET people_seq = nextval('chat_change_seq') WHERE chat_room_id = $1`, [
+    chatRoomId,
+  ]);
+}
+
+// ---------------------------------------------------------------------------
 // Lists
 // ---------------------------------------------------------------------------
 
@@ -571,13 +639,25 @@ export async function listChangeNumbersFor(anopodId) {
  * createdAt }. `pictureAt` is when the room's picture was last set, null
  * for a room without one (2026-11-22). `chatRoomIds`, when it is not null,
  * keeps the rooms with one of these ids (Buffers) and leaves the others
- * out (2026-11-24, spec section 29).
+ * out (2026-11-24, spec section 29). A marketplace chat, which is a
+ * private room about a listing, carries two values more, and no other
+ * room has them: `trades`, the transaction ids of the room's rows of
+ * chat_room_trades in hex, the oldest first, and `tradeTextUntil`, the
+ * number of chat_trade_text_cut, 0 when that table has no row. A wallet
+ * shows in such a chat only a trade whose id is among `trades`, or is
+ * named by a message of the chat whose position is at or below
+ * `tradeTextUntil`.
  */
 export async function listRoomsFor(anopodId, chatRoomIds = null) {
   const { rows } = await pool.query(
     `SELECT r.chat_room_id, r.type, r.name, r.creator_anopod_id, r.created_at, h.hpke_key,
             r.listing_id, ${ROOM_LISTING_COLUMNS}, r.case_id, r.case_kind, rp.updated_at AS picture_at,
             ${LAST_MESSAGE_COLUMNS},
+            CASE WHEN r.type = 'private' AND r.listing_id IS NOT NULL
+                 THEN (SELECT COALESCE(json_agg(encode(t.transaction_id, 'hex') ORDER BY t.position), '[]'::json)
+                         FROM chat_room_trades t
+                        WHERE t.chat_room_id = r.chat_room_id) END AS trades,
+            (SELECT c.position FROM chat_trade_text_cut c) AS trade_text_until,
             (SELECT COALESCE(json_agg(json_build_object('anopodId', encode(m.anopod_id, 'hex'),
                                                          'username', ma.username,
                                                          'seenPosition', m.seen_position)
@@ -619,6 +699,10 @@ export async function listRoomsFor(anopodId, chatRoomIds = null) {
     lastMessage: lastMessageFromRow(row),
     lastPosition: row.last_position === null ? 0 : Number(row.last_position),
     createdAt: row.created_at.toISOString(),
+    // A marketplace chat's two values; `trades` is null on every other room.
+    ...(row.trades === null
+      ? {}
+      : { trades: row.trades, tradeTextUntil: row.trade_text_until === null ? 0 : Number(row.trade_text_until) }),
   }));
 }
 
