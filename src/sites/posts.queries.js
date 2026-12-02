@@ -18,6 +18,11 @@ import { toHex } from '../util/ids.js';
  * site's key. A post is a personal site's exactly when it has a row in
  * site_post_texts, from its write until its owner deletes it.
  *
+ * Since spec section 44 a post takes likes and comments. Their rows are
+ * in tables of their own (feedback.queries.js); a list of posts hands
+ * out a post's two numbers, from site_post_counts, and whether the
+ * reader likes it.
+ *
  * Reads take an optional `db` (a client inside a transaction; the pool by
  * default). Writes take the transaction's client first.
  */
@@ -71,16 +76,27 @@ export async function countPostsOfLastDay(anopodId, db = pool) {
  * site's posts is the service's check; this statement hands out whatever
  * site it is asked for.
  *
+ * Since spec section 44 every post also has `likes` and `comments`, how
+ * many like it and how many comments stand under it, both 0 for a post
+ * that has no row in site_post_counts, and `liked`, whether `readerId`
+ * likes it. `liked` is asked as a value of one row, by the primary key
+ * of site_post_likes, and on purpose not with EXISTS: for an EXISTS
+ * PostgreSQL may read every like of the whole table once, in the place
+ * of one look for each post (it did so in a database of 300,000 likes).
+ *
  * A removed post is left out. One exception, for `forOwner` alone: a post
  * that a moderator took down is still in the owner's list, with
  * `takenDown` true and no pictures, so that the owner sees which post it
  * was. A post that the owner deleted is in nobody's list.
  */
-export async function listPosts(anopodId, before, limit, forOwner) {
+export async function listPosts(anopodId, before, limit, forOwner, readerId) {
   const { rows } = await pool.query(
     `SELECT p.post_id, p.seq, p.body, p.created_at, p.edited_at,
             (p.removed_at IS NOT NULL) AS taken_down,
             (SELECT t.sealed FROM site_post_texts t WHERE t.post_id = p.post_id) AS sealed,
+            coalesce((SELECT k.likes FROM site_post_counts k WHERE k.post_id = p.post_id), 0) AS likes,
+            coalesce((SELECT k.comments FROM site_post_counts k WHERE k.post_id = p.post_id), 0) AS comments,
+            coalesce((SELECT true FROM site_post_likes l WHERE l.post_id = p.post_id AND l.anopod_id = $5), false) AS liked,
             CASE WHEN p.removed_at IS NOT NULL THEN '[]'::json
                  ELSE (SELECT coalesce(json_agg(json_build_object('number', pp.number, 'width', pp.width, 'height', pp.height)
                                                 ORDER BY pp.number), '[]'::json)
@@ -92,7 +108,7 @@ export async function listPosts(anopodId, before, limit, forOwner) {
        AND (p.removed_at IS NULL OR ($4::boolean AND p.removed_by <> p.anopod_id))
      ORDER BY p.seq DESC
      LIMIT $3`,
-    [anopodId, before, limit, forOwner],
+    [anopodId, before, limit, forOwner, readerId],
   );
   return rows.map((row) => ({
     postId: toHex(row.post_id),
@@ -102,6 +118,9 @@ export async function listPosts(anopodId, before, limit, forOwner) {
     createdAt: row.created_at.toISOString(),
     editedAt: row.edited_at === null ? null : row.edited_at.toISOString(),
     takenDown: row.taken_down,
+    likes: row.likes,
+    comments: row.comments,
+    liked: row.liked,
     ...(row.sealed === null ? {} : { sealed: row.sealed.toString('base64') }),
   }));
 }

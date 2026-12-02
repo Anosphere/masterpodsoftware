@@ -37,6 +37,9 @@ backup code, backup code rotation, several passkeys, several sessions).
   in a body and in an answer, as a chat message's ciphertext is (section
   7). The public halves of a site's key and a wrapped copy of its secret
   are hex, with base64 accepted. 43.1.)
+  (Since 2026-12-01, section 44, `sealed` is also the ciphertext of the
+  text of a comment under a personal site's post, 29 to 4,028 bytes:
+  base64 in a body and in an answer, as a post's `sealed` is. 44.3.)
 - JSON field names are camelCase, database names snake_case, table names
   plural (`vouch_requests`, not `vouch_request`; `public_selfies`).
 - Amounts of anos are millionths: decimal strings in JSON, `BIGINT` in the
@@ -129,6 +132,16 @@ backup code, backup code rotation, several passkeys, several sessions).
   the five tables that the clause of section 41 calls the business
   sites' hold the rows of personal sites too: `sites`, `site_posts`,
   `site_post_pictures` and `site_follows`. 43.2, 43.4 and 43.5.)
+  (Since 2026-12-01, section 44, none of the three tables of the likes
+  and the comments has `updated_at` or a trigger, and that is on
+  purpose: a trigger's statement would make the schema file hold its
+  table against writers at every update. So two more tables are
+  exceptions, with rows that change and no `updated_at`:
+  `site_post_counts`, whose two numbers change with every like and every
+  comment, and `site_post_comments`, where a comment on a business's
+  site that goes away keeps its row, marked. `site_post_likes` and
+  `site_post_comments` have `created_at`; `site_post_counts` has no time
+  at all. A like that is taken back deletes its row. 44.2.)
 - Errors are `{ error: '<reason>' }` with `400` for a bad shape or value,
   `401` for anything wrong with the signature or the session, `403` for a
   caller who may not do this, `404` for a thing that does not exist, `409`
@@ -184,6 +197,18 @@ backup code, backup code rotation, several passkeys, several sessions).
   pictures, and the wrapped copies of the site's secret. And a personal
   site's posts are not for every anoPod that has finished its setup:
   they are for its owner and its followers. 43.1.)
+  (Since 2026-12-01, section 44, more reaches this server in the clear
+  and is kept in the clear: who likes which post, of both kinds of site,
+  and who wrote a comment under which post, and when. No route hands out
+  who likes a post, only how many do and whether the caller does. The
+  text of a comment on a business's site is in the clear too, and
+  whoever is handed the post can read it, with its writer's name. Not
+  readable by this server: the text of a comment on a personal site,
+  which arrives as ciphertext that the writer's wallet made; this server
+  sees how many bytes it has. And a follower who writes a comment on a
+  personal site is named to the other followers by that comment, where
+  the list of a site's followers is still handed to the owner alone.
+  44.1.)
 
 ## 2. Who may call what
 
@@ -243,6 +268,14 @@ of section 41 says answer a site's own business pod alone,
 `/set-site-about`, `/create-site-post`, `/edit-site-post` and
 `/delete-site-post`, now answer a personal anoPod too, for its own
 personal site (43.3 and 43.5). The other levels get no route.)
+(Since 2026-12-01, section 44, there are six more routes, and the table
+above does not hold them either. Five are at level setup, for whoever is
+handed the post, which is every pod at that level for a post of a
+business's site and the owner and the followers for a post of a personal
+site: `/like-site-post`, `/unlike-site-post`, `/list-site-comments`,
+`/create-site-comment` and `/delete-site-comment`. One is at level
+`moderator`: `/take-down-site-comment`, the thirteenth route of that
+level. All six are told in 44.3. The other levels get no route.)
 
 ## 3. Request signing and the session
 
@@ -327,6 +360,11 @@ drops and adds anew at every run, takes three more kinds, 31. No fourth
 sequence, no new index on a table of before, no new function, and no new
 trigger on a table of before. Its three new tables come as every new
 table does. 43.2, 43.4 and 43.5.)
+(Since 2026-12-01, section 44, the file has a fourth `CREATE SEQUENCE`:
+`site_comment_seq`, the counter of the comments. And the check of the
+notifications' kinds takes two more kinds, 33. No new column, no new
+index on a table of before, no new function, and no new trigger. Its
+three new tables come as every new table does. 44.2 and 44.5.)
 
 ```sql
 -- Refuses UPDATE and DELETE on append-only tables.
@@ -594,6 +632,10 @@ sites': `businessReportUpheld`, `businessReportDismissed`,
 sites': `siteFollowRequest`, `siteFollowApproved` and
 `siteFollowRejected`, 43.4. Both lists of `db/schema.sql` hold the same
 thirty-one kinds.)
+(Since 2026-12-01, section 44, there are two more kinds, those of the
+comments under a site's post: `sitePostCommented` and
+`siteCommentAnswered`, 44.5. Both lists of `db/schema.sql` hold the same
+thirty-three kinds.)
 
 `seq` (added 2026-11-25, section 34) is the notification's running number:
 a `BIGINT`, `NOT NULL`, whose default takes the next value of the counter
@@ -1005,6 +1047,9 @@ set, its two-digit number, its place in the set and its picture, a WebP;
 and the tags of each sticker, one row per sticker and tag. In the clear
 and the same for everybody. Only `scripts/stickers.js` writes them. The
 tables and their columns are in 28.2.
+(Since 2026-12-01, section 44, the stickers are no longer the chat's
+alone: a comment under a post of a site can be a sticker too, its code
+as the comment's whole text. The three tables are not changed. 44.1.)
 
 ### business_pods
 
@@ -1081,6 +1126,19 @@ cannot read. The first is in the clear but for the wrapped copy, the
 second is in the clear, and the third is ciphertext. The tables and
 their columns are in 43.2, 43.4 and 43.5.)
 
+### site_post_likes, site_post_comments, site_post_counts
+
+(Since 2026-12-01, section 44, there are three more tables, those of the
+likes and the comments under the posts of the sites. `site_post_likes`
+holds one row for each like, a post and a pod; taking the like back
+deletes the row. `site_post_comments` holds one row for each comment and
+each reply: the text in the clear for a comment on a business's site,
+and as ciphertext that this server cannot read for one on a personal
+site. `site_post_counts` holds a post's two numbers, how many like it
+and how many comments stand under it. Beside them the block makes one
+counter, `site_comment_seq`, for the comments' running numbers. The
+tables and their columns are in 44.2.)
+
 ## 5. Routes
 
 Every route is a `POST` with a JSON body. (Since 2026-11-23, section 28,
@@ -1117,6 +1175,11 @@ and have no entry here, all at level setup: `/create-personal-site`
 (43.2); and `/request-site-follow`, `/list-site-follow-requests`,
 `/approve-site-follow`, `/reject-site-follow`, `/list-site-followers`
 and `/remove-site-follower` (43.4).)
+(Since 2026-12-01, section 44, six more routes are told in section 44
+and have no entry here: five at level setup, `/like-site-post`,
+`/unlike-site-post`, `/list-site-comments`, `/create-site-comment` and
+`/delete-site-comment`, and one at level moderator,
+`/take-down-site-comment` (44.3).)
 
 A "profile" in an answer is
 `{ anopodId, username, firstName, lastName, vouched, isSeed, isSuperSeed }`;
@@ -1357,6 +1420,9 @@ names: the three kinds of a business pod are among them, 39.8.)
 names: the four kinds of the business sites are among them, 41.9.)
 (Since 2026-12-01, section 43, it is a list of 1 to 31 of the kind
 names: the three kinds of the personal sites are among them, 43.4.)
+(Since 2026-12-01, section 44, it is a list of 1 to 33 of the kind
+names: the two kinds of the comments under a site's post are among them,
+44.5.)
 
 ### POST /mark-notifications-read (session)
 
@@ -2186,6 +2252,17 @@ to follow it, with the owner's own `anopod_id`. `siteFollowApproved` and
 the site that answered. Each is written inside the transaction of its
 event, none goes out by email or to the phone, and all three are polled.
 They stand in 43.4, not in the table above.)
+(Since 2026-12-01, section 44, there are thirty-three kinds, and `KINDS`
+has them. The two new ones are those of the comments under a site's
+post. `sitePostCommented` goes to a site's own pod when somebody else
+writes a comment under one of its posts, with the post's id as its
+`reference_id`. `siteCommentAnswered` goes to a comment's writer when
+the site replies to it, with the `anopod_id` of the site that replied.
+Neither is written for every comment: each is written only while the pod
+has no unread notification of that kind about that thing (`notifyOnce`).
+Each is written inside the transaction of its event, neither goes out by
+email or to the phone, and both are polled. They stand in 44.5, not in
+the table above.)
 
 ## 7. Client crypto
 
@@ -2243,6 +2320,14 @@ server stores them as opaque bytes and checks lengths, and of the public
 halves also that it can encrypt to them. One ciphertext of this server's
 tables is not the phone's: this server itself encrypts each picture of a
 personal site's post to the site's public halves. 43.2 and 43.5.)
+(Since 2026-12-01, section 44, a wallet makes a fourth thing for a
+personal site, and the table above does not hold it either: a comment's
+text, `sealed`, UTF-8 under the site's text key, in this section's form
+`iv || ciphertext || tag`, base64 on the wire, 29 to 4,028 bytes. It is
+made by the wallet of whoever writes the comment, the owner's or a
+follower's: every follower's wallet works the text key out from the
+site's secret. This server stores it as opaque bytes and checks its
+length. 44.1 and 44.3.)
 
 ## 8. Environment variables
 
@@ -2867,6 +2952,11 @@ again, of the business sites: `/list-business-reports`,
 `/close-business-report` and `/take-down-site-post`, 41.7. They ask for
 the appointment as the nine before them do. No keyholder is in their
 path either, so nothing asks for the stake there.)
+(Since 2026-12-01, section 44, the level `moderator` has one more, the
+thirteenth: `/take-down-site-comment`, the take-down of a comment under
+a post of a business's site, 44.3. It asks for the appointment as the
+twelve before it do. No keyholder is in its path either, so nothing asks
+for the stake there.)
 
 ### 12.3 Tables
 
@@ -7085,6 +7175,7 @@ section 25, there are twenty-one.) (Since 2026-11-29, section 39, there
 are twenty-four.) (Since 2026-11-30, section 41, there are
 twenty-eight.)
 (Since 2026-12-01, section 43, there are thirty-one.)
+(Since 2026-12-01, section 44, there are thirty-three.)
 
 ### 19.5 Files
 
@@ -11205,6 +11296,9 @@ changes except the items in 28.6.
   hyphens, at most 32 characters. A sticker has a number in its set: two
   digits, `01` to `99`. The name and the number travel inside every
   message that carries the sticker, so neither is ever changed.
+  (Since 2026-12-01, section 44, the name and the number also travel
+  inside every comment that carries the sticker: a sticker under a post
+  of a site is its code as the comment's whole text. 44.1.)
 - A sticker's picture is a WebP, still or moving, of at most 150,000
   bytes, at most 370 pixels wide and 320 high (the plan's section 4,
   point 2).
@@ -11225,6 +11319,14 @@ changes except the items in 28.6.
 - A sticker that somebody sends is an ordinary encrypted message whose
   whole text is `[sticker:<set>/<number>]` (the plan's 3.5). This server
   cannot tell it from any other message, and no chat route changes.
+  (Since 2026-12-01, section 44, a sticker is also sent as a comment
+  under a post of a site, and its code is then the comment's whole text.
+  On a business's site that text is stored in the clear, so there this
+  server holds the sticker's code readable. It stores the text and does
+  not look at it: it does not check that the code names a sticker that
+  is there. On a personal site the code is inside the ciphertext. The
+  sentence stays true of a chat's message, and no chat route changes.
+  44.1 and 44.3.)
 
 ### 28.2 The three tables
 
@@ -11352,6 +11454,11 @@ opened, and keeps the answer in the page's memory (the plan's 3.3). There
 is no timer. With 200 made-up stickers of nine tags each the answer was
 23,042 bytes and took 2 milliseconds to read; with 2,000 it was 228,290
 bytes and 17 milliseconds (28.8).
+(Since 2026-12-01, section 44, by the plan of that section the wallet
+asks for the list also when a person first opens the comments under a
+post: still once after each login, by whichever of a conversation and
+the comments is opened first, and kept until the login ends. The route
+is not changed, and there is still no timer.)
 
 **GET /sticker-picture/:set/:number** (none), new.
 
@@ -11561,6 +11668,9 @@ What follows from these lines:
   "Sticker" where the picture can no longer be fetched (the plan's
   section 1, point 7), and a phone that has the picture already keeps
   showing it (step 2).
+  (Since 2026-12-01, section 44, a comment under a post can carry a
+  sticker too. By the plan of that section the wallet shows the word
+  "Sticker" there as well, where the picture does not come.)
 - A number that was taken out is not given to another picture, for the
   same reason: phones keep the old one.
 
@@ -11610,6 +11720,10 @@ new routes, one new script; no env variable, no npm package.
   every caller but the wallet's servers.
 - A sticker message is ciphertext like every message. This server cannot
   count which stickers are sent.
+  (Since 2026-12-01, section 44, a sticker that is sent as a comment on
+  a business's site is stored in the clear, as that comment's whole
+  text: there this server holds which stickers are sent. A sticker in a
+  chat, and one in a comment on a personal site, stay ciphertext. 44.1.)
 - The script reads the form of the page of 2026-11-23. If the first 200
   come in another form, the script is changed to read that form (the
   plan's 3.2).
@@ -15985,6 +16099,9 @@ among them, 41.9.)
 (Since 2026-12-01, section 43, `kinds` is a list of 1 to 31 kind names,
 each one of the thirty-one kinds: the three of the personal sites are
 among them, 43.4.)
+(Since 2026-12-01, section 44, `kinds` is a list of 1 to 33 kind names,
+each one of the thirty-three kinds: the two of the comments under a
+site's post are among them, 44.5.)
 
 Checks, in order:
 
@@ -20500,6 +20617,15 @@ far as they are this server's):
   route asks a pod's kind, the other way round: `/create-personal-site`
   is a personal anoPod's, and answers a business pod `403 not a personal
   anopod`. 43.1 to 43.5.)
+  (Since 2026-12-01, section 44, of the six routes of the likes and the
+  comments one asks the caller's kind: `/create-site-comment` asks
+  whether the caller is a business pod on its own site, and then whether
+  its license is paid. The five routes at the level setup ask of a post
+  whether it is a personal site's, by its row in `site_post_texts`, and
+  of a post that is none whether its pod is a business pod that has a
+  site, `404 post not found` when it is not. And
+  `/take-down-site-comment` asks of a comment whether it is one on a
+  personal site, by its ciphertext. 44.1 and 44.3.)
 - A lost passkey of a business pod is handled "Probably as personal
   recovery is." (decision 19).
 - A business pod is outside the seeds' vouching (decision 67): "I agree,
@@ -21189,6 +21315,10 @@ holds the four: the group of the three is then no longer the last.)
 all, and `kinds` of `/list-notifications` takes a list of 1 to 31 names,
 43.4. By the plan of that section the wallet's filter Sites holds the
 three new ones too.)
+(Since 2026-12-01, section 44, there are two more kinds, thirty-three in
+all, and `kinds` of `/list-notifications` takes a list of 1 to 33 names,
+44.5. By the plan of that section the wallet's filter Sites holds the
+two new ones too, nine kinds in that group.)
 
 **The setting.**
 
@@ -21596,6 +21726,8 @@ The checks of the plan's 1.1, each with what it printed:
   anoBox are the more, 42.2.)
   (Since 2026-12-01, section 43, it has 61: the three tables of the
   personal sites are the more, 43.2.)
+  (Since 2026-12-01, section 44, it has 64: the three tables of the
+  likes and the comments are the more, 44.2.)
 - `service-trial.mjs`: the copy's whole app over real HTTP on
   127.0.0.1, with production's two passkey names and four addresses as
   plain settings of the process, passkeys from a device made in Node
@@ -21652,6 +21784,8 @@ The checks of the plan's 1.1, each with what it printed:
   the eight of the anoBox, 42.7.)
   (Since 2026-12-01, section 43, the app has 153 routes: those 146 and
   the seven of the personal sites, 43.7.)
+  (Since 2026-12-01, section 44, the app has 159 routes: those 153 and
+  the six of the likes and the comments, 44.6.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -21716,6 +21850,11 @@ Beyond 1.1, with nothing kept in the repo:
   `24197a027cae1ab546c1a8b083b0f4f91d426e7a58a839d864a3e8008c34441c`,
   and it makes 61 tables. What the schema line printed with that file is
   in 43.7.)
+  (Since 2026-12-01, section 44, `db/schema.sql` is another file again:
+  2,972 lines, sha256
+  `f45cacf9f975ca10e622a49df30d433a0f55fb633199f662c0c734ad00b3e3c1`,
+  and it makes 64 tables. What the schema line printed with that file is
+  in 44.6.)
 
 All of it, 1.1 and beyond, ran once more in one go after this section
 was written and mended, on a fresh scratch copy of the working folder:
@@ -21946,6 +22085,11 @@ a post and cannot change a post's text: each is refused `403 license
 not paid`. Its site stays up and says `active: false`, and it can still
 delete a post. Everything that the sentence above lists stays open to
 it. 41.6.)
+(Since 2026-12-01, section 44, such a pod also writes no comment and no
+reply on its own site: `/create-site-comment` answers it `403 license
+not paid` there, as a post is refused. It can still delete a comment on
+its site, it can like, its own posts among them, and it can comment on
+another site. Others can still like and comment on its site. 44.3.)
 
 ### 40.2 The record of prices, the first price and the script
 
@@ -22552,6 +22696,8 @@ business sites block, and `business_pods` has 16 columns. 41.2.)
 block; `business_pods` keeps its 16 columns. 42.2.)
 (Since 2026-12-01, section 43, a database has 61 tables with the
 personal sites block; `business_pods` keeps its 16 columns. 43.2.)
+(Since 2026-12-01, section 44, a database has 64 tables with the likes
+and comments block; `business_pods` keeps its 16 columns. 44.2.)
 
 The order of a deploy is the one of 39.8: the schema file first, on the
 database, and only then the code. The code of before this section names
@@ -22639,6 +22785,8 @@ that the question has no limit of its own is read in the code.
   (Since 2026-11-30, section 41, that plan is built, and it reads
   `active`: a pod that is not paid cannot set its site's few lines,
   write a post or change a post's text. 41.6.)
+  (Since 2026-12-01, section 44, such a pod writes no comment and no
+  reply on its own site either. 44.3.)
 - No timer. This server looks at the chain only when the business pod's
   wallet asks. A person who closes the wallet before the payment is
   written has paid, and the payment is written all the same; but the
@@ -22846,6 +22994,8 @@ The checks of the plan's 1.1, each with what it printed:
   has 58 tables, 42.2.)
   (Since 2026-12-01, section 43, a database made from `db/schema.sql`
   has 61 tables, 43.2.)
+  (Since 2026-12-01, section 44, a database made from `db/schema.sql`
+  has 64 tables, 44.2.)
 - `count-check.mjs`, the arithmetic alone, with no database. Its last
   line: "everything as expected", and its print is the planning chat's
   kept print, byte for byte. `addMonths` against a second one written
@@ -22907,6 +23057,9 @@ The checks of the plan's 1.1, each with what it printed:
   (Since 2026-12-01, section 43, the database has 61 tables after the
   schema file of that section, and `business_pods` keeps its 16 columns,
   43.7.)
+  (Since 2026-12-01, section 44, the database has 64 tables after the
+  schema file of that section, and `business_pods` keeps its 16 columns,
+  44.6.)
 - The whole app, loaded with no server (`createApp()`, with made-up
   database settings and a host that does not exist): 124 routes. On the
   code of 2b4954d: 122. The 124 are the 122 and two more, `POST
@@ -22918,6 +23071,8 @@ The checks of the plan's 1.1, each with what it printed:
   the eight of the anoBox, 42.7.)
   (Since 2026-12-01, section 43, the app has 153 routes: those 146 and
   the seven of the personal sites, 43.7.)
+  (Since 2026-12-01, section 44, the app has 159 routes: those 153 and
+  the six of the likes and the comments, 44.6.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -22966,6 +23121,11 @@ Beyond 1.1, with nothing kept in the repo:
   tables: `58` and then `61` on a database that the file of section 42
   built, and `48` and then `61` on one of before section 39. The one
   schema line of the update carries the five blocks. 43.7.)
+  (Since 2026-12-01, section 44, `db/schema.sql` is another file again,
+  2,972 lines, and its schema line prints `64` as its second number of
+  tables: `61` and then `64` on a database that the file of section 43
+  built, and `48` and then `64` on one of before section 39. The one
+  schema line of the update carries the six blocks. 44.6.)
 
 All of it, 1.1 and beyond, ran once more in one go after this section
 was written and mended, and again after the five places were brought in
@@ -23089,6 +23249,13 @@ server: the anoBox, whose plan is
 `~/Desktop/Z-TestNet/forclaude/anobox-plan-1.md`. This server's part of
 it is section 42. The business pods, the license, the sites and the
 anoBox still go out as one update.)
+(Since 2026-12-01, section 44, every anoPod with a finished setup can
+also like a post of a business's site and write a comment under it, and
+a moderator can also take a single comment down. A business whose
+license is not paid writes no comment and no reply on its own site
+either. The plan of it is
+`~/Desktop/Z-TestNet/forclaude/likes-and-comments-plan-1.md`, and this
+server's part of it is section 44.)
 
 ### 41.1 What a site is, and who has one
 
@@ -23192,6 +23359,9 @@ and the plan became final with them in it (decision 53).
 - A post is a text and up to four pictures (point 21), and it has no
   sticker (reading 24). Stickers come with the plan of likes and
   comments.
+  (Since 2026-12-01, section 44, that plan is built, and the stickers
+  came with it: a comment under a post can be a sticker, its code as the
+  comment's whole text. A post itself still has no sticker. 44.1.)
 - A business pod has a site from its first paid license on and keeps it
   for good, paid or not. One that has never paid has none. A pod has
   one site, and the site's id is the pod's id (reading 25).
@@ -23213,6 +23383,14 @@ and the plan became final with them in it (decision 53).
   wrapped copy of a site's secret is exactly 1,725 bytes; the owner's
   list of requests holds 100; and the list of followers hands out 50 at
   a time, 200 at the most. 43.2, 43.4 and 43.5.)
+  (Since 2026-12-01, section 44, the numbers of the likes and the
+  comments, each a constant in this server's code too: a comment's text
+  1 to 1,000 characters; for a comment on a personal site a `sealed` of
+  29 to 4,028 bytes, which holds 1,000 characters of four bytes each,
+  and the wallet keeps the count of characters; at most 200 comments of
+  one pod in 24 hours, over all sites; and a list of comments hands out
+  20 at a time, 50 at the most, each with all the replies under it. A
+  like has no limit. 44.3.)
 - 600,000 bytes hold every picture that the redraw server can write
   for 720 by 720 pixels (reading 27): the heaviest one, of random
   points, had 369,725 bytes in the planning chat's trial.
@@ -23225,6 +23403,9 @@ and the plan became final with them in it (decision 53).
   with the scanner (reading 28). 41.5.
 - While its license is not paid a business can still delete a post:
   that takes something away and writes nothing new (reading 29).
+  (Since 2026-12-01, section 44, such a business can still delete a
+  comment on its site as well, and it writes no comment and no reply
+  there. 44.3.)
 - A post that is deleted or taken down stays in the database, marked.
   Nothing hands it out again, but for the owner's own list, which still
   shows a post that a moderator took down, without its pictures. The
@@ -23262,6 +23443,12 @@ and the plan became final with them in it (decision 53).
   (Since 2026-12-01, section 43, that is a business's post. A post of a
   personal site is out of a moderator's reach: `/take-down-site-post`
   answers `404 post not found` for it. 43.5.)
+  (Since 2026-12-01, section 44, a moderator also takes a single comment
+  down on a business's site, with the replies under it, by
+  `/take-down-site-comment`, with no report needed. There is no report
+  of a comment or of a post: Report business stays the one report. A
+  comment on a personal site is out of a moderator's reach as its posts
+  are: `404 comment not found`. 44.3.)
 - The moderators' list holds the 50 oldest open reports and says how
   many are open in all (reading 45).
 - A site says on which day a business becomes anoChecked only while the
@@ -23335,12 +23522,23 @@ through `/get-anopod-profile` as before. 43.3.)
   and its few lines are for every anoPod that has finished its setup.
   Its posts are for its owner and its followers alone:
   `/list-site-posts` answers everybody else `403 not a follower`. 43.5.)
+  (Since 2026-12-01, section 44, how many like a post, whether the
+  caller does, and the comments under it, each with its writer's name:
+  whoever is handed the post. For a post of a personal site that is its
+  owner and whoever follows it at that moment, and each of the five
+  routes of the likes and the comments at the level setup answers
+  everybody else `403 not a follower`, also a pod that still knows the
+  post's id from the time when it followed. Who likes a post: nobody, no
+  route hands it out. 44.1.)
 - Who follows a site: nobody. A site says how many follow it, and a pod
   is told whether it follows a site itself.
   (Since 2026-12-01, section 43, that holds for a business's site. The
   owner of a personal site is handed who follows it and who asks to, by
   `/list-site-followers` and `/list-site-follow-requests`, and can take
   a follower out. Nobody else is handed either list. 43.4.)
+  (Since 2026-12-01, section 44, that stays true of the two lists. But a
+  follower who writes a comment on a personal site is named to the other
+  followers by that comment. 44.1.)
 - A report: the moderators, while it is open, but for a moderator who
   is the person behind the reported business. The pod that sent it is
   told how it was closed. The business is told nothing of a report but
@@ -23358,6 +23556,11 @@ through `/get-anopod-profile` as before. 43.3.)
   since when and who asked, when each post was written and changed, and
   how many pictures it has, with their sizes in pixels and in bytes.
   43.1.)
+  (Since 2026-12-01, section 44, the database also holds, in the clear:
+  who likes which post, for both kinds of site; who wrote a comment
+  under which post, and when; and the text of a comment on a business's
+  site, also after it was deleted or taken down. Ciphertext that this
+  server cannot open: the text of a comment on a personal site. 44.1.)
 
 **The levels.** Ten of the fourteen routes are at the level setup:
 before anything of their own they answer `403 anopod not vouched` to a
@@ -23372,6 +23575,10 @@ answer of a route of the first two levels. An id in a body is 32 bytes
 in hex, in small or capital letters, or in base64, as everywhere
 (`decodeId`). A moment in an answer is an ISO string in UTC with
 milliseconds.
+(Since 2026-12-01, section 44, the level moderator has one more route of
+the sites, `/take-down-site-comment`, the thirteenth of that level,
+which asks for the appointment alone too, and the level setup has five
+more. 44.3.)
 
 ### 41.2 The tables, the counter and the column
 
@@ -23461,6 +23668,9 @@ end. And the `CREATE TABLE` of `site_follows` has one line more again in
 the file, `site_key BYTEA CHECK (octet_length(site_key) BETWEEN 1 AND
 4096)`, after `from_seq`, so that a fresh database and an upgraded one
 have the column in the same place. 43.2.)
+(Since 2026-12-01, section 44, the personal sites block is no longer the
+last thing either: the likes and comments block stands after it, at the
+file's end. 44.2.)
 
 The three tables with `updated_at` each have their trigger,
 `<table>_set_updated_at` (`CREATE OR REPLACE TRIGGER`), which the block
@@ -23530,6 +23740,10 @@ back.
   writes `edited_at` here and puts the new ciphertext in the place of
   the old one there; its owner's delete marks the row here and deletes
   the ciphertext with the pictures. 43.5.)
+  (Since 2026-12-01, section 44, the owner's delete of a personal site's
+  post deletes the comments under it too. The table itself gets no
+  column: a post's two numbers, how many like it and how many comments
+  stand under it, are kept in `site_post_counts`. 44.2 and 44.4.)
 
 **The table `site_post_pictures`**, the pictures of the posts.
 
@@ -23653,6 +23867,10 @@ run after the first at every run of the file, and the first, with its
 (Since 2026-12-01, section 43, the check is widened by three more kinds,
 31 in all (43.4), in the same two places and for the same reason: the
 personal sites block at the file's end has no drop-and-add of its own.)
+(Since 2026-12-01, section 44, the check is widened by two more kinds,
+33 in all (44.5), in the same two places and for the same reason. The
+block at the file's end is now the likes and comments block, and it has
+no drop-and-add of its own either.)
 
 The block is idempotent: `IF NOT EXISTS` and `OR REPLACE`. Run on a
 database that holds business pods, it leaves every row of
@@ -23666,6 +23884,9 @@ columns. 42.2.)
 (Since 2026-12-01, section 43, a database has 61 tables with the
 personal sites block, where it had 58 with the anoBox block;
 `business_pods` keeps its 16 columns. 43.2.)
+(Since 2026-12-01, section 44, a database has 64 tables with the likes
+and comments block, where it had 61 with the personal sites block;
+`business_pods` keeps its 16 columns. 44.2.)
 
 The order of a deploy is the one of 39.8 and 40.8: the schema file
 first, on the database, and only then the code. The code of before this
@@ -23889,6 +24110,12 @@ owner approves or rejects in the owner's own wallet; each of the three
 writes a notification, the first to the owner and the other two to the
 pod that asked. `/unfollow-site` works for both kinds, and tells nobody.
 43.4.)
+(Since 2026-12-01, section 44, a pod that unfollows a personal site
+leaves its likes and its comments behind and can no longer take them
+away: it is no follower then, and each of the five routes of the likes
+and the comments at the level setup answers it `403 not a follower`. The
+site's owner can delete the comments. `/unfollow-site` itself is not
+changed. 44.1.)
 
 The answers of both, in the order they are checked:
 
@@ -23960,6 +24187,12 @@ as base64. Its `body` is an empty text, whatever the post holds, and its
 `/list-anobox` adds more than the two things: `kind` in the `site` of a
 personal site's post, `sealed` on such a post, and `locked` on one in a
 folder whose personal site the pod no longer follows. 43.5 and 43.6.)
+(Since 2026-12-01, section 44, a post has three fields more, from
+`/list-site-posts`, from `/list-anobox` and from the list of a folder
+alike: `likes`, how many pods like it; `comments`, how many comments
+stand under it, replies among them; and `liked`, whether the caller
+likes it. A post that comes `locked` has none of the three. A post that
+its owner is handed with `takenDown: true` has them too. 44.4.)
 
 **POST /list-site-posts** (setup), new. Body `{ anopodId, before, limit
 }`: the site; optionally the running number of a post, for the posts
@@ -24206,6 +24439,12 @@ answered `403 no personal site`, where the table has `403 not a business
 pod`. Its transaction deletes one thing more: the post's row of
 `site_post_texts`, the ciphertext of its text (`deletePostText`). The
 post's row stays, marked, and holds no text. 43.5.)
+(Since 2026-12-01, section 44, the delete of a personal site's post
+deletes one thing more again: the comments under the post, whose rows
+are deleted, and the post's number of comments ends at zero
+(`deletePostComments`). Its likes stay in their table. The delete of a
+business's post is as it was: the comments and the likes under the post
+stay in their tables, and no route reaches them. 44.4.)
 
 **GET /site-post-picture/:postId/:number** (none), new. No session, no
 signature and no body, as a sticker's picture (28.3). `:postId` is a
@@ -24306,6 +24545,13 @@ the list and in the number alike. 42.1.)
 (Since 2026-12-01, section 43, such a pod can also ask to follow a
 personal site: `/request-site-follow` asks for the level setup alone. A
 business pod has no personal site of its own, paid or not. 43.4.)
+(Since 2026-12-01, section 44, the license is read at one more place:
+`/create-site-comment` answers a business pod `403 license not paid` on
+its own site while its license is not paid, for a comment and for a
+reply alike. Its `/delete-site-comment` works: it takes something away
+and writes nothing new. The pod can like, its own posts among them, and
+it can comment on another site. And the likes and the comments of others
+on its site are taken as before. 44.3.)
 
 - A business pod that has never paid gets the same three `403`. It has
   no site, so every reader gets `404 site not found` for it, and its
@@ -24339,6 +24585,11 @@ a personal site: `/report-business` answers `404 site not found` for a
 personal site, and `/take-down-site-post` `404 post not found` for a
 post of one. Nobody can check what a personal site posts, but for the
 pictures' check. 43.1.)
+(Since 2026-12-01, section 44, a moderator can also take a single
+comment down on a business's site, by `/take-down-site-comment`, with
+the replies under it, and nobody is notified. Still no route closes a
+whole site. No take-down reaches a personal site, a comment's neither.
+44.3.)
 
 **POST /report-business** (setup), new. Body `{ anopodId, words }`: the
 business pod, and what is wrong in the caller's own words.
@@ -24526,6 +24777,9 @@ notification's reference (41.9).
   and a post of a business that the moderator is the person behind:
   the route asks neither (read in the code).
 - A moderator cannot take the few lines of a site away, only posts.
+  (Since 2026-12-01, section 44, and single comments, by
+  `/take-down-site-comment`. The few lines stay out of a moderator's
+  reach. 44.3.)
 
 The list of posts tells an owner's delete and a moderator's take-down
 apart by `removed_by` alone: the site's own pod, or another
@@ -24613,6 +24867,11 @@ Four more kinds, twenty-eight in all:
 personal sites': `siteFollowRequest`, to the owner of a personal site
 when a pod asks to follow it, and `siteFollowApproved` and
 `siteFollowRejected`, to the pod that asked. They stand in 43.4.)
+(Since 2026-12-01, section 44, two more kinds, thirty-three in all,
+those of the comments under a site's post: `sitePostCommented`, to a
+site's own pod when somebody else writes a comment under one of its
+posts, and `siteCommentAnswered`, to a comment's writer when the site
+replies to it. They stand in 44.5.)
 
 - Each is written inside the transaction of the event it reports, as
   section 6's are.
@@ -24628,6 +24887,12 @@ when a pod asks to follow it, and `siteFollowApproved` and
   personal site somebody is told: the owner, of a request to follow, and
   the pod that asked, of the approval or the rejection. A removal by the
   owner and an unfollow tell nobody. 43.4.)
+  (Since 2026-12-01, section 44, two more things are told, on both kinds
+  of site: a site's own pod, that somebody else wrote a comment under
+  one of its posts, and a comment's writer, that the site replied to it,
+  each once while its notification is unread. Nobody is told of a like,
+  and nobody of a delete or of a moderator's take-down of a comment,
+  where the take-down of a post tells the business. 44.5.)
 - The four names are in the check on `notifications.kind`, in both
   lists of `db/schema.sql` (41.2), and in `KINDS` of
   `src/notifications/notifications.service.js`, so `kinds` of
@@ -24643,6 +24908,12 @@ when a pod asks to follow it, and `siteFollowApproved` and
   and in `KINDS` too. None of the three goes out by email or to the
   phone. By the plan of that section each leads to a personal site in
   the wallet, and the filter Sites holds them. 43.4.)
+  (Since 2026-12-01, section 44, `kinds` takes a list of 1 to 33 names:
+  the two of the comments under a site's post are in both lists of
+  `db/schema.sql` and in `KINDS` too. Neither goes out by email or to
+  the phone. By the plan of that section each leads to a site in the
+  wallet, and the filter Sites holds them, nine kinds in that group.
+  44.5.)
 
 ### 41.10 The files, what is left as it is, and notes from the build
 
@@ -24673,6 +24944,10 @@ the user's word after the build's report (the notes below).
   `personal.queries.js` and `personal.service.js`, and twenty-one
   routes: the seven of the personal sites are mounted in
   `sites.router.js`, with their handlers in `sites.handlers.js`. 43.7.)
+  (Since 2026-12-01, section 44, the folder has two files more again,
+  `feedback.queries.js` and `feedback.service.js`, and twenty-seven
+  routes: the six of the likes and the comments are mounted in
+  `sites.router.js`, with their handlers in `sites.handlers.js`. 44.6.)
 - `src/app.js`: the sites router, mounted after the license router.
 - `src/business/business-pods.queries.js`: the worked-out columns of a
   row as one function, `workedOutColumns`, with the three months from
@@ -24712,6 +24987,9 @@ the user's word after the build's report (the notes below).
   (Since 2026-12-01, section 43, the personal sites block stands behind
   the anoBox block, at the file's end, behind the comment of the
   function `anobox_newest`. 43.7.)
+  (Since 2026-12-01, section 44, the likes and comments block stands
+  behind the personal sites block, and is the last thing in the file.
+  44.6.)
 - `README.md`, twenty-one places: the opening, which gets one sentence
   and one paragraph; the row of `npm run db:setup`; the sentence on the
   routes that are no `POST`; the rows of the levels none, setup and
@@ -24748,6 +25026,10 @@ far as it is this server's:
   site's posts above it. 42.2.)
 - No sticker, no like and no comment on a post, and no report of a
   single post. Likes and comments are a later plan.
+  (Since 2026-12-01, section 44, that plan is built: a post of a site
+  takes likes and comments, and a comment can be a sticker. A report of
+  a single post or comment stays for later: Report business stays the
+  one report.)
 - No personal sites, and no paying on a business site.
   (Since 2026-12-01, section 43, the personal sites are built. Paying on
   a business site stays a later plan.)
@@ -24760,6 +25042,10 @@ far as it is this server's:
   empties it by hand, in the database.
   (Since 2026-12-01, section 43, on a personal site a moderator can take
   nothing away, no post either. 43.1.)
+  (Since 2026-12-01, section 44, a moderator can take a single comment
+  down on a business's site too, by `/take-down-site-comment`. On a
+  personal site a moderator still takes nothing away, no comment either.
+  44.3.)
 - An upheld report and a take-down cannot be taken back. A wrong
   `upheld` costs a business three months as "pending anoCheck".
 - A post's pictures cannot be changed. `/edit-site-post` changes the
@@ -24805,6 +25091,10 @@ far as it is this server's:
   how many sites a pod follows, or how many reports a pod sends over
   time. The limits that this section has are the hundred posts of a
   site in a day and the one open report of a pod about a business.
+  (Since 2026-12-01, section 44, the sites have one limit more: one pod
+  writes at most 200 comments in 24 hours, over all sites. Nothing
+  limits a pod's likes, how often it reads comments, the comments under
+  one post, or the replies under one comment. 44.3.)
 - No timer runs, and this section adds nothing that a wallet reads
   every five seconds.
   (Since 2026-11-30, section 42, that stays true of this section's
@@ -24833,6 +25123,9 @@ And what the build leaves as it is:
   clause.)
   (Since 2026-12-01, section 43, the personal sites block stands at the
   file's end, and the sentences of 41.2 and of 42.2 each got their
+  clause.)
+  (Since 2026-12-01, section 44, the likes and comments block stands at
+  the file's end, and the sentences of 41.2 and of 43.2 each got their
   clause.)
 - The papers count the routes that hand out data. The sentences that
   now say that two routes are a `GET`, and that two answers are not
@@ -25012,6 +25305,8 @@ The checks of the plan's 1.1, each with what it printed:
   has 58 tables, 42.2.)
   (Since 2026-12-01, section 43, a database made from `db/schema.sql`
   has 61 tables, 43.2.)
+  (Since 2026-12-01, section 44, a database made from `db/schema.sql`
+  has 64 tables, 44.2.)
 - `sites-trial.mjs`, run by `run-sites-trial.sh`: the copy's whole app
   over real HTTP on 127.0.0.1, with two stand-ins for the image
   scanner's servers, of which the redraw stand-in draws a picture again
@@ -25068,6 +25363,7 @@ The checks of the plan's 1.1, each with what it printed:
   - the twenty-eight kinds, and the code of 9e744ff, which refuses a
     new one;
     (Since 2026-12-01, section 43, there are thirty-one kinds, 43.4.)
+    (Since 2026-12-01, section 44, there are thirty-three kinds, 44.5.)
   - the hundred-and-first post of a day, and ten posts at the same
     moment with room for one: one `201` and nine `429`;
   - the same code with the scanner off: a PNG stored as a PNG, and no
@@ -25113,6 +25409,13 @@ The checks of the plan's 1.1, each with what it printed:
   without the personal sites block answers `500` for a person's
   `/list-sites` and for `/list-anobox`; the health page and the status
   answer. 43.2 and 43.7.)
+  (Since 2026-12-01, section 44, 61 tables become 64 with the schema
+  file of that section, the kinds become 33, and the description of such
+  a database has 6,885 lines. The code of section 44 on a database
+  without the likes and comments block answers `500` for
+  `/list-site-posts`, for `/list-anobox`, and for a like, the list of
+  comments and a new comment; the health page and the status answer.
+  44.2 and 44.6.)
 - `count-routes.mjs`: the whole app, loaded with no server
   (`createApp()`, with made-up database settings and a host that does
   not exist), has 138 routes, 4 of them by `GET`. On the code of
@@ -25123,6 +25426,9 @@ The checks of the plan's 1.1, each with what it printed:
   `GET` as before: these 138 and the eight of the anoBox, 42.7.)
   (Since 2026-12-01, section 43, the app has 153 routes, 4 of them by
   `GET` as before: those 146 and the seven of the personal sites, 43.7.)
+  (Since 2026-12-01, section 44, the app has 159 routes, 4 of them by
+  `GET` as before: those 153 and the six of the likes and the comments,
+  44.6.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -25146,6 +25452,9 @@ Beyond 1.1, with nothing kept in the repo:
   (Since 2026-12-01, section 43, with the schema file of that section
   the first number of that look is `61`; `16` and `0` stay. The personal
   sites' own look at the schema is in 43.7.)
+  (Since 2026-12-01, section 44, with the schema file of that section
+  the first number of that look is `64`; `16` and `0` stay. The likes
+  and comments' own look at the schema is in 44.6.)
 - The schema line of the deploy, in the form that stops on a wrong
   file, with the number of this step's `db/schema.sql` (2,412 lines,
   sha256
@@ -25177,6 +25486,15 @@ Beyond 1.1, with nothing kept in the repo:
   one of before section 39 `48` and then `61`: the one schema line of
   the update carries the blocks of sections 39, 40 and 41, the anoBox
   block and the personal sites block. 43.7.)
+  (Since 2026-12-01, section 44, `db/schema.sql` is another file again:
+  2,972 lines, sha256
+  `f45cacf9f975ca10e622a49df30d433a0f55fb633199f662c0c734ad00b3e3c1`,
+  and the schema line of the one update takes that number, until a later
+  plan changes the file again. Against a stand-in that the file of
+  section 43 built it printed `OK`, then `61`, then 777 short lines,
+  then `64` and `masterpodsoftware`, and against one of before section
+  39 `48` and then `64`: the one schema line of the update carries the
+  likes and comments block too. 44.6.)
 - The headers of a picture's answer, read with `curl` on the copy's
   app, on the database that the HTTP trial left: `Content-Type:
   image/jpeg`, `Content-Length`, `X-Content-Type-Options: nosniff`,
@@ -25363,6 +25681,9 @@ are this server's):
   (Since 2026-12-01, section 43, of the plans that the pick names, the
   personal sites are built too. Paying on a business site, likes and
   comments, and the move of pictures to the buckets stay for later.)
+  (Since 2026-12-01, section 44, likes and comments are built too.
+  Paying on a business site and the move of pictures to the buckets stay
+  for later.)
 - The folders (decision 9). The planning chat's pick: "a person makes
   folders by name, and there is none at first. A folder can be renamed
   and deleted, and the posts of a deleted folder go back into the
@@ -25378,6 +25699,10 @@ are this server's):
   (Since 2026-12-01, section 43, that stays true of a new post, which
   still rings nothing. The kinds are thirty-one: the three new ones are
   for a request to follow a personal site and for its answer, 43.4.)
+  (Since 2026-12-01, section 44, that still stays true of a new post,
+  which rings nothing. The kinds are thirty-three: the two new ones are
+  for a comment under a post and for the site's reply to a comment,
+  44.5.)
 - The plan is final (decision 43): "Final as it stands", the user's
   answer to the planning chat's question "Is the anoBox plan final as it
   stands?".
@@ -25410,6 +25735,11 @@ readings 18 and 22 are this server's.
   then handed out with `locked: true`, without its text and its
   pictures. And a follow anew goes by a new request, which a rejected
   and a removed pod can send. 43.4 and 43.6.)
+  (Since 2026-12-01, section 44, such a post comes without `likes`,
+  `comments` and `liked` too. And the pod's own likes and comments stay
+  behind on that site: the pod is no follower, so it can neither take a
+  like back nor delete a comment, `403 not a follower`. The site's owner
+  can delete the comments. 44.1 and 44.4.)
 - Where a follow begins is a number, and the database sets it (reading
   17). 42.2.
 - One more index on `site_posts`, and the anoBox's two reads are
@@ -25449,6 +25779,14 @@ readings 18 and 22 are this server's.
   36).
 - Nobody is told (reading 37). The business learns nothing of what a pod
   does with a post, and not that somebody unfollowed.
+  (Since 2026-12-01, section 44, a pod can like a post and write a
+  comment under it, from its anoBox too, and the site's own pod learns
+  of both. A comment by somebody else writes it a notification,
+  `sitePostCommented`, one while it is unread; the comment stands under
+  the post, with its writer's name; and the number of likes under the
+  post rises, though no route says who likes. Of a move, of a delete
+  from an anoBox and of an unfollow the business still learns nothing.
+  44.1 and 44.5.)
 - The level of all eight routes is setup, as the reads of the sites
   (reading 38).
 - The schema first (reading 41). 42.2 and 42.7.
@@ -25509,6 +25847,12 @@ setup alone.
   unfollow: no notification is written for one. The owner is handed the
   list of the site's followers, though, and the pod is gone from it at
   the next read. 43.4.)
+  (Since 2026-12-01, section 44, the site's own pod, a business's and a
+  person's alike, is told when somebody else writes a comment under one
+  of its posts, by `sitePostCommented`, one unread notification for a
+  post, and a post says how many like it. The three things that the
+  point names stay untold: a move, a delete from an anoBox and an
+  unfollow. 44.5.)
 - This server's database holds it all in the clear: each pod's folders
   with their names, which post each pod moved into which folder or
   deleted from its anoBox, and how far each pod has seen its anoBox.
@@ -25664,6 +26008,9 @@ makes with the table. Every one of the three tables and of their
 columns, the new column of `site_follows` and both functions have their
 `COMMENT ON` in the file. No table has a foreign key, as everywhere. The
 block makes no sequence: the sequences stay three.
+(Since 2026-12-01, section 44, the likes and comments block makes one,
+the file's fourth `CREATE SEQUENCE`: `site_comment_seq`, the counter of
+the comments. 44.2.)
 
 **The column `site_follows.from_seq`**, where a follow begins.
 
@@ -25943,6 +26290,9 @@ give a function of its own these two settings (tried, 42.7).
 (Since 2026-12-01, section 43, a database has 61 tables with the
 personal sites block, where it had 58 with this one, and `site_follows`
 has five columns, where it had four. 43.2.)
+(Since 2026-12-01, section 44, a database has 64 tables with the likes
+and comments block, where it had 61 with the personal sites block;
+`site_follows` keeps its five columns. 44.2.)
 
 The order of a deploy is the one of 39.8, 40.8 and 41.2: the schema file
 first, on the database, and only then the code. The code of before this
@@ -26007,6 +26357,12 @@ and an empty `body`. And a post in a folder whose personal site the
 caller no longer follows has `locked: true` in the place of `sealed`,
 and no pictures; `following` and `canGoBack` are then false, as for a
 business's post. 43.6.)
+(Since 2026-12-01, section 44, every post of the anoBox and of a folder
+has three fields more: `likes`, how many pods like it; `comments`, how
+many comments stand under it, replies among them; and `liked`, whether
+the caller likes it. A post that comes `locked` has none of the three.
+The two lists share the three with a site's own list, so for a
+business's post the fields that they share are nine. 44.4.)
 
 A row of `business_pods` that was changed by hand and has no
 `vouched_at` gets null for `anoCheck`, and no error, as on a site
@@ -26106,6 +26462,18 @@ The route writes nothing. How the two lists are read:
   block locks the same tables whole, the new table `site_post_texts` is
   never locked whole, and both statements still take `anopods`,
   `business_pods` and `site_follows` in that order (tried, 43.7). 43.6.)
+  (Since 2026-12-01, section 44, both statements also read a post's two
+  numbers from `site_post_counts` and the caller's own like from
+  `site_post_likes`, each by its primary key, in the select list and not
+  in the FROM list, as they read the pictures. The schema file never
+  locks those two tables against a reader, so the order of the locks
+  holds: the file with the likes and comments block locks the same
+  tables whole, and both statements still name `anopods`,
+  `business_pods` and `site_follows` in that order. A page of the anoBox
+  and a page of a folder, each sent while a second connection held the
+  locks of an update, waited for it, and it never waited for them
+  (tried, 44.6). Of the three new tables the file locks one against
+  writers, `site_post_comments`, last of all. 44.2 and 44.4.)
 
 The code: `list` and `integerOption` in `src/anobox/anobox.service.js`;
 `listAnoBox`, `listFolderPosts`, `hasFolder` and `seenSeqOf` in
@@ -26481,6 +26849,9 @@ build's report (the notes below).
   (Since 2026-12-01, section 43, the personal sites block stands behind
   the anoBox block, at the file's end, behind the comment of the
   function `anobox_newest`. 43.7.)
+  (Since 2026-12-01, section 44, the likes and comments block stands
+  behind the personal sites block, and is the last thing in the file.
+  44.6.)
 - `README.md`, eleven places: the opening, which gets one paragraph; the
   row of `npm run db:setup`; the row of the level setup; in the
   Endpoints table eight new rows and the rows of `/check-anopod-status`,
@@ -26512,6 +26883,11 @@ they are this server's:
   its posts are still on the site, but the pod is no follower and is
   handed none of them, `403 not a follower`; the ones in its folders are
   handed out with `locked: true`. 43.6.)
+  (Since 2026-12-01, section 44, the pod's likes and its comments are
+  still on the site too, and the pod can no longer take them away: each
+  of the five routes of the likes and the comments at the level setup
+  answers it `403 not a follower`. A post that comes `locked` has no
+  `likes`, `comments` and `liked`. 44.1 and 44.4.)
 - Delete has no trash, and a deleted post cannot be brought back into an
   anoBox. Its row stays in the database for good.
 - A post that cannot go back to the anoBox is kept in its folder alone,
@@ -26534,6 +26910,10 @@ they are this server's:
   functions take it in as they take a business's post. 43.6.)
 - No likes, comments or stickers on a post, and no report of a post from
   an anoBox: a report is sent about a business, from its site (41.7).
+  (Since 2026-12-01, section 44, a post takes likes and comments, in the
+  anoBox as on its site, and a comment can be a sticker. The second half
+  stays: a report is sent about a business, and there is no report of a
+  post.)
 - The number can miss a post by a hair (42.4).
 - The number is counted to 100.
 - Nothing limits how many posts a pod keeps in folders, and a folder has
@@ -26592,6 +26972,8 @@ And what the build leaves as it is:
   (Since 2026-12-01, section 43, the personal sites block stands at the
   file's end, and the sentence of 42.2 on the anoBox block got its
   clause.)
+  (Since 2026-12-01, section 44, the likes and comments block stands at
+  the file's end.)
 - 41.2 and 41.5 say of `seq` that over all sites a later post has a
   higher number. That tells the moment at which a number is taken; it is
   not this step's to change, and the plan's list has no entry for it. In
@@ -26633,6 +27015,10 @@ with the build's report.
 the personal sites block, not this step's, and the one schema line takes
 that file's number. The order stays: the schema file first, then the
 code, then the wallet. 43.7.)
+(Since 2026-12-01, section 44, the last `db/schema.sql` is the file with
+the likes and comments block, and the one schema line takes that file's
+number, until a later plan changes the file again. The order stays: the
+schema file first, then the code, then the wallet. 44.6.)
 
 What the plan left open and how it was decided:
 
@@ -26762,6 +27148,8 @@ The checks of the plan's 1.1, each with what it printed:
   touched, and `scripts/setup-db.sh` was not run.
   (Since 2026-12-01, section 43, a database made from `db/schema.sql`
   has 61 tables, 43.2.)
+  (Since 2026-12-01, section 44, a database made from `db/schema.sql`
+  has 64 tables, 44.2.)
 - `anobox-trial.mjs`, run by `run-anobox-trial.sh`: the copy's whole app
   over real HTTP on 127.0.0.1, and beside it the code of a6ff384 on the
   same database; passkeys from a device made in Node, and requests
@@ -26879,6 +27267,9 @@ The checks of the plan's 1.1, each with what it printed:
   (Since 2026-12-01, section 43, 58 tables become 61 with the schema
   file of that section, `site_follows` has five columns, and the
   description of such a database has 6,625 lines. 43.7.)
+  (Since 2026-12-01, section 44, 61 tables become 64 with the schema
+  file of that section, `site_follows` keeps its five columns, and the
+  description of such a database has 6,885 lines. 44.6.)
 - `equal-trial.mjs`: forty small random worlds of forty pods each, made
   so that the edges meet often. For every pod the count, pages of the
   list, a walk through all pages, the folders with their numbers, each
@@ -26923,6 +27314,13 @@ The checks of the plan's 1.1, each with what it printed:
   `anopods`, `business_pods`, `site_post_pictures`, and then, inside its
   function, `site_follows`, `site_posts`, `anobox_posts`. The count
   takes `site_follows`, `site_posts`, `anobox_marks`.
+  (Since 2026-12-01, section 44, the schema file locks one more table
+  against writers, `site_post_comments`, last of all, and no table more
+  whole. A page of the anoBox and a page of a folder also read
+  `site_post_counts` and `site_post_likes`, in their select lists, which
+  the file never locks against a reader. This trial was not run again;
+  the order of the locks with the likes and the comments is tried in
+  44.6.)
 - `count-routes.mjs`: the whole app, loaded with no server
   (`createApp()`, with made-up database settings and a host that does
   not exist), has 146 routes, 4 of them by `GET`. On the code of
@@ -26931,6 +27329,9 @@ The checks of the plan's 1.1, each with what it printed:
   planning chat's kept print, byte for byte.
   (Since 2026-12-01, section 43, the app has 153 routes, 4 of them by
   `GET` as before: those 146 and the seven of the personal sites, 43.7.)
+  (Since 2026-12-01, section 44, the app has 159 routes, 4 of them by
+  `GET` as before: those 153 and the six of the likes and the comments,
+  44.6.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -26953,6 +27354,9 @@ Beyond 1.1, with nothing kept in the repo:
   file of that section the first two numbers of such a look are `61` and
   `5`; the index and the two functions stay as they are. The personal
   sites' own look at the schema is in 43.7.)
+  (Since 2026-12-01, section 44, on a database that has had the schema
+  file of that section the first number of such a look is `64`; the `5`,
+  the index and the two functions stay as they are. 44.6.)
 - The schema line of the deploy, in the form that stops on a wrong file,
   with the number of this step's `db/schema.sql` (2,687 lines, sha256
   `f9d4a7b3c42b44128265bf80a0faa298597bc458b65a6cc29207be52ae627b53`),
@@ -26976,6 +27380,14 @@ Beyond 1.1, with nothing kept in the repo:
   `masterpodsoftware`, and against one of before section 39 `48` and
   then `61`: the one schema line of the update carries the personal
   sites block too. Afterwards `site_follows` had five columns. 43.7.)
+  (Since 2026-12-01, section 44, `db/schema.sql` is another file again:
+  2,972 lines, sha256
+  `f45cacf9f975ca10e622a49df30d433a0f55fb633199f662c0c734ad00b3e3c1`.
+  Against a stand-in that the file of section 43 built its schema line
+  printed `OK`, then `61`, then 777 short lines, then `64` and
+  `masterpodsoftware`, and against one of before section 39 `48` and
+  then `64`: the one schema line of the update carries the likes and
+  comments block too. 44.6.)
 - A look of the build's own at what the count reads, after the second
   read (below): on a scratch database that held the schema file and
   nothing else, in a transaction that was rolled back, with no row of
@@ -27119,6 +27531,15 @@ kinds of site, and one new file that encrypts a picture with Node's own
 AI server's program, the validators, the doormen, the signing servers
 and the keyholders are not changed. Nothing above this section changes
 except the items in 43.7.
+(Since 2026-12-01, section 44, the first of those two plans is built:
+every post of a site, a personal site's among them, takes likes and
+comments. The site's owner and its followers can like a post and write a
+comment under it. The words of a comment are encrypted too, in the
+wallet of whoever writes it, which can be a follower's, under the site's
+text key, and opened in the wallets of the owner and of the other
+followers: this server stores them and cannot read them. Paying on a
+business site stays to come, and everything still goes out as one
+update. This server's part is section 44.)
 
 ### 43.1 What a personal site is, and what was decided
 
@@ -27181,6 +27602,10 @@ this server's):
   and its posts in the anoBox. Likes, comments and stickers come with
   the next plan, for both kinds of site. Paying touches no personal
   site. A personal site gets no report. The user: "1. Sounds good"
+  (Since 2026-12-01, section 44, that plan is built: every post of a
+  site, a business's and a personal site's alike, takes likes and
+  comments, and a comment can be a sticker. The rest of the point stays.
+  Section 44.)
 - Where personal sites are found (decision 10). The planning chat's
   pick: a list of their own beside the businesses', with its own search
   by name and username. The user: "2. Sounds good" 43.3.
@@ -27207,14 +27632,29 @@ not objected to (the plan's decisions 13 to 18):
   takes the few lines down, as on a business's site.
 - What this server sees (16): who follows whom, who asked, and when. It
   has each picture in the clear for the seconds of the check.
+  (Since 2026-12-01, section 44, this server also sees who likes which
+  post, and who wrote a comment under which post, when, and how many
+  bytes it has. It cannot read the text of a comment on a personal site.
+  44.1.)
 - Removing a follower does not change the site's key (17). This server
   stops handing that pod the posts, and that is what keeps it out. The
   pod keeps what it has read. The address of a picture that it saw still
   hands out the encrypted bytes, and the pod once held the key that
   opens them.
+  (Since 2026-12-01, section 44, the same holds for the likes and the
+  comments. A post's id is no secret, and a removed pod still knows the
+  ids of the posts that it was handed. So each of the five routes of the
+  likes and the comments at the level setup asks, for a post of a
+  personal site, whether the caller is the site's owner or follows it at
+  that moment, and answers everybody else `403 not a follower`. The
+  removed pod leaves its likes and its comments behind and can no longer
+  delete them; the owner can delete the comments. 44.1.)
 - A site cannot be deleted once it is made (18). A pod that is removed
   is not told, and can ask again. A business pod has no personal site,
   and can ask to follow one. Nobody but the owner is handed who follows.
+  (Since 2026-12-01, section 44, that stays true of the list of
+  followers. But a follower who writes a comment is named to the other
+  followers by that comment. 44.1.)
 
 The plan's own readings, as far as they are this server's. None of them
 is the user's word. Four were put to the user with the draft for a yes
@@ -27327,16 +27767,33 @@ sites changes the pod's.
   setup, a business pod among them.
 - The posts, texts and pictures: the site's owner and its followers.
   `/list-site-posts` answers everybody else `403 not a follower`.
+  (Since 2026-12-01, section 44, how many like a post, whether the
+  caller does, and the comments under it, each with its writer's name:
+  the site's owner and whoever follows it at that moment too, `403 not a
+  follower` for everybody else. Who likes a post: nobody. 44.1.)
 - Who asks to follow, and who follows: the owner alone.
+  (Since 2026-12-01, section 44, that stays true of the two lists. But a
+  follower who writes a comment is named to the other followers by that
+  comment. 44.1.)
 - A picture's encrypted bytes: whoever has the picture's address, with
   no anoPod. They open only with the site's secret. An address is the
   post's id and a number; a post's id is 32 random bytes, and only the
   lists that the owner and the followers are handed name it.
+  (Since 2026-12-01, section 44, a post's id is named in one place more:
+  a notification of the kind `sitePostCommented` has it as its
+  reference. That one goes to the site's own pod, so it reaches nobody
+  new. What the point leans on stays: a post's id keeps nobody out, and
+  each of the routes of the likes and the comments asks for itself
+  whether the caller follows at that moment. 44.1 and 44.5.)
 - A pod that was removed or that unfollowed: nothing new. What its
   wallet showed it, it has seen. Of a post that it moved into a folder
   it is still handed that the post is there, and when it was written and
   changed, and the post is gone from the folder once its owner deletes
   it (43.6).
+  (Since 2026-12-01, section 44, its likes and its comments stay on the
+  site, and it can no longer take them away. A post in one of its
+  folders that comes locked has no `likes`, `comments` and `liked`. 44.1
+  and 44.4.)
 - A post's running number goes to every reader of a post, as before
   (41.1). All posts take their numbers from one counter, and
   `/mark-anobox-seen` answers the highest number there is (42.4). So any
@@ -27354,6 +27811,10 @@ picture of a new post, here, at the redraw server and at the AI server,
 while the picture check runs. It cannot read a post's text, and it
 cannot open a stored picture or a wrapped copy of a site's secret: it
 holds no secret half of any site's key.
+(Since 2026-12-01, section 44, in the clear in its database too: who
+likes which post, and who wrote a comment under which post, when, and
+how many bytes it has. And it cannot read a comment's text, which
+arrives as ciphertext, `sealed`, 29 to 4,028 bytes. 44.1.)
 
 **The levels.** All seven new routes are at the level setup: before
 anything of their own they answer `403 anopod not vouched` to a pod
@@ -27418,6 +27879,9 @@ deletes what belongs together. The block makes no sequence, no function,
 and no index or trigger on a table of before. This part tells
 `personal_sites` and the column; `site_follow_requests` is in 43.4 and
 `site_post_texts` in 43.5.
+(Since 2026-12-01, section 44, the personal sites block is no longer the
+last thing in the file: the likes and comments block stands behind it.
+44.2.)
 
 **The site's key.** When a person makes a site, the person's wallet
 makes a key pair of X25519 with ML-KEM-1024, the pair that a dispute
@@ -27448,6 +27912,12 @@ for that pod's whole life, as a room's key does. A follower holds what
 it takes to write a text too, since the texts' key comes from the
 secret; what stops a follower from posting is this server, which takes a
 post from the site's own pod alone.
+(Since 2026-12-01, section 44, a follower's wallet does write with that
+key now: a comment under a post of a personal site is encrypted by its
+writer's wallet under the site's text key, and this server takes one
+from the site's owner and from whoever follows at that moment. A post,
+and a reply to a comment, it still takes from the site's own pod alone.
+44.3.)
 
 **The table `personal_sites`**, one row for each personal site.
 
@@ -27489,6 +27959,10 @@ post from the site's own pod alone.
 - The site's key itself never changes. A pod that was taken out is kept
   out by this server, which hands it no post of the site any more
   (43.5).
+  (Since 2026-12-01, section 44, this server keeps such a pod out of the
+  likes and the comments as well: each of the five routes at the level
+  setup answers it `403 not a follower`, though it still knows the
+  posts' ids. 44.1.)
 - `/get-site` hands a follower its own copy, as `siteKey` (43.3), and
   `/list-anobox` hands it beside the posts, in `siteKeys` (43.6).
 
@@ -27513,6 +27987,9 @@ tables with it, where it had 58; `site_follows` has five columns, where
 it had four; and the check of the notifications' kinds takes 31, where
 it took 28 (43.7 has it as tried). The block does not touch
 `business_pods`, which keeps its 16 columns.
+(Since 2026-12-01, section 44, with the likes and comments block, which
+stands behind this one, a database has 64 tables and the check takes 33
+kinds; the five columns of `site_follows` stay. 44.2.)
 
 Why the ciphertext of a text has a table of its own and is no column of
 `site_posts`, and why an encrypted picture keeps to the 600,000 bytes of
@@ -27901,6 +28378,9 @@ the approval. The one approved last comes first. 50 unless `limit` says
 another number; `offset` skips that many. Only a personal site's owner
 is handed its followers: a business's site says how many follow it and
 never who (41.1). The route writes nothing.
+(Since 2026-12-01, section 44, that stays true of this list. But a
+follower who writes a comment on the site is named to the other
+followers by that comment. 44.1.)
 
 **POST /remove-site-follower** (setup), new. Body `{ anopodId }`: a pod
 that follows the caller's own personal site.
@@ -27925,6 +28405,11 @@ The answers, in the order they are checked:
   opened secret until its session ends, and the pod keeps what it has
   read. The address of a picture that it saw still hands out the
   encrypted bytes. What keeps the pod out from then on is this server.
+  (Since 2026-12-01, section 44, a removed pod leaves its likes and its
+  comments behind and can no longer delete them: each of the five routes
+  of the likes and the comments at the level setup answers it `403 not a
+  follower`. The owner can delete the comments. This route is not
+  changed. 44.1.)
 - The pod can ask to follow again, and the owner can reject again.
 
 **POST /follow-site** and **POST /unfollow-site** (setup; 41.4), with a
@@ -27941,6 +28426,11 @@ personal site.
   Nobody is told. By the plan the wallet asks once in its confirmation
   box before it sends an unfollow of a personal site, and says there
   that following again takes a new request.
+  (Since 2026-12-01, section 44, a pod that unfollows a personal site
+  leaves its likes and its comments behind and can no longer delete
+  them. By the plan of that section the wallet's confirmation box says
+  so, so that comments which should not stay are deleted first. This
+  route is not changed. 44.1.)
 
 **The three kinds of notification.** Three more kinds, thirty-one in
 all:
@@ -27970,6 +28460,12 @@ all:
   four kinds of the security alerts (section 25). All three are polled.
 - By the plan the wallet's Notifications page puts the three into its
   filter Sites, with the four of 41.9. That is the wallet's step.
+  (Since 2026-12-01, section 44, 33 kinds, `kinds` takes a list of 1 to
+  33 names, and nine kinds in the wallet's filter Sites. The two new
+  kinds, `sitePostCommented` and `siteCommentAnswered`, are written
+  inside the transaction of their event and are polled, as these three
+  are. Other than these three, neither is written for every event: each
+  is written once while it is unread. 44.5.)
 
 **The order of the writes.** A run of `db/schema.sql` locks tables one
 after the other and holds each lock until the run ends: against reads
@@ -27989,6 +28485,16 @@ approval deleted the request's row and then wrote the notification: with
 it, PostgreSQL ended an approval that met an update half-way, and the
 answer was a `500`. The planning chat's trial found it, and its parts L
 and L2 hold the order now (43.7).
+(Since 2026-12-01, section 44, the schema file locks one more table
+against writers, `site_post_comments`, which has three indexes: last of
+all, behind these six. The two other new tables, `site_post_likes` and
+`site_post_counts`, have no trigger and no index but their primary key,
+on purpose, so that the file does not lock them against writers. A
+comment's transaction writes `notifications` first of the tables that
+the file locks, then locks its post's row of `site_posts`, and writes
+`site_post_comments` last; and `/delete-site-post` now deletes the
+comments under a personal site's post after the post's text. 44.3 and
+44.4.)
 
 A read is held to the file's order too. A statement of
 `src/sites/personal.queries.js` that reads `anopods` and `site_follows`
@@ -28051,6 +28557,10 @@ site: the form of 41.5 with one field more.
   createdAt, editedAt, takenDown, sealed }
 ```
 
+(Since 2026-12-01, section 44, three fields more: `likes`, how many pods
+like the post; `comments`, how many comments stand under it, replies
+among them; and `liked`, whether the caller likes it. 44.4.)
+
 - `sealed` is the ciphertext of the text, as base64. `body` is an empty
   text.
 - `pictures` names each picture by its number, with the width and the
@@ -28084,6 +28594,13 @@ The answers, in the order they are checked:
 - Who is handed a personal site's posts is this route's check, a read of
   the caller's row of `site_follows` (`isFollower`). The statement that
   reads the posts hands out whatever site it is asked for.
+  (Since 2026-12-01, section 44, this route's check is no longer the one
+  place that keeps a personal site's posts to its owner and its
+  followers. Each of the five routes of the likes and the comments at
+  the level setup names a post or a comment under one, and a post's id
+  is no secret: each asks for itself, through `isFollower` too, whether
+  the caller is the site's owner or follows it at that moment, and
+  answers everybody else `403 not a follower`. 44.1.)
 - A post that its owner deleted is in nobody's list, as for a business's
   site.
 
@@ -28244,6 +28761,12 @@ database, and a deleted post of a personal site keeps nothing of its
 text and nothing of its pictures (the plan's reading 11). From then on
 no route hands the post out, it is gone from every anoBox and every
 folder (43.6), and its pictures' addresses answer `404`.
+(Since 2026-12-01, section 44, the delete also deletes the comments
+under the post: their rows are deleted, as the row of every comment on a
+personal site that goes away, and the post's number of comments ends at
+zero. Before it touches the post's row, the transaction now reads
+whether the post is the caller's own and stands, and takes the post's
+row of `site_post_counts`. The post's likes stay in their table. 44.4.)
 
 **GET /site-post-picture/:postId/:number** (none; 41.5), for both kinds.
 No session, no signature and no body, as before. For a picture of a
@@ -28277,6 +28800,10 @@ that removes a post for a moderator leaves such a post aside
 `/report-business` answers `404 site not found` for a personal anoPod's
 id, as it did before: it asks for a business's site alone. Neither
 route's code in `src/sites/reports.service.js` is changed.
+(Since 2026-12-01, section 44, there is a second take-down, of a single
+comment, by `/take-down-site-comment`, and it is for a business's site
+alone: a comment on a personal site is out of a moderator's reach as its
+posts are, `404 comment not found`. 44.3.)
 
 The code: `list`, `create`, `createPersonal`, `decodePictures`,
 `scanPictures`, `edit`, `editPersonal`, `decodeSealed`, `remove` and
@@ -28332,6 +28859,9 @@ that is locked has `locked` in the place of `sealed`.
   are false, as for a business's post of a site that the caller no
   longer follows. The caller is still handed that the post is there, the
   site it is on, and when it was written and changed.
+  (Since 2026-12-01, section 44, a post of the anoBox and of a folder
+  has `likes`, `comments` and `liked` too, and a post that comes
+  `locked` has none of the three. 44.4.)
 - In the anoBox's own list every post is of a site that the caller
   follows, so no post is locked there.
 
@@ -28354,6 +28884,10 @@ the anoBox, are as they were.
   when a page opens, and nothing that is asked on a timer. The plan
   leaves it so (its reading 16) and holds a line for the list of things
   to do after production.
+  (Since 2026-12-01, section 44, every post of such an answer has three
+  fields more, 37 to 39 bytes for each post: the answer of twenty
+  business posts had 8,665 bytes in this section's trial. Nothing of it
+  is asked on a timer, as before. 44.4.)
 - The status poll of every five seconds is not changed: no new field,
   and the count behind `anoBoxNew` is the function of before.
 
@@ -28386,6 +28920,13 @@ the anoBox, are as they were.
   `business_pods` first, and reads `site_follows`, for the wrapped copy
   and inside the function, after them; a folder's list names the three
   in that order too.
+  (Since 2026-12-01, section 44, the order of the locks still holds.
+  Both lists also hand out each post's two numbers and the caller's own
+  like, read from `site_post_counts` and `site_post_likes` in the select
+  list, by their primary keys; the schema file never locks those two
+  tables against a reader. The file with the likes and comments block
+  locks one more table against writers, `site_post_comments`, last of
+  all, and no table more whole. 44.2 and 44.4.)
 
 **What follows by itself**, as in 42.1:
 
@@ -28397,6 +28938,12 @@ the anoBox, are as they were.
 | the owner deletes a post | the post is gone from every anoBox and every folder at the next read |
 | a pod unfollows, or the owner removes it | the site's posts are gone from the pod's anoBox, because the follow's row is gone; the ones in folders stay there, locked |
 | the owner approves the pod again | the posts in its folders open again. In the anoBox it gets what is posted from then on; a post in a folder that was written before the new follow cannot go back to the anoBox (42.6) |
+
+(Since 2026-12-01, section 44, the owner's delete of a post deletes the
+comments under it too. A pod that unfollows, or that the owner removes,
+leaves its likes and its comments on the site and can no longer take
+them away. A post that stays in a folder, locked, has no `likes`,
+`comments` and `liked`. 44.1 and 44.4.)
 
 - A mark, a move into a folder, a move back and a delete from the anoBox
   work for a personal site's post as for a business's (42.4 to 42.6). A
@@ -28473,6 +29020,10 @@ build's report (the notes below).
 - `src/sites/sites.router.js` and `src/sites/sites.handlers.js`: the
   seven routes, twenty-one in the folder, and the type of a locked
   picture's answer.
+  (Since 2026-12-01, section 44, the folder `src/sites/` has
+  twenty-seven routes and two files more, `feedback.queries.js` and
+  `feedback.service.js`; the six new routes stand in these two files
+  too. 44.6.)
 - `src/anobox/anobox.queries.js` and `src/anobox/anobox.service.js`: the
   two lists take a business's row as optional, read a post's ciphertext
   and the caller's own follow, and answer `{ posts, siteKeys }`. The two
@@ -28495,6 +29046,8 @@ build's report (the notes below).
 - `db/schema.sql`, fifteen places: the personal sites block at the end,
   behind the comment of the function `anobox_newest`, and the fourteen
   that 43.2 lists.
+  (Since 2026-12-01, section 44, the likes and comments block stands
+  behind the personal sites block, at the file's end. 44.6.)
 - `README.md`, twenty-eight places: the opening, which gets one
   paragraph; the line of Node.js under Requirements; the row of `npm run
   db:setup`; one sentence behind the sentence on the routes that are no
@@ -28524,6 +29077,9 @@ server's:
 
 - No likes, comments or stickers on a post, of either kind of site: the
   next plan. No paying on a business site.
+  (Since 2026-12-01, section 44, every post of a site, of either kind,
+  takes likes and comments, and a comment can be a sticker: section 44.
+  Paying on a business site stays for later.)
 - No report and no take-down of anything on a personal site (decision
   13). Nobody can check what a personal site posts, but for the
   pictures' check.
@@ -28546,6 +29102,13 @@ server's:
 - No notification and no sound for a new post, as in 42.1.
 - Nobody but the owner is handed who follows a personal site, and a
   follower is not handed who else follows.
+  (Since 2026-12-01, section 44, that stays true of the list of
+  followers, and no route hands out who likes a post. But whoever is
+  handed a personal site's post is handed the comments under it, each
+  with its writer's name: so a follower learns from the comments who
+  some of the other followers are or were. By the plan of that section
+  the line under the wallet's comment box says so before a comment is
+  sent. 44.1.)
 - Any pod that has finished its setup can see that some post was
   written, a personal site's among them, by the one counter that all
   posts share (43.1). It learns neither whose nor of which kind.
@@ -28588,6 +29151,9 @@ server's:
   site. The limits that this section has are the one open request of a
   pod for a site, the hundred posts of a site in a day, and the one site
   of a pod.
+  (Since 2026-12-01, section 44, the sites have one limit more, for both
+  kinds of site: one pod writes at most 200 comments in 24 hours, over
+  all sites. Nothing limits a pod's likes. 44.3.)
 - No timer runs, and this section adds nothing that a wallet reads every
   five seconds.
 
@@ -28609,6 +29175,8 @@ And what the build leaves as it is:
   `db/schema.sql` keep their words. The sentences of 41.2 and of 42.2
   each got their clause. The personal sites block now stands at the
   file's end.
+  (Since 2026-12-01, section 44, the likes and comments block stands at
+  the file's end now, and the sentence of 43.2 got its clause.)
 - `package.json` still says `"node": ">=22"` under `engines`. This
   server needs Node 24.7.0 or newer since this section, and the README
   says so; the plan leaves `package.json` as it is.
@@ -28655,6 +29223,12 @@ sections 39 to 42: one schema line, with the number of the last
 `db/schema.sql`, which is this step's file until a later plan changes it
 again, and one restart of each server. The list of steps, each with what
 it prints when right, came with the build's report.
+(Since 2026-12-01, section 44, the first of those two plans is built:
+the likes and the comments, section 44. Paying on a business site is
+still to come, and the one update stays. And a later plan has changed
+the schema file again: the last `db/schema.sql` is the file with the
+likes and comments block, until the next plan changes it. The order
+stays: the schema file first, then the code, then the wallet. 44.6.)
 
 What the plan left open and how it was decided:
 
@@ -28817,6 +29391,8 @@ The checks of the plan's 1.1, each with what it printed:
   the copy's `db/schema.sql` has 61 tables, and one from the file of
   df13fb0 has 58. This Mac's own PostgreSQL on port 5432 was not
   touched, and `scripts/setup-db.sh` was not run.
+  (Since 2026-12-01, section 44, a database made from the file with the
+  likes and comments block has 64 tables. 44.6.)
 - `personal-trial.mjs`, run by `run-personal-trial.sh`: the copy's whole
   app over real HTTP on 127.0.0.1, with a second copy for the image
   scanner switched on and two stand-ins for the scanner's servers, and
@@ -28886,6 +29462,9 @@ The checks of the plan's 1.1, each with what it printed:
   notifications and the folders answered; the list of sites and the
   anoBox answered `500`. What else fails there is read in the code
   (43.2).
+  (Since 2026-12-01, section 44, with the likes and comments block 61
+  tables become 64, the check takes 33 kinds, and the description of
+  such a database has 6,885 lines. 44.6.)
 - `lock-trial.mjs`: what this server encrypts, the wallet's own code
   opens, and nothing else does. 26 lines "ok", and the last line "all of
   it held (v24.22.0)". For 0, 1, 51,000 and 600,000 bytes this server's
@@ -28914,6 +29493,9 @@ The checks of the plan's 1.1, each with what it printed:
   follow. What grew is the answer: 7,861 bytes for twenty business posts
   with the code of df13fb0, 7,885 with this section's code, and 44,354
   when ten of the twenty are of ten personal sites.
+  (Since 2026-12-01, section 44, every post of an answer has three
+  fields more: 8,625 bytes for twenty business posts with the code of
+  section 44 while no post has a like or a comment. 44.4.)
 - The trials of the two plans before, against this step's code. The
   anoBox plan's (`anobox-trial.mjs`): 135 of its 141 checks as that plan
   keeps them. The six that differ are the six that the tools'
@@ -28927,6 +29509,10 @@ The checks of the plan's 1.1, each with what it printed:
   change for a personal anoPod (43.1); and three checks about that
   trial's "code of before". No other line of either print has another
   verdict than in the kept prints.
+  (Since 2026-12-01, section 44, against the code of section 44 the same
+  lines of those two trials differ and one more of each: a database has
+  64 tables, and a post of the two lists has `likes`, `comments` and
+  `liked`. 44.6.)
 - `count-routes.mjs`: the whole app, loaded with no server
   (`createApp()`, with made-up database settings and a host that does
   not exist), has 153 routes, 4 of them by `GET`. On the code of
@@ -28936,6 +29522,8 @@ The checks of the plan's 1.1, each with what it printed:
   /list-site-followers`, `POST /reject-site-follow`, `POST
   /remove-site-follower` and `POST /request-site-follow`, and none of
   the 146 is missing.
+  (Since 2026-12-01, section 44, 159 routes, 4 of them by `GET`: these
+  153 and the six of the likes and the comments. 44.6.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -28955,6 +29543,9 @@ Beyond 1.1, with nothing kept in the repo:
   copy on a database of before gave `{"error":"bad request shape"}` too:
   that look asks no table, so it tells the code and not the schema,
   which the look before it tells.
+  (Since 2026-12-01, section 44, on a database that has had the schema
+  file with the likes and comments block the first and the last number
+  of such a look are `64` and `33`. 44.6.)
 - The schema line of the deploy, in the form that stops on a wrong file,
   with the number of this step's `db/schema.sql` (2,827 lines, sha256
   `24197a027cae1ab546c1a8b083b0f4f91d426e7a58a839d864a3e8008c34441c`),
@@ -28971,6 +29562,13 @@ Beyond 1.1, with nothing kept in the repo:
   16, the three new tables were that plain role's own, the check took 31
   kinds, and the two functions of the anoBox were as they were, each
   with its two settings.
+  (Since 2026-12-01, section 44, `db/schema.sql` is another file again:
+  2,972 lines, sha256
+  `f45cacf9f975ca10e622a49df30d433a0f55fb633199f662c0c734ad00b3e3c1`.
+  Its schema line printed `OK`, then `61`, then 777 short lines, then
+  `64` and `masterpodsoftware` against a stand-in that this section's
+  file built, and the check then took 33 kinds: the one schema line of
+  the update carries the likes and comments block too. 44.6.)
 
 The checks of 1.1 ran first on the code alone, before the papers were
 written, and the plan's lines and the schema line right after them. The
@@ -29055,3 +29653,1515 @@ clauses and the eight comments that came on the user's word, were read
 by the build alone. The second reader ran no trial, did not read Node's
 documentation, the tried copy's patch or the wallet's part of the plan,
 and read sections 2 to 40 of this file by word alone.
+
+## 44. Likes and comments (2026-12-01)
+
+Design settled 2026-11-27 in the design talk of the business pods
+addition, and on 2026-12-01 in a planning chat of its own, and written
+as a plan (`~/Desktop/Z-TestNet/forclaude/likes-and-comments-plan-1.md`,
+FINAL, 2026-12-01, on the user's word "Yes to all four"). The work note
+of the plan is
+`~/Desktop/Z-TestNet/forclaude/notes/project-likes-and-comments-plan.md`.
+It is plan 9 of that addition, whose design is
+`~/Desktop/Z-TestNet/forclaude/business-pods-proposal-1.md`; its part 10
+has the user's sentences on likes and comments. Where the plan differs
+from that file, the plan's part "Decided" says so, and the file is not
+changed. What it is: every post of a site takes likes and comments, on a
+business's site, on a personal site and in the anoBox alike. A pod likes
+a post once and can take the like back. A comment is a text of up to
+1,000 characters, or a sticker. Its writer can delete it. The site's own
+pod, a business or a person, can delete every comment on its site and
+reply to each, and a reply stands under its comment. A moderator can
+take a comment down on a business's site. On a business's site every
+anoPod whose setup is complete can like and comment. On a personal site
+the owner and the followers can, and a comment's words are encrypted in
+the writer's wallet, as a post's are: this server stores them and cannot
+read them. The site's pod is told once that a post has new comments, and
+a writer is told once that the site replied. The user, 2026-11-27:
+"Sites post will also need to be able to receive feedback, comments,
+likes, add stickers, like in the chats." And: "The business pod should
+be able to delete comments and reply to comments." Two steps: this
+server (this section, step 1) and the wallet (its spec, step 2: one new
+component, which the three pages that show a post put under each post,
+six new calls, and the two notifications). The wallet's step is built
+after this one: its walk needs this server's code. The plan has no step
+for the papers outside the two programs: by the user's word they wait
+for one job after the deploy (decision 18, below). Nothing of the plan
+goes live alone. By the user's word one more plan is built first, paying
+on a business site, and then everything of the addition goes out as one
+update. The plan's section 5 has this plan's part of that deploy, and
+44.6 has this step's. What this server gets: three new tables and one
+new counter, six new routes, two more kinds of notification, three more
+values on each post of the three lists of posts, and one thing that is
+new to its database, an advisory lock of PostgreSQL in a comment's
+transaction. No new setting and no new npm package. The wallet's own
+server, the redraw program, the AI server's program, the validators, the
+doormen, the signing servers and the keyholders are not changed. Nothing
+above this section changes except the items in 44.6.
+
+### 44.1 A like, a comment and a reply, and who reaches a post
+
+Decided by the user (the plan's decisions 1 to 8 and 18):
+
+- Likes, comments and stickers, for both kinds of site at once (decision
+  1): "Sites post will also need to be able to receive feedback,
+  comments, likes, add stickers, like in the chats." And the pick of the
+  plan before, which section 43 has as its decision 9: "Likes, comments
+  and stickers come with the next plan, for both kinds of site at once."
+  The user: "1. Sounds good"
+- The site's pod deletes comments and replies to them (decision 2): "The
+  business pod should be able to delete comments and reply to comments."
+  44.3.
+- Complaints come later (decision 3): "Complaints we'll deal with
+  later." So nothing of this section takes a report of a single post or
+  comment.
+- The order of the work (decision 4): "Let's go ahead and knock the rest
+  out so we're done.  After doing home screen, personal sites, likes and
+  comments and paying on a business site, then we'll deploy." And on
+  2026-12-01: "Let's start a fresh chat to plan out the two remaining
+  parts of this gigantic series.  We still have likes and comments left,
+  and then business sites accepting payments." So this plan is built and
+  not deployed. And no line of the design is deleted: "Wait, don't go
+  deleting any lines now."
+- The planning chat's first message put four questions, each with its
+  pick. The user's answer to all of them, on 2026-12-01: "Yes to all
+  four". The four picks are decisions 5 to 8.
+- What is left out (decision 5). A comment cannot be changed, only
+  deleted. A comment takes no like and no picture. Nobody but the site's
+  owner replies; everybody else writes a new comment. Nobody is shown
+  who liked a post, only how many did.
+- Who can like and comment on a business's site (decision 6): everybody
+  whose setup is complete, since everybody can read the site. Not the
+  followers alone.
+- A notification for a comment (decision 7). The owner gets one
+  notification when a post gets new comments: one row for a post until
+  the owner has opened the Notifications page, not one row for each
+  comment. A writer gets one when the owner answers their comment. A
+  like makes no notification. 44.5.
+- Moderators (decision 8). A moderator can take a comment down on a
+  business's site. A single comment gets no Report button: Report
+  business stays the one report (41.7). On a personal site nobody but
+  the owner can delete a comment of somebody else, as nobody but the
+  owner can take a post away there. 44.3.
+- No step for the papers outside the two programs, and a build asks
+  nothing about lines that the plan does not name (decision 18). The
+  user, on 2026-12-01, while the plan was written: "Leave the last step
+  out of each plan: no build step for the papers outside the two
+  programs, the production pages included." And: "The build steps for
+  the masterpod and the wallet stay as they are, with their own papers.
+  After a build, do not ask me about comments or sentences of the papers
+  that the plan does not name: list them in the step's note and leave
+  them as they stand." And: "All other papers wait for one job after the
+  deploy." 44.6 has what this build listed and left.
+
+Told in the planning chat's first message before it asked anything, and
+not objected to (the plan's decisions 9 to 17, as far as they are this
+server's):
+
+- What this server sees on a personal site (9): who liked which post,
+  and who commented on which post and when. It cannot read a comment's
+  words.
+- A comment on a business's site is public (10). Every anoPod that is
+  handed the post can read it, with the writer's name, username and
+  picture. Nothing checks a comment's words before it stands, as nothing
+  checks a post's words. A comment has no picture.
+- A comment on a personal site (11) can be read by every follower of
+  that site, also by one who is approved later. It stays when its writer
+  unfollows or is removed, and then only the owner can delete it.
+- A sticker is a whole comment, and a post itself has none (12), as a
+  sticker is a whole message in a chat (41.1, the reading 24 of that
+  plan).
+- The owner of a personal site deletes and replies as a business does
+  (13).
+- The comments are handed out the newest first, twenty at a time, and a
+  reply stands under its comment (14). Deleting a comment takes its
+  replies with it.
+- The numbers (15). A comment has up to 1,000 characters. One pod writes
+  up to 200 comments in 24 hours, over all sites. A like has no limit:
+  it is one row for a pod and a post.
+- A business whose license is not paid (16) cannot reply, as it cannot
+  post. It can still delete, and people can still like and comment on
+  its site.
+- Which program does what (17). Every list of posts brings three more
+  values for each post. Nothing new travels every five seconds, and
+  comments travel only when a person asks for them. A post's two numbers
+  are kept in a small row of their own. A comment on a personal site is
+  encrypted by the writer's wallet under the site's text key. A post's
+  id is no secret, so for a personal site's post every request asks by
+  itself whether the caller is the owner or a follower at that moment.
+  `replyTo` is taken from the site's own pod alone.
+
+The plan's own readings, as far as they are this server's. None of them
+is the user's word. Three were put to the user with the draft for a yes
+or a no (below); the others were told with the draft, and the plan
+became final with them in it.
+
+- This server keeps a comment that is deleted or taken down on a
+  business's site (reading 1): its row stays, with its text, marked with
+  the moment and with the pod that removed it. 44.2.
+- On a personal site a comment that goes away is deleted, its row with
+  its ciphertext (reading 2). 44.2.
+- The likes, the comments and a post's two numbers each have a table of
+  their own, at the end of the schema file, and no table of before gets
+  a column, an index or a trigger (reading 3). 44.2.
+- A post's two numbers are kept, and their row is where the comments of
+  one post wait (reading 4). 44.2 and 44.3.
+- A comment is written with its post's row locked, and its notifications
+  are written before that lock is taken (reading 5). 44.3.
+- Six requests, where the first message wrote five (reading 6): the
+  sixth is the moderator's take-down of decision 8,
+  `/take-down-site-comment`. 44.3.
+- A moderator's take-down of a comment tells nobody (reading 7), as
+  nobody is told when the site deletes a comment. 44.3.
+- One unread notification for a kind and a thing (reading 8). For new
+  comments the thing is the post, for a reply it is the site. A comment
+  of the site's own pod under its own post tells nobody, and neither
+  does its reply to a comment of its own. 44.5.
+- Where a notification leads is the wallet's (reading 9): this server
+  gives the post's id with the one kind and the site's id with the
+  other. 44.5.
+- A business whose license is not paid writes no comment on its own site
+  at all, not only no reply (reading 11). On other sites it likes and
+  comments as every pod. 44.3.
+- The answers have three values that the first message did not write
+  (reading 12): a list of comments comes with `total`, a comment has
+  `seq`, and the answer to a new comment has `seq` too. 44.3.
+- A post that comes locked has none of the three values (reading 13).
+  44.4.
+- The 200 of a day are counted where one pod's comments come one after
+  the other (reading 14): under an advisory lock of PostgreSQL that is
+  named by the writer's pod. 44.3.
+- When a post goes away, what was under it stays where it is, but for
+  the comments of a personal site's post (reading 15). 44.4.
+- A comment's ciphertext is made as a post's text is, and has no tie to
+  its post, as a post's text has none (reading 16). 44.6.
+- A follower who comments on a personal site is seen by the other
+  followers (reading 25): a comment is handed out with its writer's name
+  to everybody who is handed the post. Below, under "Who can read what".
+- A writer who no longer follows a personal site is not told of a reply
+  (reading 26). 44.5.
+- A site's replies come one after the other (reading 27), by the lock of
+  reading 14, since the site's own pod writes every reply. 44.5.
+- A comment in which a reader would see nothing is an empty comment
+  (reading 28). On a personal site this server cannot look. 44.3.
+- The list of a post's comments reads what it hands out (reading 29):
+  its index holds the comments that stand and answer none. 44.2.
+- One file of this server changes by its comment alone beside
+  `src/app.js` (reading 34): the one that lists the routes of the level
+  moderator. 44.6.
+
+The user's word on the draft, 2026-12-01. The draft was handed over with
+four points for a yes or a no, each with the planning chat's pick. The
+user's answer, whole: "Yes to all four". Three of the four are this
+server's. Reading 1: on a business's site this server keeps a comment
+that was deleted or taken down, with its words, marked as removed, as it
+keeps a deleted post. Reading 25: on a personal site a follower who
+comments is seen by the other followers, with name and picture. Reading
+7: a moderator's take-down of a comment tells nobody. The fourth is the
+wallet's: the comment box stands above the comments (reading 10). Told
+in the same hand-over as standing, and not spoken against: reading 11, a
+business whose license is not paid writes no comment at all on its own
+site.
+
+**A like, a comment and a reply.**
+
+- A like is one row: a post, a pod, a moment. A pod likes a post once
+  and can take the like back, which deletes the row. This server holds
+  who likes which post, in the clear, for a personal site's post too. No
+  route hands out who likes a post: a list of posts says how many do and
+  whether the reader does.
+- A comment is a text of 1 to 1,000 characters, or a sticker. A sticker
+  is its code as the whole text, `[sticker:<set>/<number>]`, exactly as
+  a sticker is a whole message in a chat (28.1): this server cannot tell
+  it from a text and does not try, and a reader's wallet draws the
+  picture from the code. A comment has no picture. It cannot be changed,
+  only deleted.
+- A reply is a comment that names the comment it answers. Only the
+  site's own pod writes one, and only to a comment that is no reply
+  itself. So there is one level: a comment, and under it the replies of
+  the site.
+- On a business's site a comment's text arrives and is stored in the
+  clear, as the post's is. On a personal site the writer's wallet
+  encrypts it before it sends it, under the site's text key: the key
+  that the owner's wallet encrypts a post's text with (43.2; `HKDF(the
+  96 secret bytes, 'masterpod/site-text/v1', 32)`, AES-256-GCM, in the
+  form `iv || ciphertext || tag` of section 7). Every follower's wallet
+  holds the site's secret, since it reads the posts with it, so every
+  follower's wallet can write a comment and read one. This server stores
+  bytes that it cannot read, and says who wrote them: it knows that from
+  the session that signed the request, as for a post.
+- A like and a comment are free, and nothing of them is written to a
+  validator.
+
+**Who reaches a post.** Each of the five routes at the level setup
+begins the same way (`reachablePost` in
+`src/sites/feedback.service.js`). It reads the post: `404 post not
+found` when no such post stands, and for a post of a business pod that
+has no site. For a post of a personal site it then asks whether the
+caller is the site's owner or follows the site at that moment
+(`isFollower`, the read of `/list-site-posts`), and answers everybody
+else `403 not a follower`: the answer that `/list-site-posts` gives such
+a caller (43.5). A post is a personal site's exactly when it has a row
+in `site_post_texts` (43.1). A post's id is no secret. A pod that
+unfollowed, or that the owner removed, still knows the ids of the posts
+and of the comments that it was handed, and a locked post in a folder
+still comes with its id (43.6). So no route leans on the id being
+unknown. `/delete-site-comment` reaches the post through the comment and
+asks the same, so a pod that no longer follows cannot delete a comment
+that it wrote there.
+
+**Who can read what.**
+
+- How many like a business's post, how many comments stand under it, and
+  the comments themselves, each with its writer's id, username and name:
+  every anoPod that has finished its setup, a business pod among them.
+  The writer's picture is the pod's public selfie, which the wallet
+  reads through `/get-anopod-profile`, as it reads every face.
+- The same of a personal site's post: the site's owner and whoever
+  follows the site at that moment. So a follower who writes a comment is
+  named to the other followers by that comment. Until this section the
+  owner alone was handed who follows a personal site (43.4), and the
+  list of followers is still the owner's alone.
+- Who likes a post: nobody. No route hands it out, to the site's owner
+  neither.
+- A pod that was removed or that unfollowed: nothing new. Its own likes
+  and comments stay where they are, and it reaches none of them: each of
+  the five routes answers it `403 not a follower`. The owner can delete
+  the comments. Such a pod can still learn whether a post or a comment
+  that it knows the id of stands: `403 not a follower` for one that
+  stands, `404` for one that is gone.
+- A comment's running number, `seq`, goes to every reader of a comment
+  and to its writer. All comments take their numbers from one counter,
+  so a pod that writes two comments sees how many comments all pods
+  wrote between them, on personal sites too. The posts' one counter
+  tells the same of posts (43.1).
+
+**What this server can and cannot read.** In the clear in its database:
+who likes which post, of both kinds of site, and since when; who wrote a
+comment under which post, and when; how long a comment on a personal
+site is, in bytes, which the length of its ciphertext tells; and the
+text of a comment on a business's site, also after it was deleted or
+taken down, with when it was removed and by which pod. It cannot read
+the text of a comment on a personal site: it holds no secret half of any
+site's key.
+
+**The levels.** Five of the six routes are at the level setup: before
+anything of their own they answer `403 anopod not vouched` to a pod
+whose `vouched` is not set, which for a business pod means that two
+moderators have not approved it yet, and `403 setup not complete` to a
+pod that has not finished its setup. One is at the level moderator and
+answers `403 not a moderator` to everybody else; it asks for the
+appointment alone, as the twelve moderator routes before it do (12.2),
+and nothing asks for a stake. The refusals of a session request
+(section 3) come before both, and so before every answer of a route. A
+body that is no object is refused there too, `400 bad request shape`.
+All six are a `POST`. An id in a body is 32 bytes in hex, in small or
+capital letters, or in base64, as everywhere (`decodeId`); an id in an
+answer is small hex. A comment's ciphertext, `sealed`, is base64 both
+ways, as a post's is. A moment in an answer is an ISO string in UTC with
+milliseconds.
+
+### 44.2 The three tables and the counter
+
+The likes and comments block, the last thing in `db/schema.sql`, behind
+the personal sites block, makes three tables and one counter:
+
+```sql
+CREATE TABLE IF NOT EXISTS site_post_counts (
+  post_id  BYTEA   PRIMARY KEY CHECK (octet_length(post_id) = 32),
+  likes    INTEGER NOT NULL DEFAULT 0 CHECK (likes >= 0),
+  comments INTEGER NOT NULL DEFAULT 0 CHECK (comments >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS site_post_likes (
+  post_id    BYTEA       NOT NULL CHECK (octet_length(post_id) = 32),
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (post_id, anopod_id)
+);
+
+CREATE SEQUENCE IF NOT EXISTS site_comment_seq;
+
+CREATE TABLE IF NOT EXISTS site_post_comments (
+  comment_id BYTEA       PRIMARY KEY CHECK (octet_length(comment_id) = 32),
+  post_id    BYTEA       NOT NULL CHECK (octet_length(post_id) = 32),
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  seq        BIGINT      NOT NULL DEFAULT nextval('site_comment_seq'),
+  reply_to   BYTEA       CHECK (octet_length(reply_to) = 32),
+  body       TEXT        CHECK (char_length(body) BETWEEN 1 AND 1000),
+  sealed     BYTEA       CHECK (octet_length(sealed) BETWEEN 29 AND 4028),
+  removed_at TIMESTAMPTZ,
+  removed_by BYTEA       CHECK (octet_length(removed_by) = 32),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT site_post_comments_text_check
+    CHECK ((body IS NULL) <> (sealed IS NULL)),
+  CONSTRAINT site_post_comments_removed_check
+    CHECK ((removed_at IS NULL) = (removed_by IS NULL)),
+  CONSTRAINT site_post_comments_reply_check
+    CHECK (reply_to IS NULL OR reply_to <> comment_id)
+);
+CREATE INDEX IF NOT EXISTS site_post_comments_post_idx ON site_post_comments (post_id, seq DESC) WHERE reply_to IS NULL AND removed_at IS NULL;
+CREATE INDEX IF NOT EXISTS site_post_comments_reply_idx ON site_post_comments (reply_to, seq) WHERE reply_to IS NOT NULL;
+CREATE INDEX IF NOT EXISTS site_post_comments_writer_idx ON site_post_comments (anopod_id, created_at);
+```
+
+Each table, each column and the counter has its `COMMENT ON` in the
+file. No table has a foreign key, as everywhere. No table of before gets
+a column, an index, a trigger or a function: the block's one change to a
+table of before is the check of the notifications' kinds (below).
+
+**The table `site_post_likes`**, who likes which post.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `post_id` | the post that is liked: `site_posts.post_id` |
+| `anopod_id` | the pod that likes it |
+| `created_at` | when the pod liked the post |
+
+- One row for a post and a pod: the two are the primary key, so a pod
+  likes a post once. The site's own pod can like its own post.
+- A row is written by `/like-site-post` and deleted by
+  `/unlike-site-post`. No route changes a row, and no route hands out
+  who likes a post.
+- In the clear for a personal site's post too.
+- A row stays when its post is deleted or taken down, and when its pod
+  no longer follows a personal site. No route reaches it then.
+
+**The table `site_post_comments`**, one row for each comment.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `comment_id` | a random id, 32 bytes |
+| `post_id` | the post that the comment stands under: `site_posts.post_id` |
+| `anopod_id` | the pod that wrote it: any pod with a finished setup on a business's site, the site's owner or a follower on a personal site; for a reply, the site's own pod |
+| `seq` | the comment's running number: the next value of the counter `site_comment_seq`, taken by the column's default when the row is written |
+| `reply_to` | for a reply, the comment that it answers: a comment of the same post that answers none itself. Null for a comment that answers none. Never the comment itself (`site_post_comments_reply_check`) |
+| `body` | the text of a comment on a business site's post, 1 to 1,000 characters, in the clear; a sticker is its code as the whole text. Null for a comment on a personal site's post |
+| `sealed` | the text of a comment on a personal site's post, as ciphertext, 29 to 4,028 bytes. Null for a comment on a business site's post |
+| `removed_at` | when the comment was removed; null while it stands |
+| `removed_by` | the pod that removed it: its writer's, the site's own, or a moderator's. A reply that went with its comment carries the same pod |
+| `created_at` | when the comment was written |
+
+- A row holds one of the two texts and never both
+  (`site_post_comments_text_check`). 28 bytes of ciphertext are an empty
+  text, which no comment is, and 4,028 hold 1,000 characters of four
+  bytes each: this server can only count bytes, and the wallet keeps a
+  comment to 1,000 characters.
+- `removed_at` and `removed_by` are set together or not at all
+  (`site_post_comments_removed_check`).
+- A comment that is written later takes a higher number, over all posts.
+  The comments of one post are also committed in the order of their
+  numbers, since each waits at the post's row of `site_post_counts`. A
+  post's comments are handed out by this number, the highest first, and
+  the replies under a comment the lowest first.
+- A row is written by `/create-site-comment`. No route changes a
+  comment's text.
+- Three indexes beside the key. `site_post_comments_post_idx`, on
+  `(post_id, seq DESC)`, holds only the comments that stand and answer
+  none (`WHERE reply_to IS NULL AND removed_at IS NULL`): it is the list
+  of a post's comments. `site_post_comments_reply_idx`, on `(reply_to,
+  seq)`, holds the replies: it is the replies under a comment.
+  `site_post_comments_writer_idx`, on `(anopod_id, created_at)`, is the
+  count of a pod's comments of the last 24 hours.
+
+**The table `site_post_counts`**, the two numbers of a post.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `post_id` | the post: `site_posts.post_id`, the primary key |
+| `likes` | how many pods like the post: its rows of `site_post_likes`. Never below 0 |
+| `comments` | how many comments stand under the post, replies among them: its rows of `site_post_comments` that are not removed. Never below 0 |
+
+- A like and a comment change the row in their own transaction, so a
+  list of posts reads two numbers and counts nothing.
+- A post has no row until its first like or comment. One more thing
+  writes a row: the owner's delete of a personal site's post, which
+  writes a row of two zeros for a post that had none (44.4).
+- The row is also what the comments of one post wait at. A comment, a
+  delete of a comment, a take-down of one and the owner's delete of a
+  personal site's post each take the row before they lock or write the
+  post's row or a comment's. So they come one after the other for one
+  post, and the number of comments is the number of rows, also when
+  twenty-four comments come at the same moment (tried, 44.6).
+- It has no time at all: no `created_at` and no `updated_at`.
+
+**The counter `site_comment_seq`.** One counter for the comments of all
+posts: the fourth that the file makes with `CREATE SEQUENCE`, beside
+`chat_change_seq`, `notification_seq` and `site_post_seq`. (A database
+has a fifth sequence, which no statement of the file names: the one
+behind the identity column `chat_room_messages.position`.)
+`site_post_comments.seq` takes its next value by the column's default;
+no statement of the code names the counter, and no route reads it.
+
+**A comment that goes away.** On a business's site its row stays,
+marked: `removed_at` and `removed_by` say when and by which pod, the
+writer's own, the site's, or a moderator's. No route hands it out again,
+and nothing brings it back. On a personal site the row is deleted, and
+the ciphertext with it. Either way the replies under a comment go with
+it. The owner's delete of a personal site's post deletes all the
+comments of the post (44.4).
+
+**What the three tables do not have, and why.** No trigger and no
+`updated_at`, and the two tables that a like writes, `site_post_likes`
+and `site_post_counts`, no index but their primary key. `db/schema.sql`
+is run whole, in one transaction, at every update, while this server
+answers, and a trigger's or an index's statement makes it hold its table
+against writers until the run ends. A comment's write takes the post's
+row of `site_post_counts` before it writes its notification, and the
+file locks `notifications` early: with a lock of the file on
+`site_post_counts` the two could each hold what the other waits for.
+`site_post_comments` has three indexes, so the file does lock it against
+writers, last of all: of the tables that the file locks, a transaction
+writes that one last, after its notification and after it has locked its
+post's row of `site_posts` (44.3 has the whole order). So two of the
+three tables are exceptions to section 1's rule on `updated_at`: the two
+numbers of `site_post_counts` change with every like and every comment,
+and a row of `site_post_comments` on a business's site is marked when
+the comment goes away.
+
+**The index of a post's comments** holds the comments that stand and
+answer none, and no other row. So the list of a post's comments walks
+exactly what it hands out, however many removed comments and replies the
+post has. In the first form of the plan's code the index held all of a
+post's comments, and the list read through every removed comment above
+its page. On a post whose newest 60,000 comments were marked as removed,
+the newest twenty took 15.64 milliseconds with that index and 0.51 with
+this one, in this build's run of the plan's timing (44.6).
+
+**The check of the notifications' kinds** is widened by two kinds, 33 in
+all (44.5), in the same two places as before and for the same reason
+(41.2): in the `CREATE TABLE` of `notifications`, for a database built
+from nothing, and in the one drop-and-add of `notifications_kind_check`
+that the file has, for a live one. The likes and comments block has no
+drop-and-add of its own. The file's `COMMENT ON` of `notifications.kind`
+and of `notifications.reference_id` name the two kinds.
+
+**For a later block.** A comment's transaction reads
+`site_post_comments` at its start, for the day's count, and writes it at
+its end. That is safe while the file takes only its index locks on that
+table. An `ALTER TABLE` of `site_post_comments` would lock it whole, and
+the two could wait in a ring. The block's head in the file says so. And
+`site_posts` and `site_post_pictures` still take no new column without a
+look at the order of the locks (43.1, the reading 2 of that plan).
+
+The block is idempotent: `IF NOT EXISTS`. Run on a database that the
+file of section 43 built and that holds business pods with their posts,
+follows and rows of the anoBox, it leaves every row of the tables of
+before as it was, in every column it had, and a second and a third run
+change nothing. A database has 64 tables with it, where it had 61, and
+the check of the notifications' kinds takes 33, where it took 31 (44.6
+has it as tried). The file with the block locks the same tables whole as
+before, the 16 that 42.7 counted: the block has no `ALTER TABLE`.
+
+The order of a deploy is the one of 39.8, 40.8, 41.2, 42.2 and 43.2: the
+schema file first, on the database, and only then the code. The code of
+before this section names its columns and reads none of the three
+tables, so it runs on a database that has the block: its lists of posts
+answer as before, without the three values, and it has none of the six
+routes (tried). The code of this section reads `site_post_counts` and
+`site_post_likes` at every list of posts. On a database that has not had
+the block it answers `500` for `/list-site-posts` and for
+`/list-anobox`, and for the three new routes that the trial asked, a
+like, the list of comments and a new comment (`relation
+"site_post_counts" does not exist`, and the same of the other two
+tables); a folder's list reads the same two tables. The health page, a
+new person, the status, the notifications, the list of sites, a site and
+the list of folders still answer (tried, 44.6).
+
+The code: `findStandingPostSite`, `lockStandingPost`, `changeCounts`,
+`lockCounts`, `countsOf`, `insertLike`, `deleteLike`, `lockWriter`,
+`countCommentsOfLastDay`, `findStandingComment`, `insertComment`,
+`markCommentRemoved`, `deleteCommentRows`, `deletePostComments` and
+`readComments` in `src/sites/feedback.queries.js`, whose head says in
+which order a transaction works, and why.
+
+### 44.3 The six routes
+
+All six are a `POST` with a JSON body, signed as every request of a
+logged-in wallet. Five are at the level setup and one at the level
+moderator (44.1). Where a table below says "the post is not reached", it
+is one of the two answers of 44.1's "Who reaches a post": `404 post not
+found` when no such post stands, and for a post of a business pod that
+has no site; then `403 not a follower` for a post of a personal site
+whose owner the caller is not and which the caller does not follow at
+that moment.
+
+**POST /like-site-post** and **POST /unlike-site-post** (setup), new.
+Body `{ postId }`. The caller likes the post from now on, or no longer
+does.
+
+The answers of both, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `postId` is missing or no text |
+| `400 invalid postId` | the id is no id |
+| `404 post not found`, `403 not a follower` | the post is not reached |
+| `200 { postId, liked, likes }` | every other case |
+
+- `liked` is `true` after `/like-site-post` and `false` after
+  `/unlike-site-post`, whatever stood before: a second like, and a
+  taking back with no like, change nothing and get the same answer.
+  `likes` is how many like the post then.
+- Writes, one transaction: the row of `site_post_likes`, written unless
+  it is there (`ON CONFLICT DO NOTHING`) or deleted; and, only when that
+  wrote or deleted a row, the post's row of `site_post_counts`, whose
+  number of likes goes up or down by one. A post's first like writes
+  that row. When nothing changed, the number is read and nothing is
+  written.
+- Three likes of one pod at the same moment write one row and count
+  once, and twelve pods at the same moment write twelve rows and the
+  number twelve (tried, 44.6).
+- Nobody is notified, and no route hands out who likes a post.
+- The site's own pod can like its own post. A business pod whose license
+  is not paid can like, its own posts among them. Nothing limits how
+  often a pod likes and takes a like back.
+- A like is not held against the post's row. One that is on its way
+  while its post is deleted or taken down can still be written: a row
+  and a number that nothing hands out (read in the code).
+
+**POST /list-site-comments** (setup), new. Body `{ postId, before, limit
+}`: the post; optionally the running number of a comment, for the
+comments older than it; and how many. A field that is null counts as
+left out.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `postId` is missing or no text |
+| `400 invalid postId` | the id is no id |
+| `400 invalid before` | `before` is no whole number from 1 up |
+| `400 invalid limit` | `limit` is no whole number from 1 to 50 |
+| `404 post not found`, `403 not a follower` | the post is not reached |
+| `200 { comments: [ comment ], total }` | every other case |
+
+**A comment, as it is handed out:**
+
+```
+{ commentId, seq, replyTo, body, createdAt,
+  from: { anopodId, username, firstName, lastName, business } }
+```
+
+- On a personal site `sealed`, the ciphertext as base64, stands in the
+  place of `body`.
+- `seq` is the comment's running number. `replyTo` is the id of the
+  comment that it answers, and null for a comment that answers none.
+- `from` is who wrote it, as every profile names a pod: a business pod
+  has `business: true`, its business's name as `firstName` and an empty
+  `lastName`.
+- The list holds the newest comments that answer none, the newest first:
+  20 unless `limit` says another number, 50 at the most. Each is
+  followed by the replies under it, the oldest first. A comment's
+  replies all come with it, however many they are, and do not count
+  among the 20.
+- `before` is the running number of a comment that answers none, and
+  keeps the comments with a lower number. A reply has a higher number
+  than the comment that it answers.
+- `total` is how many comments stand under the post, replies among them:
+  the post's number in `site_post_counts`.
+- A removed comment is not in the list, and no route hands one out.
+- Reads, two statements and the number: the comments, by the index of a
+  post's comments; then the replies of exactly those, by the index of
+  the replies. A reply that is written or removed between the two is in
+  the list or not, and the next read has it right. Both statements name
+  `anopods` and `business_pods` first and in this order, the order in
+  which the schema file locks them whole (42.3). The route writes
+  nothing.
+- No comment travels with a list of posts: comments travel only when
+  this route is asked. Twenty-four short comments, twenty and four
+  replies, were 8,941 bytes (44.6).
+
+**POST /create-site-comment** (setup), new. Body `{ postId, body,
+replyTo }` for a post of a business's site: the text, in the clear. For
+a post of a personal site `{ postId, sealed, replyTo }`: the text's
+ciphertext as base64, which the writer's wallet made under the site's
+text key (44.1). `replyTo` is optional and names the comment that this
+one answers; one that is null counts as left out.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `postId` is missing or no text; neither `body` nor `sealed` is a text, or both are; or `replyTo` is there and is neither null nor a text |
+| `400 invalid postId` | the id is no id |
+| `400 invalid replyTo` | `replyTo` is no id |
+| `404 post not found`, `403 not a follower` | the post is not reached |
+| `400 bad request shape` | the wrong one of the two for the site's kind: `body` for a post of a personal site, `sealed` for a post of a business's site |
+| `400 invalid sealed` | for a post of a personal site: `sealed` is no base64 of 28 to 4,028 bytes |
+| `400 invalid body` | for a post of a business's site: more than 1,000 characters, or a text that the database cannot store |
+| `400 empty comment` | a text in which a reader would see nothing: no character at all, or blanks, line ends and format characters alone, such as zero-width ones. For a post of a personal site: a ciphertext of exactly 28 bytes, which is an empty text |
+| `403 not your site` | `replyTo` from a pod that is not the site's own |
+| `403 license not paid` | a business pod on its own site while its license is not paid, for a reply and for a comment that answers none alike |
+| `404 comment not found` | `replyTo` names no comment of this post that stands and answers none |
+| `429 too many comments today` | the caller has written 200 comments in the last 24 hours, over all sites |
+| `404 post not found` or `404 comment not found` | the post, or the answered comment, went away between the checks above and the write. Nothing is written |
+| `201 { commentId, seq, createdAt, comments }` | the comment is written: its id, its running number, when it was written, and how many comments stand under the post then |
+
+- A comment is 1 to 1,000 characters (`COMMENT_MAX_CHARS`). On a
+  personal site this server cannot count characters: it takes as many
+  bytes as 1,000 characters of four bytes each come to, 4,028 with the
+  28 bytes of an empty text, and the wallet keeps the count of
+  characters. It cannot look whether such a text is blank either.
+- A sticker is its code as the whole text. This server stores the text
+  and does not look at it: a code that names no sticker is a comment
+  whose picture does not come.
+- Who replies. `replyTo` is taken from the site's own pod alone, and it
+  names a comment of the same post that stands and answers none itself.
+  So nobody answers a reply.
+- A business pod whose license is not paid writes no comment on its own
+  site, as it writes no post there (41.6): the license is read as for a
+  post (`ownBusiness`). On other sites it likes and comments as every
+  pod, and its comment carries the business's name. People can still
+  like and comment on its site.
+- One pod writes at most 200 comments in 24 hours, over all sites
+  (`COMMENTS_PER_DAY`). What counts is every comment of the pod that
+  this server still has a row of: on a business's site the removed ones
+  too, and on a personal site not the deleted ones. A like is not
+  counted.
+- Who is told is 44.5: the site's own pod, of a comment that somebody
+  else wrote, and the answered comment's writer, of a reply.
+
+**The write of a comment**, one transaction, in this order:
+
+1. The writer's lock (`lockWriter`): an advisory lock of PostgreSQL for
+   the transaction, `pg_advisory_xact_lock`, named by the number 44 and
+   by the first four bytes of the writer's pod id. Under it one pod's
+   comments come one after the other.
+2. The day's count, read under that lock. So the 200 hold also when many
+   requests of one pod come at the same moment: of thirty comments at
+   once with 199 written in the day, one was written and twenty-nine
+   were refused (tried). `429 too many comments today` ends the
+   transaction with nothing written.
+3. One more in the post's number of comments (`changeCounts`), which
+   writes the post's row of `site_post_counts` when it has none and
+   holds the row until the commit. The comments, the deletes and the
+   take-downs of one post come one after the other there, and that is
+   what keeps the number equal to the rows.
+4. The notifications (`notifyOnce`, 44.5).
+5. The post, read once more with its row of `site_posts` locked
+   (`lockStandingPost`, `FOR SHARE`). Many comments hold that lock at
+   once; the owner's change or delete of the post and a moderator's
+   take-down change that row, so they wait for a comment that is on its
+   way, and a comment that comes after them finds no post: `404 post not
+   found`, with everything of steps 3 and 4 rolled back.
+6. For a reply, the answered comment, read once more: `404 comment not
+   found` when it went away since the checks, with everything rolled
+   back.
+7. The comment's own row of `site_post_comments`.
+
+- Why the notifications come before the post's row (the plan's reading
+  5). Whoever changes the post's row, the owner's edit or delete of the
+  post, holds `site_posts` as a writer while it waits for the row, and a
+  run of the schema file waits for every writer of `site_posts`. A
+  comment that held the row and waited for `notifications`, which the
+  file locks early, would close a ring of three, and PostgreSQL ends one
+  of the three after a second. With the notifications first, all three
+  go through (tried, 44.6). The first form of the plan's code locked the
+  row first; the plan's reader of this server's code found the ring.
+- Why the writer's lock is no row. The pod's own row of `anopods`, which
+  other routes of this server lock for the same end, would be taken
+  before the notification here, and the schema file locks
+  `notifications` before it locks `anopods` whole: the two could wait
+  for each other. An advisory lock is no row and no table, so no run of
+  the file waits for it. It is the first advisory lock of this server.
+  It needs no setting, and it is let go when its transaction ends. Two
+  pods whose ids begin with the same four bytes wait for each other's
+  comment, which costs a moment and nothing else.
+- Who is told of a reply is read before the transaction: a read of
+  `site_follows` inside it would come before the notification's write,
+  and the schema file locks `notifications` before `site_follows`. So a
+  writer who is removed in the moment between that read and the write is
+  still told (44.6).
+
+**POST /delete-site-comment** (setup), new. Body `{ commentId }`: a
+comment that the caller wrote, or any comment on the caller's own site.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `commentId` is missing or no text |
+| `400 invalid commentId` | the id is no id |
+| `404 comment not found` | no such comment stands; or its post does not stand, or is a post of a business pod that has no site |
+| `403 not a follower` | the comment stands under a post of a personal site whose owner the caller is not and which the caller does not follow at that moment |
+| `403 not your comment` | the caller neither wrote the comment nor owns the site |
+| `404 comment not found` | the comment went away between the checks above and the write |
+| `200 { commentId, deleted: true, comments }` | the comment is taken away, with the replies under it; `comments` is how many stand under the post then |
+
+- Writes, one transaction (`takeAway`), in this order: the post's row of
+  `site_post_counts` is locked (`lockCounts`, `FOR UPDATE`); then the
+  comment's rows. On a business's site the comment and the replies that
+  stand under it get `removed_at = now()` and `removed_by`, the caller's
+  own pod (`markCommentRemoved`). On a personal site the comment's row
+  and the rows of the replies under it are deleted
+  (`deleteCommentRows`). Then the post's number of comments goes down by
+  as many rows as went.
+- Nobody is notified.
+- A reply is a comment too, and this route takes one away by its own id.
+  The site's own pod wrote it and owns the site, so by this route only
+  that pod can name a reply. A reply also goes with the comment that it
+  answers, when that comment's writer deletes it.
+- A business pod whose license is not paid can still delete a comment on
+  its site: that takes something away and writes nothing new.
+- On a personal site a writer who no longer follows the site is answered
+  `403 not a follower`, and the comment stays until the owner deletes
+  it. Nobody but the writer and the owner can take a comment away there.
+
+**POST /take-down-site-comment** (moderator), new. Body `{ commentId }`:
+a comment on a business site's post.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `commentId` is missing or no text |
+| `400 invalid commentId` | the id is no id |
+| `404 comment not found` | no such comment stands; its post does not stand; or it is a comment on a personal site's post |
+| `404 comment not found` | the comment went away between the checks above and the write |
+| `200 { commentId, takenDown: true, comments }` | the comment is taken down, with the replies under it; `comments` is how many stand under the post then |
+
+- Writes as a delete on a business's site (`takeAway`): the rows are
+  marked, with the moderator's pod as `removed_by`. No route hands the
+  comment out again, and nothing takes a take-down back.
+- Nobody is notified, neither the comment's writer nor the business, as
+  nobody is told when the business deletes a comment (the plan's reading
+  7). A take-down of a post does tell the business (41.7).
+- A comment is told as a personal site's by its ciphertext, and no
+  moderator reads one or takes one down.
+- A reply can be taken down by its own id, alone; the comment that it
+  answers stays.
+- Nothing of this route asks whose site it is or who wrote the comment:
+  a moderator can take down a comment on the site of a business that the
+  moderator is the person behind, and a comment of the moderator's own.
+
+**One comment taken away three times.** A delete and a take-down both
+lock the post's row of `site_post_counts` first and then change the rows
+that still stand. Of a comment's writer, the business and a moderator
+who take one comment away at the same moment, one does, and the two
+others are answered `404 comment not found` (tried).
+
+**The order of the writes.** A write is held to the order in which
+`db/schema.sql` locks its tables at an update (43.4). Of the tables that
+a like, a comment and a delete or a take-down of a comment touch, the
+file locks three against writers: `notifications`, early, then
+`site_posts`, and `site_post_comments` last of all. The owner's delete
+of a personal site's post (44.4) writes a fourth that the file locks
+against writers, `site_post_texts`, by its trigger: the file locks it
+after `site_posts` and before `site_post_comments`, and that delete
+writes the three in the same order. `site_post_pictures` the file does
+not lock against a writer, and `site_post_likes` and `site_post_counts`
+neither, since they have no index of their own and no trigger; a
+transaction writes those where it needs to, also after
+`site_post_comments`.
+
+| The write | Its order |
+| --------- | --------- |
+| a like and its taking back | `site_post_likes`, then `site_post_counts` |
+| a comment | the writer's lock; `site_post_counts`; `notifications`; the post's row of `site_posts`, locked and read; `site_post_comments` |
+| a delete and a take-down of a comment | the post's row of `site_post_counts`, locked; `site_post_comments`; `site_post_counts` |
+| the owner's delete of a personal site's post (44.4) | `site_post_counts`; `site_posts`; `site_post_pictures`; `site_post_texts`; `site_post_comments`; `site_post_counts` |
+
+A second connection that took the locks of a run of the schema file, one
+after the other, while three reads and five writes of this section were
+each sent as it held their first table: each waited for it, and it never
+waited for one of them. And twelve real runs of the file went through
+while eight pods liked, commented, replied, deleted and read without a
+pause (tried, 44.6).
+
+The code: `like`, `unlike`, `setLike`, `listComments`, `createComment`,
+`deleteComment`, `takeDownComment`, `takeAway`, `reachablePost` and
+`isBlank`, with the constants `COMMENT_MAX_CHARS`, `SEALED_EMPTY_BYTES`,
+`SEALED_MAX_BYTES`, `COMMENTS_PER_DAY`, `COMMENTS_DEFAULT_LIMIT` and
+`COMMENTS_MAX_LIMIT`, in `src/sites/feedback.service.js`; the statements
+in `src/sites/feedback.queries.js` (44.2); `isFollower` in
+`src/sites/personal.queries.js`; `hasSite`, `ownBusiness`,
+`integerOption` and `isSiteText` in `src/sites/sites.service.js`;
+`decodeBase64` in `src/util/images.js`; `notifyOnce` in
+`src/notifications/notifications.queries.js`; the six handlers in
+`src/sites/sites.handlers.js`, mounted in `src/sites/sites.router.js`.
+
+### 44.4 A post's three values in the lists, and the delete of a post
+
+A post is handed out by three reads: a site's list (`/list-site-posts`,
+41.5 and 43.5), the anoBox's list and the list of a folder (both
+`/list-anobox`, 42.3 and 43.6). Each now hands out three more values
+with a post, and nothing else of this server has to know of a like.
+
+**A post, as it is handed out** by `/list-site-posts`: the form of 41.5
+and 43.5 with three fields more.
+
+```
+{ postId, seq, body, pictures: [ { number, width, height } ],
+  createdAt, editedAt, takenDown, likes, comments, liked }
+```
+
+A post of a personal site has `sealed` too, as before. From
+`/list-anobox` a post has the same three fields, in the form of 42.3 and
+43.6.
+
+- `likes` is how many pods like the post, and `comments` how many
+  comments stand under it, replies among them: the post's two numbers of
+  `site_post_counts`, both 0 for a post that has no row there.
+- `liked` is whether the caller likes the post.
+- A post that comes `locked`, in a folder, of a personal site that the
+  caller no longer follows (43.6), has none of the three. A post of a
+  business's site in a folder has them, whether the caller still follows
+  the site or not: every pod with a finished setup reaches such a post.
+- A post that its owner is handed with `takenDown: true` (41.5) has the
+  three too, though no route reaches its likes or its comments any more.
+- No comment travels with a list of posts.
+- By the plan a wallet draws nothing under a post that has none of the
+  three, so a wallet of this plan against a server of before draws
+  nothing and asks no new route.
+
+**How the three are read.** The statements of `listPosts` in
+`src/sites/posts.queries.js` and of `listAnoBox` and `listFolderPosts`
+in `src/anobox/anobox.queries.js` (`feedbackOf`) read a post's two
+numbers from `site_post_counts` and the caller's own like from
+`site_post_likes`, each by its primary key, in the select list and not
+in the FROM list, as they read the pictures. `listPosts` takes the
+reader's id for it, as a fifth value. The two functions of the database,
+`anobox_count_new` and `anobox_newest`, are not touched.
+
+- `liked` is asked as a value of one row, by the primary key of
+  `site_post_likes`, and on purpose not with `EXISTS`. For an `EXISTS`
+  PostgreSQL may read every like of the whole table once, in the place
+  of one look for each post: in the plan's timing it did so in a
+  database of 300,000 likes, 5.2 milliseconds for a list. No trial of
+  what the routes answer could have shown it: the answers were right.
+- The order of the locks (42.3 and 43.6) holds. The schema file never
+  locks `site_post_counts` and `site_post_likes` against a reader, and
+  the three statements name no new table in a FROM list. A site's posts
+  with the three values, a like and its taking back answered while a
+  second connection held every lock of a run of the file (tried, 44.6).
+- What it weighs: 37 to 39 bytes for each post. An answer of twenty
+  business posts of the anoBox had 7,885 bytes with the code of before,
+  8,625 with this section's code while no post had a like or a comment,
+  and 8,665 with them; a site's twenty posts 4,641, 5,381 and 5,391
+  (44.6).
+- The status poll of every five seconds is not changed: no new field,
+  and the count behind the anoBox's number is the function of before.
+
+**POST /delete-site-post** (setup; 41.5 and 43.5), for a personal
+anoPod. The owner's delete of a personal site's post deletes the
+comments under it, with its text and its pictures, and the post's number
+of comments ends at zero. The answers are the ones of 43.5.
+
+Writes, one transaction, in this order, for a personal anoPod:
+
+1. The post is read as it stands (`findStandingPostSite`): one that does
+   not stand, or that is on another site than the caller's own, ends the
+   delete at once, `404 post not found`, with no lock taken.
+2. The post's row of `site_post_counts` is taken, by `changeCounts` with
+   nothing added. That waits for a row that a first like or comment is
+   just writing, and makes one, of two zeros, where there is none.
+3. The post's row of `site_posts` gets `removed_at` and `removed_by`
+   (`removePost`), its rows of `site_post_pictures` are deleted, and its
+   row of `site_post_texts`, as before (43.5).
+4. The comments under it are deleted (`deletePostComments`): the replies
+   first, then the comments that they answer, and the post's number of
+   comments is set to zero.
+
+- The delete takes the post's row of numbers before it touches the
+  post's row, as a comment's write and a comment's delete do (44.3). So
+  none of them is under way while the comments go, and the three come
+  one after the other for one post. A comment that is on its way when
+  the owner deletes the post is written, and the delete then takes its
+  row away too; a comment that comes after the delete finds no post
+  (tried, 44.6).
+- Why it takes the row with `changeCounts`, and not with a plain lock
+  (the plan's reading 15). A plain lock finds nothing where a post has
+  no row yet, and nothing where a first comment is just writing one. The
+  delete would then take the row last, where a comment takes it before
+  it locks the post's row, and the two could wait for each other: in the
+  plan's second reading PostgreSQL ended one of them in 21 of 150
+  rounds. With the row taken first, the delete of a fresh post against
+  its first two comments, thirty times, threw out no request (tried,
+  44.6).
+- The replies are asked for by the ids of the comments that they answer,
+  as one list, so that PostgreSQL looks each up in the index of the
+  replies and does not walk the replies of every post.
+- The post's likes stay in their table, and so does its number of likes.
+  Nothing hands them out.
+- A business pod's delete of its own post is as it was (41.5): the
+  comments under the post stay in their table, not marked, and so do its
+  likes. So do the likes and the comments under a business's post that a
+  moderator took down (41.7). No route reaches any of them: for a post
+  that does not stand, a like, a taking back, the list of comments and a
+  new comment answer `404 post not found`, and a delete and a take-down
+  of a comment under it `404 comment not found` (tried).
+
+The code: `listPosts` in `src/sites/posts.queries.js`; `list` and
+`remove` in `src/sites/posts.service.js`; `feedbackOf`, `postFromRow`,
+`listAnoBox` and `listFolderPosts` in `src/anobox/anobox.queries.js`;
+`findStandingPostSite`, `changeCounts` and `deletePostComments` in
+`src/sites/feedback.queries.js`.
+
+### 44.5 The two kinds of notification, and `notifyOnce`
+
+Two more kinds, thirty-three in all:
+
+| kind | to | reference_id | written by |
+| ---- | -- | ------------ | ---------- |
+| `sitePostCommented` | a site's own pod, when somebody else writes a comment under one of its posts | the `post_id` of the post that has new comments | `/create-site-comment` |
+| `siteCommentAnswered` | a comment's writer, when the site replies to it | the `anopod_id` of the pod whose site replied, which is the site's id | `/create-site-comment` |
+
+- Each is written inside the transaction of the comment that it reports,
+  as section 6's are.
+- Neither is written for every comment. Each is written only while the
+  pod has no unread notification of that kind for that reference
+  (`notifyOnce`): one row for a post's new comments until the owner has
+  read it, and one row for a site's replies until the writer has read
+  it. A wallet marks a pod's notifications as read when the pod opens
+  its Notifications page (`/mark-notifications-read`), and the next
+  comment then writes a row again. One other kind is not written for
+  every event either: `recoveryCaseOpened`, at most once in 24 hours for
+  one pod (25.5).
+- Who is not told. A comment of the site's own pod under its own post
+  tells nobody, and neither does its reply to a comment of its own. On a
+  personal site a writer who no longer follows the site is not told of a
+  reply: that pod is handed nothing of the site any more (the plan's
+  reading 26). A like, a taking back, a delete and a take-down of a
+  comment write no notification.
+- A reply writes at most the one row for the writer: the site's own pod
+  is not told of its own comment.
+- The references. `sitePostCommented` has the post's id, so two posts
+  with new comments are two rows. `siteCommentAnswered` has the site's
+  id, so a writer whose three comments a site answers has one row. By
+  the plan each of the two leads to the site in the wallet, the first to
+  the pod's own site and the second to the site that replied, and not to
+  the post itself.
+- The two names are in the check on `notifications.kind`, in both lists
+  of `db/schema.sql` (44.2), and in `KINDS` of
+  `src/notifications/notifications.service.js`, so `kinds` of
+  `/list-notifications` takes a list of 1 to 33 names. The code of
+  before this section refuses a new name there, `400 invalid kinds`.
+- Neither goes out by email or to the phone: that is for the four kinds
+  of the security alerts (section 25). Both are polled.
+- By the plan the wallet's Notifications page puts the two into its
+  filter Sites, with the four of 41.9 and the three of 43.4: nine in
+  that group. That is the wallet's step.
+
+**`notifyOnce`**, in `src/notifications/notifications.queries.js`,
+beside `notify`. It writes one notification as `notify` does, unless the
+pod has an unread one of the same kind about the same thing: then
+nothing is written. It is one statement, an `INSERT ... SELECT ... WHERE
+NOT EXISTS` over the pod's own rows of `notifications`.
+
+- Two such writes have to come one after the other, so that the second
+  finds the first one's row. The caller's transaction holds what makes
+  them: for a post's new comments the post's row of `site_post_counts`,
+  which every comment under one post takes before it writes its
+  notification, and for a site's replies the writer's lock of the site's
+  own pod, which writes every reply (the plan's reading 27). So
+  twenty-four comments on one post at the same moment wrote one
+  notification, and five replies of a site at once, under five posts,
+  left the writer one unread notification (tried, 44.6).
+- The test reads the notified pod's rows by the index that the table has
+  and has none of its own: it reads all of the pod's notifications to
+  see whether one is unread. By the plan's reader that took 0.4
+  milliseconds with 5,000 notifications of one pod and 3.2 with 50,000.
+  The table gets no index for it, since this section changes no table of
+  before.
+
+The code: `notifyOnce` in `src/notifications/notifications.queries.js`;
+`KINDS` and `areKinds` in `src/notifications/notifications.service.js`;
+`createComment` in `src/sites/feedback.service.js`.
+
+### 44.6 The files, what is left as it is, and notes from the build
+
+**The files.** Two new files and ten changed ones, and the two papers.
+All twelve are the plan's.
+
+- `src/sites/feedback.queries.js`, new: the statements of the three new
+  tables. A post and a comment read as they stand
+  (`findStandingPostSite`, `findStandingComment`); the post's row locked
+  for a comment (`lockStandingPost`); the writer's lock (`lockWriter`)
+  and the day's count (`countCommentsOfLastDay`); a post's two numbers
+  changed, locked and read (`changeCounts`, `lockCounts`, `countsOf`); a
+  like written and taken off (`insertLike`, `deleteLike`); a comment
+  written, marked as removed and deleted (`insertComment`,
+  `markCommentRemoved`, `deleteCommentRows`, `deletePostComments`); and
+  the comments of a post read as one list (`readComments`). Its head
+  says in which order a transaction works, and why.
+- `src/sites/feedback.service.js`, new: the six routes' checks, the one
+  check that all of them share, who reaches a post (`reachablePost`),
+  and the numbers of the feature as constants.
+- `src/sites/sites.router.js` and `src/sites/sites.handlers.js`: the six
+  routes, five at the level setup and one at the level moderator,
+  twenty-seven in the folder.
+- `src/auth/require-moderator.js`: its comment alone, which lists the
+  routes of that level. No line of code.
+- `src/sites/posts.queries.js`: the list of a site's posts hands out
+  `likes`, `comments` and `liked`, and takes the reader's id for the
+  third.
+- `src/sites/posts.service.js`: the list passes the reader's id on; the
+  owner's delete of a personal site's post takes the post's row of
+  numbers first and deletes the comments under the post.
+- `src/anobox/anobox.queries.js`: the anoBox's two lists hand out the
+  three values for a post that the reader can open (`feedbackOf`). The
+  two functions of the database are not touched.
+- `src/notifications/notifications.queries.js`: `notifyOnce`, and the
+  comment of `notify`. `src/notifications/notifications.service.js`: the
+  two kinds in `KINDS`, and the comments of `KINDS` and of `areKinds`.
+- `src/app.js`: its comment alone, which counts the routes of the sites'
+  router. No line of code.
+- `db/schema.sql`, six places: the file's head comment; the two lists of
+  the notifications check, in the `CREATE TABLE` and in the one
+  drop-and-add, each by two kinds; the comment above that drop-and-add;
+  the `COMMENT ON` of `notifications.kind` and of
+  `notifications.reference_id`; and the likes and comments block at the
+  end, behind the comment of the column `site_follows.site_key`.
+- `README.md`, twenty-one places: the opening, which gets one paragraph;
+  the rows of `npm run db:setup` and of `npm run stickers`; the rows of
+  the levels setup and moderator; in the Endpoints table six new rows
+  and the rows of `/list-site-posts`, `/unfollow-site`,
+  `/delete-site-post`, `/list-anobox`, `/list-site-followers`,
+  `/remove-site-follower` and `/list-stickers`; the paragraph under that
+  table; the sentences on the sequences above the list of tables, at two
+  lines; in the list of tables three new rows and the rows of
+  `notifications` and of `sticker_sets`; and in the Layout the lines of
+  `sites/`, of `notifications/` and of `scripts/stickers.js`.
+- Here: 127 dated clauses in sections 1, 2, 4, 5, 6, 7, 12, 19, 28, 34
+  and 39 to 43, which the notes below count, one new heading in section
+  4, and this section.
+
+Nothing else changes: not `package.json`, not `package-lock.json`, not
+`scripts/`, not `network/`, not `joy/shared-memory.md`, not
+`.example.env`, and no file of `src/` beside the eleven above. Three new
+tables, one new counter, six new routes and two new kinds of
+notification; no setting, no npm package, no function of the database,
+and no column, index or trigger on a table of before.
+
+**What is left as it is.** The plan's part "What it does not do", and
+what its readers found and the plan left, as far as they are this
+server's:
+
+- A comment cannot be changed, only deleted. A comment takes no like and
+  no picture. Nobody but the site's own pod replies. Nobody is shown who
+  likes a post, the site's owner neither.
+- No report of a single post or comment, and nothing checks a comment's
+  words before it stands. On a business's site the business can delete a
+  comment and a moderator can take it down. On a personal site nobody
+  but the writer and the owner can, and no moderator can read it.
+- This server keeps a comment that was deleted or taken down on a
+  business's site, with its words, for good. The likes and the comments
+  under a post that is deleted or taken down stay in their tables too.
+  Nothing cleans them up, and no route reaches them.
+- A pod that unfollowed a personal site, or was removed, cannot delete
+  the likes and the comments that it left there; the owner can delete
+  the comments. Such a pod can still learn whether a post or a comment
+  that it once saw stands: `403 not a follower` for one that stands,
+  `404` for one that is gone. A folder of the anoBox tells the same of a
+  post since section 43.
+- On a personal site this server sees who likes which post and who
+  commented where and when, and a follower who comments is seen by the
+  other followers.
+- A like has no limit. All replies of a comment come with it, with no
+  bound: only the site's own pod writes replies, at most 200 in a day,
+  and the plan's reader gave one comment 5,000 replies, of which one
+  read handed out 1.9 MB. A comment that was deleted on a personal site
+  is not counted toward the 200 of a day: its row is gone. So a follower
+  can write 200, delete them and write 200 more; of the comments that a
+  pod wrote in the last 24 hours no more than 200 stand at one time, and
+  the owner can remove the follower. Comments of more than a day ago
+  stand beside them, on both kinds of site: the 200 are a limit of a
+  day, not of what stands.
+- A comment can be nothing but letters and 999 line ends, or one
+  character that draws nothing and that this server's rule does not
+  count as a blank: a Hangul filler is a letter and a braille blank is a
+  symbol, and a folder's name of the anoBox takes both too (42.5). A
+  business can delete such a comment, and a moderator can take it down.
+- A notification names the post or the site, and by the plan the wallet
+  leads to the site, not to the post itself. The site's delete of a
+  comment and a moderator's take-down of one tell nobody.
+- The once-only notification reads all of the notified pod's
+  notifications to see whether one is unread (44.5). No index is made
+  for it.
+- All comments share one counter, so a pod that writes two comments sees
+  how many comments all pods wrote between them, on personal sites too.
+- A comment that was let in is written although its writer was removed a
+  moment before, and a writer who is removed in that moment is still
+  told of a reply: whether a pod follows is read before the comment's
+  transaction. The time between the two is short, and longer only while
+  an update holds `notifications`.
+- A comment's text is not tied to its post or to its writer, as a post's
+  text is not (43.7). A server that lied could hand a follower one
+  comment's ciphertext under another post of the same site.
+- A comment carries nothing by which this server could know a second
+  sending of the same one. By the plan a wallet whose answer was lost
+  reads the comments before it lets the person send again; in one rare
+  order the comment can still be sent twice, and its writer can delete
+  one of the two.
+- A database that ran an earlier form of this plan's block keeps that
+  form's index of a post's comments: the file makes the index only where
+  there is none of its name. No live database has run the block. A
+  scratch database of an earlier draft gets this index after `DROP INDEX
+  site_post_comments_post_idx` and one more run of the file.
+- Rings of the code of before with an update, none of them this
+  section's code. A moderator's take-down of a post writes the post
+  before its notification (43.7). And four routes lock the pod's row of
+  `anopods` and then write a table that the schema file locks earlier
+  than `anopods`: `/create-listing`, which the plan's reader tried, and
+  by reading `/create-anos-account`, `/add-alert-email` and
+  `/add-alert-phone`. Each can wait in a ring with an update, and
+  PostgreSQL then ends one of the two.
+- The code of before on a database that has the block deletes a personal
+  site's post without the comments under it, which then stay in their
+  table under a post that does not stand (tried). Nothing hands them
+  out. That matters only if this server's code is taken back to the
+  commit before while comments stand.
+- An advisory lock for the transaction is new to this server. It was
+  tried on PostgreSQL 17 with direct connections. Production runs
+  PostgreSQL 16 behind PgBouncer; the lock ends with its transaction, so
+  a pooler that hands a connection on between transactions carries it.
+  That was not tried on this Mac, which has no PgBouncer.
+- Paying on a business site is the next plan. The pictures stay in this
+  server's database; the move of pictures to the buckets is a later
+  plan.
+- No timer runs, and this section adds nothing that a wallet reads every
+  five seconds.
+
+And what the build leaves as it is:
+
+- The tables of sections 2 and 6 keep their rows of before, and section
+  5 has no entry for the six routes. The routes stand in 44.3 and the
+  two kinds in 44.5, each with a dated clause at its old place.
+- The forms of a post and the tables of answers of sections 41 to 43
+  keep their words. Where a list of posts now hands out three values
+  more, or a route does one thing more, a dated clause behind the old
+  words says so, and 44.3 and 44.4 tell it.
+- The sentences that call an earlier block the last thing in
+  `db/schema.sql` keep their words. The sentences of 41.2 and of 43.2
+  each got their clause. The likes and comments block now stands at the
+  file's end.
+- The papers count the sequences that the file makes with `CREATE
+  SEQUENCE`: three before this section and four with it, in section 4,
+  in 42.2 and in the README. A database has one more, behind the
+  identity column `chat_room_messages.position`. That is older than this
+  section, and the counts are left as they count.
+- `.example.env` is opened by no chat, and this section has no setting.
+- The database keeps the old words of two comments until the schema line
+  of the deploy, which this section needs anyway: those of
+  `notifications.kind` and of `notifications.reference_id`.
+- The plan's list of places has parts 3 and 4 for the papers outside
+  this repository. By the user's word no step of this plan builds
+  anything from them: they wait for one job after the deploy (44.1,
+  decision 18).
+- By the same word the build asked nothing about comments of the code
+  and sentences of the papers that this section makes untrue or short
+  and that the plan does not name. It listed them in its work note,
+  `~/Desktop/Z-TestNet/forclaude/notes/project-likes-and-comments-step-1.md`,
+  and left them as they stand: the head comments of
+  `src/stickers/stickers.service.js` and of `scripts/stickers.js`, the
+  head of the stickers block in `db/schema.sql` and its `COMMENT ON` of
+  the table `sticker_sets`, which all call the stickers the chat's, the
+  first of them with the sentence that this server cannot tell a sticker
+  that somebody sends from any other message; the head of the business
+  sites block in `db/schema.sql`, which says that the personal sites
+  block stands at the end of the file; the head comments of
+  `src/sites/reports.service.js` and of `src/sites/sites.service.js`,
+  which tell a moderator's take-down of a post and where the routes of
+  the sites stand, with no word of a comment; and the comment of
+  `listFollowers` in `src/sites/personal.service.js`, that only the
+  owner of a personal site is handed its followers.
+
+**Notes from the build.**
+
+#### Build 1, the masterpod (2026-12-01)
+
+Built from `~/Desktop/Z-TestNet/forclaude/likes-and-comments-plan-1.md`,
+its section 1 and its appendix A, on main at 040b4e9, the working tree
+clean, in a build chat of its own. No new npm package and no test script
+in the repo. Nothing was deployed, and nothing left this Mac: every call
+of the trials went to 127.0.0.1.
+
+The deploy of this step is a part of the plan's section 5, and it does
+not go out alone. By the user's word one more plan is built first,
+paying on a business site, and then the business pods, the license, the
+sites, the anoBox, the personal sites, the likes and the comments and
+that plan go out as one update. Its order, after the commit is on
+GitHub's `main`: first the schema line on the leader, before any server
+is restarted with the new code; then, on prod1, prod2 and prod3, one at
+a time and the leader last, the pull and the restart, and after each
+restart a look at the new route. This step has no settings line and no
+`npm ci`. Its steps fall together with those of sections 39 to 43: one
+schema line, with the number of the last `db/schema.sql`, which is this
+step's file until a later plan changes it again, and one restart of each
+server. The list of steps, each with what it prints when right, came
+with the build's report.
+
+What the plan left open and how it was decided:
+
+- The code is the plan's, letter for letter. The plan's own script
+  (`edits.py` in its tools folder) read the 40 places and the two new
+  files out of the plan and put them into the files of 040b4e9: "12
+  files written: 40 places in 10 files, 2 new files." Every Old stood
+  exactly once. The same script then said of the working folder: "All 12
+  named files are the original with their places put in." And of the
+  plan against the planning chat's kept list of places: "The same: 12
+  files, 40 places, letter for letter (the order of the files aside)."
+- The comparison with the tried copy. The planning chat kept the code
+  that ran in its trials as one patch. On a copy of 040b4e9 `git apply
+  --check` took the patch, and the twelve files that it makes are the
+  twelve files of the working folder, byte for byte (`cmp`). The build
+  did not read the patch to write anything.
+- The number and the date. The plan's code cites this section as "spec
+  section 44", never by part. The plan says BUILD-DATE for the day:
+  2026-12-01, the day of this build, which is also the day of the plan's
+  FINAL.
+- The shape of this section is the one of section 43, with the six parts
+  that the plan numbers. Each of the six requests stands in 44.3 with
+  its body and its answers as the plan's part "How it works" has them,
+  in the order in which the code checks them. A table of answers there
+  has a route's own `400 bad request shape`, the one that the route's
+  code gives; a body that is no object is refused by the session's check
+  before the route, with the same words. The headings of 44.1 to 44.5
+  are shorter than the plan words them, to fit a line; each part holds
+  what the plan lays out for it.
+- The dated clauses: 127, each in brackets, each beginning "Since
+  2026-12-01, section 44", the old words beside them unchanged. The
+  plan's list (`documentation-places.md` in its tools folder, part 1.2)
+  names 125 places, and each of them has its clause. Where entries stand
+  together they share one: the three of section 2; the two on the
+  opening of section 43; and the two on the deploy in the notes of the
+  build of section 43. One entry has two clauses: the list "Who can read
+  what" of 43.1 has one at its point on the posts and one at its point
+  on a pod that was removed. That makes 122, one of them under the new
+  heading of section 4, which is the list's entry with no line. Five
+  more stand at sentences that the list names in its answers to its own
+  open points and not as entries: four that say that only a site's owner
+  is handed who follows, in 41.1, at two places of 43.1 and in 43.4,
+  each of which now also says that a comment names its writer to the
+  other followers; and the chain of 39.1 on the routes that ask a pod's
+  kind. By section: 1 (3), 2 (1), 4 (4, one of them under the new
+  heading), 5 (2), 6 (1), 7 (1), 12 (1), 19 (1), 28 (5), 34 (1), 39 (5),
+  40 (7), 41 (34), 42 (20) and 43 (41).
+- The list marks 22 of the 125 "Dated": notes of the builds of sections
+  41 to 43, points of their lists of what is left as it is, and lines of
+  their lists of files. Each got its clause, as the plan asks and as
+  41.10, 42.7 and 43.7 did. It marks 19 "Untrue". Each of those got its
+  clause beside the old words too.
+- The points that the list has under "Not sure" are answered at the
+  list's top, by the planning chat. Where an answer says that a sentence
+  stays true, the sentence has no clause, and this section tells the
+  matter: what the routes answer for a post that was deleted or taken
+  down, and what stays of it (44.4); what this section's code answers on
+  a database without the block (44.2); that no status comes into use
+  that section 1 does not name; that a business pod whose license is not
+  paid can still like, delete and comment elsewhere (44.3); that this
+  server does not check a sticker's code (44.3); and that no route reads
+  the new counter (44.2).
+- Section 4 got one heading for the three tables, with its clause under
+  it, as the three tables of the personal sites have one.
+- In `README.md` the rows were changed in place, as that file is kept:
+  it tells what is built today. Its twenty-one places are the 21 entries
+  of the list's part 1.1 and two sentences more, which the list names in
+  its answers: the row of `/list-site-followers`, and `notify()` in the
+  Layout, which got `notifyOnce()`. The three entries on the opening
+  share the one new paragraph; the six new rows of the Endpoints table
+  stand under the row of `/remove-site-follower` and are one place with
+  it; and the entry on the sequences is two places, the count and the
+  new counter's sentence. Three of the 21 change words that stood there:
+  "twelve" moderator routes became "thirteen", "three sequences" became
+  "four", and the count of the kinds in the row of `notifications`. The
+  others add words behind the ones that stand.
+- Where the plan's text and the plan's code differ, this section follows
+  the code. Four things, all small. The plan's reading 14 says that the
+  writer's lock is named by the writer's pod; the code names it by the
+  number 44 and the first four bytes of the pod's id, so two pods whose
+  ids begin with the same four bytes share one lock, as the code's own
+  comment says (44.3). One sentence of the plan's own new code says more
+  than that code does: the head comment of `db/schema.sql` now names the
+  likes and comments block among the blocks whose idempotent `ALTER`s
+  change a table that already exists, and the block has none; its one
+  change to a table of before, the notifications check, is in the older
+  drop-and-add (44.2). The comment is the plan's, letter for letter, and
+  is left as it stands. And two sentences of the plan's part "Found by
+  the second readers" are worded otherwise in the list above, after this
+  build's second read (below). The plan calls a braille blank a letter;
+  it is a symbol, and it is taken all the same, since this server's rule
+  for an empty comment looks for blanks, line ends and format
+  characters. And the plan says that no more than 200 comments of a
+  follower stand at one time; the 200 are those of the last 24 hours, so
+  more can stand after some days.
+
+The checks of the plan's 1.1, each with what it printed:
+
+- `git status --short` first, before anything was put in: nothing, on
+  main at 040b4e9. `node --check` on the eleven changed and new files of
+  `src/`: clean, on Node 24.22.0.
+- The kept trials, each from a scratch copy of the working folder, on a
+  PostgreSQL 17.11 that was started for this build alone: a data folder
+  of its own in the build chat's scratch folder, listening on 127.0.0.1
+  port 57344 and nowhere else, with no socket file. This Mac's own
+  PostgreSQL on port 5432 was not touched, and `scripts/setup-db.sh` was
+  not run.
+- `feedback-trial.mjs`, run by `run-feedback-trial.sh`: the copy's whole
+  app over real HTTP on 127.0.0.1, and beside it the code of 040b4e9 on
+  the same database; a personal site's keys made, wrapped and opened by
+  the wallet's own crypto service, bundled for Node from the wallet at
+  d28aeae. Its last line: "112 checks, everything as expected". Against
+  the planning chat's kept print its 112 numbers, names and verdicts are
+  the same, line for line; what differs is ids, the endings of the
+  made-up names, and the counts of two parts that go by chance. Among
+  its parts: likes and comments on a business's post and on a personal
+  site's, with every refusal; three likes of one pod and twelve pods at
+  the same moment; one notification for a post until it is read, and one
+  for a site's replies; a delete by the writer and by the site, a
+  moderator's take-down, and a business whose license is not paid;
+  comments as ciphertext that two followers' wallets and the owner's
+  open, and of which the row does not hold the words; a follower who is
+  taken out and one who leaves, each of whom reaches nothing though it
+  knows every id; six orders of two requests that are held still at a
+  lock; the ring of three of the plan's reading 5; twenty-four comments
+  on one post at the same moment, with one notification, and five
+  replies at once, with one; thirty comments of one pod at the same
+  moment at the day's limit, of which one was written; three reads and
+  five writes against the locks of an update, played one after the
+  other; twelve real runs of the schema file while eight pods liked,
+  commented, replied, deleted and read without a pause, with no run
+  failed and no deadlock; the code of 040b4e9 on the new database; and,
+  last, every post's two numbers against the rows that they count.
+- The same trial against the three copies with protections taken out,
+  which the plan's `plant.py` makes: 27 of the 112 checks failed against
+  the first copy in the build's last run, and 28 in its two runs before,
+  where the plan says 27 or 28: the one that comes and goes is check 94,
+  a race of twenty-five rounds, which a faulty copy can win. 1 failed
+  against the second copy and 3 against the third, each time, and the
+  checks that failed are the ones that the plan's tools list by number.
+  So the checks see what they are there for.
+- `upgrade-feedback-trial.sh`: the schema file on a database that the
+  file of 040b4e9 built and its code filled over HTTP, with two business
+  pods, their posts, two follows, and by hand a folder, a moved post and
+  a mark. Its last line: "everything as expected", and but for the
+  health page's two numbers and the ids its print is the kept print,
+  line for line. The file went over the database three times, each time
+  in one transaction, the third time over rows of every new table. Every
+  row of twelve tables was as it was, in every column it had; 61 tables
+  became 64, and the check of the notifications' kinds takes 33. The
+  upgraded database and one built from the copy's file alone have the
+  same description, line for line (`pg_dump --schema-only`, 6,885
+  lines). The new tables refused fourteen things: a second like of one
+  pod for one post, a second row of numbers for one post, a number of
+  likes and one of comments below zero, a comment with both texts and
+  one with none, an empty text, a text of 1,001 characters, a ciphertext
+  of 28 bytes and one of 4,029, a comment that answers itself, a mark of
+  removal with no pod that removed, a second comment with the same id,
+  and a kind of notification that is none; and `notifications` took the
+  two new kinds. And this section's code on a database that has NOT had
+  the file: the health page, a new person, both statuses, the
+  notifications, the list of sites, a site and the list of folders
+  answered; `/list-site-posts`, `/list-anobox`, a like, the list of
+  comments and a new comment answered `500`.
+- `run-timing-feedback.sh`, the middle one of 21 runs of each read; the
+  numbers are this Mac's. On the anoBox plan's large made-up database,
+  400,000 posts of 200 sites and 1,001 readers who each follow all 200,
+  with the code of 040b4e9, with this section's code while no post has a
+  like or a comment, and with it after 300,000 likes and 120,000
+  comments were written, one post of them with 100,500 likes and 92,050
+  comments. The count for the status, in milliseconds, in that order:
+  0.21, 0.20 and 0.18 for a reader who has seen nothing, and 0.30, 0.31
+  and 0.31 for one who has seen all but the newest thirty. The anoBox's
+  list of twenty posts: 3.49, 3.57 and 3.60 for the first reader, its
+  answer 7,885, 8,625 and 8,665 bytes. A site's twenty posts: 0.21, 0.26
+  and 0.29, its answer 4,641, 5,381 and 5,391 bytes. So the count stays
+  under a millisecond, and a site's twenty posts too. The newest twenty
+  comments of the busy post with their replies: 0.51, 8,941 bytes for
+  twenty comments and four replies. A like and its taking back, two
+  transactions: 0.46. The day's count of a pod that wrote 20,420
+  comments in the day: 0.52.
+- `timing-removed-comments.sh`, on the same database: the newest 60,000
+  comments of the busy post marked as removed, with the 17,333 replies
+  under them. The newest twenty then took 15.64 milliseconds with an
+  index of all of a post's comments, as the first form of the plan's
+  code had it, and 0.51 with this file's index.
+- The trials of the three plans before, against this step's code. The
+  anoBox plan's (`anobox-trial.mjs`): 134 of its 141 checks as that plan
+  keeps them. The seven that differ are the seven that the tools'
+  `the-trials-before/README.md` lists: the six that differed already
+  against the code of section 43, of which one now reads 64 tables where
+  the trial expects 58, and the three values on a post of the anoBox.
+  The sites plan's (`sites-trial.mjs`): 220 of 229; the nine are the
+  eight that differed already and the three values on a post of a site's
+  list. The personal sites plan's (`personal-trial.mjs`): 171 of 176;
+  the five are 64 tables where it expects 61, 33 kinds where it expects
+  31, the three values on a post of a site's list and on one of the
+  anoBox, and one check that "the code of before" knows no personal
+  site, which the last commit now does. Each line that differs is the
+  kept line, word for word, but for the endings of the made-up names; no
+  other line of the three prints has another verdict than in the kept
+  prints.
+- `count-routes.mjs`: the whole app, loaded with no server
+  (`createApp()`, with made-up database settings and a host that does
+  not exist), has 159 routes, 4 of them by `GET`. On the code of
+  040b4e9: 153, 4 of them by `GET`. The 159 are the 153 and the six of
+  this section, `POST /create-site-comment`, `POST
+  /delete-site-comment`, `POST /like-site-post`, `POST
+  /list-site-comments`, `POST /take-down-site-comment` and `POST
+  /unlike-site-post`, and none of the 153 is missing.
+- No walk in the rig: by the plan the walk is the wallet's check, and
+  this server alone has no page to walk.
+
+Beyond 1.1, with nothing kept in the repo:
+
+- The masterpod's two lines of the plan's section 5, which a person
+  pastes on a server at the deploy, each taken from the plan's own text
+  and run against stand-ins, by a script of the build's own in the form
+  of the same script of 43.7. The look at the schema gave `64`, `0` and
+  `33`: the tables, no row yet in the three new tables, and the kinds
+  that the notifications' check takes. On a database that the schema
+  file did not reach it gave `61`, an error (`relation "site_post_likes"
+  does not exist`) and then `31`. The look at the new route gave
+  `{"error":"bad request shape"}` from the copy, and `{"error":"Not
+  Found","path":"/like-site-post"}` from the code of 040b4e9. The copy
+  on a database of before gave `{"error":"bad request shape"}` too: that
+  look asks no table, so it tells the code and not the schema, which the
+  look before it tells.
+- The schema line of the deploy, in the form that stops on a wrong file,
+  with the number of this step's `db/schema.sql` (2,972 lines, sha256
+  `f45cacf9f975ca10e622a49df30d433a0f55fb633199f662c0c734ad00b3e3c1`),
+  against a stand-in of the leader: a database owned by the role
+  `masterpodsoftware`, a plain role and no superuser, that the file of
+  040b4e9 built. It printed `OK`, then `61`, then 777 short lines, then
+  `64` and `masterpodsoftware`. With the file of 040b4e9 in the new
+  file's place it printed `FAILED`, ended with code 1 and left 61
+  tables. A second run printed the same lines with `64` twice. On a
+  stand-in that the file of df1d026 built, a database of before section
+  39, it printed `48` and then `64`: the one schema line of the update
+  carries the blocks of sections 39 to 43 and this section's. Afterwards
+  the three new tables and the counter were that plain role's own, the
+  check took 33 kinds, `site_follows` still had five columns and
+  `business_pods` 16, and the two functions of the anoBox were as they
+  were, each with its two settings.
+
+The checks of 1.1 ran first on the code alone, before the papers were
+written, and the lines beyond 1.1 after them. All of it, 1.1 and beyond,
+then ran once more in one go after this section was written and mended,
+on a fresh scratch copy of the working folder, by a script of the
+build's own in the form of the same script of 43.7 (`run-all.sh`). Its
+last line: "THE WHOLE RUN: nothing bad". The times above are that run's,
+and the twelve files of code and schema in the working folder are, byte
+for byte, the files that it ran on.
+
+A second read. A second reader, a helper of the build chat, was given
+the code, the two papers as built, the plan, the list of places and the
+prints, and none of the build's conclusions. It read this section whole
+and each of the 127 clauses with the old words in front of it, and
+counted the routes, the kinds and the tables in the code itself. It
+found no false sentence about how a route answers, the order of its
+checks, a status, a refusal's words, a limit or a number of a trial, no
+wrong cross-reference and no break of the two rules of wording. It found
+seven things, all small, and each is mended in the text above: that the
+owner's delete of a personal site's post writes a fourth table that the
+schema file locks against writers, `site_post_texts` (44.3); that a
+reply also goes with its comment and can be taken down alone (44.3);
+that the post's row of numbers is taken before the notification and not
+first of all (44.5); that five routes also ask whether a post's pod is a
+business pod that has a site (the clause of 39.1); the row of
+`site_post_counts` in the README, which lacked the post of a personal
+site that its owner deleted; and the two sentences of the plan that are
+told under the plan's text against its code. The second reader ran no
+trial, did not read the wallet's part of the plan, and did not hold the
+list's own counts of its marks against the list.

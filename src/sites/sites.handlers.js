@@ -1,4 +1,5 @@
 import { answer } from '../util/result.js';
+import { createComment, deleteComment, like, listComments, takeDownComment, unlike } from './feedback.service.js';
 import { approve, createSite, listFollowers, listRequests, reject, removeFollower, requestFollow } from './personal.service.js';
 import { create, edit, getPicture, list as listPosts, remove } from './posts.service.js';
 import { close, listReports, report, takeDown } from './reports.service.js';
@@ -6,7 +7,8 @@ import { follow, get, list, setAbout, unfollow } from './sites.service.js';
 
 /**
  * Route handlers for the sites of business pods (spec section 41) and,
- * since spec section 43, for the personal sites. HTTP in and out only:
+ * since spec section 43, for the personal sites, and since spec section
+ * 44 for the likes and the comments of a site's posts. HTTP in and out only:
  * the caller is req.anopod, the route's object is req.body; the services
  * check and answer.
  */
@@ -126,4 +128,34 @@ export async function listSiteFollowers(req, res) {
 /** POST /remove-site-follower */
 export async function removeSiteFollower(req, res) {
   answer(res, await removeFollower(req.anopod, req.body));
+}
+
+/** POST /like-site-post */
+export async function likeSitePost(req, res) {
+  answer(res, await like(req.anopod, req.body));
+}
+
+/** POST /unlike-site-post */
+export async function unlikeSitePost(req, res) {
+  answer(res, await unlike(req.anopod, req.body));
+}
+
+/** POST /list-site-comments */
+export async function listSiteComments(req, res) {
+  answer(res, await listComments(req.anopod, req.body));
+}
+
+/** POST /create-site-comment */
+export async function createSiteComment(req, res) {
+  answer(res, await createComment(req.anopod, req.body));
+}
+
+/** POST /delete-site-comment */
+export async function deleteSiteComment(req, res) {
+  answer(res, await deleteComment(req.anopod, req.body));
+}
+
+/** POST /take-down-site-comment */
+export async function takeDownSiteComment(req, res) {
+  answer(res, await takeDownComment(req.anopod, req.body));
 }

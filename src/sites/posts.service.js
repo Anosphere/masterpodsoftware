@@ -6,6 +6,7 @@ import { decodeId, randomId, toHex } from '../util/ids.js';
 import { decodeBase64, decodeImage, imageSize, pictureProblem } from '../util/images.js';
 import { isObject } from '../util/is-object.js';
 import { ok, refuse } from '../util/result.js';
+import { changeCounts, deletePostComments, findStandingPostSite } from './feedback.queries.js';
 import { isFollower, lockPersonalSite } from './personal.queries.js';
 import {
   countPostsOfLastDay,
@@ -173,7 +174,8 @@ async function scanPictures(pictures, maxBytes) {
  * and how many (20, at most 50). The posts, the newest first. The site's
  * own pod is also shown the posts that a moderator took down. A personal
  * site's posts (spec section 43) are handed to its owner and to its
- * followers alone, each with `sealed`, its text's ciphertext.
+ * followers alone, each with `sealed`, its text's ciphertext. Since spec
+ * section 44 each post comes with `likes`, `comments` and `liked`.
  */
 export async function list(anopod, body) {
   if (!isObject(body) || typeof body.anopodId !== 'string') return refuse(400, BAD_SHAPE);
@@ -188,7 +190,7 @@ export async function list(anopod, body) {
   const own = siteId.equals(anopod.anopodId);
   if (kind === 'personal' && !own && !(await isFollower(siteId, anopod.anopodId))) return refuse(403, 'not a follower');
 
-  return ok(200, { posts: await listPosts(siteId, before, limit, own) });
+  return ok(200, { posts: await listPosts(siteId, before, limit, own, anopod.anopodId) });
 }
 
 /**
@@ -349,7 +351,20 @@ async function editPersonal(anopod, body) {
  * are deleted from the table in the same transaction. A business pod
  * whose license is not paid can still delete: it takes something away and
  * writes nothing new. For a post of a personal site (spec section 43) the
- * ciphertext of its text is deleted with the pictures.
+ * ciphertext of its text is deleted with the pictures, and since spec
+ * section 44 so are the comments under it, which are ciphertext too. That
+ * delete first reads whether the post is the caller's own and stands,
+ * and then takes the post's row of site_post_counts, before it touches
+ * the post's row, as a comment's write and a comment's delete do
+ * (feedback.queries.js): so none of them is under way while the comments
+ * go, and the post's number of comments ends at zero with its rows. It
+ * takes the row with changeCounts and nothing added, which waits for a
+ * row that a first like or comment is just writing and makes one where
+ * there is none: a plain lock of the row would find nothing in both
+ * cases, and the delete would then take the row last, where a comment
+ * takes it first. The comments under a business site's post stay in
+ * their table; no route hands out the comments of a post that does not
+ * stand.
  */
 export async function remove(anopod, body) {
   if (!isObject(body) || typeof body.postId !== 'string') return refuse(400, BAD_SHAPE);
@@ -359,10 +374,18 @@ export async function remove(anopod, body) {
   if (postId === null) return refuse(400, 'invalid postId');
 
   const siteId = await withTransaction(async (client) => {
+    if (!anopod.business) {
+      const post = await findStandingPostSite(postId, client);
+      if (post === null || !post.siteId.equals(anopod.anopodId)) return null;
+      await changeCounts(client, postId, 0, 0);
+    }
     const removed = await removePost(client, postId, anopod.anopodId, anopod.anopodId);
     if (removed !== null) {
       await deletePostPictures(client, postId);
-      if (!anopod.business) await deletePostText(client, postId);
+      if (!anopod.business) {
+        await deletePostText(client, postId);
+        await deletePostComments(client, postId);
+      }
     }
     return removed;
   });

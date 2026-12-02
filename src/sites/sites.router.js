@@ -5,13 +5,17 @@ import {
   approveSiteFollow,
   closeBusinessReport,
   createPersonalSite,
+  createSiteComment,
   createSitePost,
+  deleteSiteComment,
   deleteSitePost,
   editSitePost,
   followSite,
   getSite,
   getSitePostPicture,
+  likeSitePost,
   listBusinessReports,
+  listSiteComments,
   listSiteFollowRequests,
   listSiteFollowers,
   listSitePosts,
@@ -21,8 +25,10 @@ import {
   reportBusiness,
   requestSiteFollow,
   setSiteAbout,
+  takeDownSiteComment,
   takeDownSitePost,
   unfollowSite,
+  unlikeSitePost,
 } from './sites.handlers.js';
 
 /**
@@ -40,6 +46,12 @@ import {
  * follower). The ten above serve a personal site too, where the spec
  * says so, and the GET hands out a personal site's picture as it is
  * stored, encrypted to the site's key.
+ *
+ * Since spec section 44 six more routes are the likes and the comments
+ * of a site's posts, of either kind of site: five at level "setup"
+ * (a like and its taking back, the comments under a post, a new comment
+ * and the delete of one) and one at level "moderator", the take-down of
+ * a comment on a business site.
  *
  * Mounted at the root in app.js, so the paths below are the full public
  * paths. Paths are lowercase kebab-case.
@@ -67,3 +79,9 @@ sitesRouter.post('/approve-site-follow', requireSetup, approveSiteFollow);
 sitesRouter.post('/reject-site-follow', requireSetup, rejectSiteFollow);
 sitesRouter.post('/list-site-followers', requireSetup, listSiteFollowers);
 sitesRouter.post('/remove-site-follower', requireSetup, removeSiteFollower);
+sitesRouter.post('/like-site-post', requireSetup, likeSitePost);
+sitesRouter.post('/unlike-site-post', requireSetup, unlikeSitePost);
+sitesRouter.post('/list-site-comments', requireSetup, listSiteComments);
+sitesRouter.post('/create-site-comment', requireSetup, createSiteComment);
+sitesRouter.post('/delete-site-comment', requireSetup, deleteSiteComment);
+sitesRouter.post('/take-down-site-comment', requireModerator, takeDownSiteComment);

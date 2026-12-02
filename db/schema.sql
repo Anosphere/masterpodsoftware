@@ -10,7 +10,8 @@
 -- attestation, marketplace, wallet memory, case chat, seen position,
 -- first key blob, chat change, message edit, Joy search, Joy picture,
 -- notification number, Joy upload, business pods, business license,
--- business sites, anoBox and personal sites blocks at the end.
+-- business sites, anoBox, personal sites and likes and comments blocks at
+-- the end.
 -- After changing this file, rebuild the local database from scratch with
 --
 --   npm run db:reset
@@ -376,7 +377,8 @@ CREATE TABLE IF NOT EXISTS notifications (
                         'businessVouchApproved', 'businessVouchDeclined', 'businessPodApproved',
                         'businessReportUpheld', 'businessReportDismissed',
                         'sitePostTakenDown', 'anoCheckRestarted',
-                        'siteFollowRequest', 'siteFollowApproved', 'siteFollowRejected')),
+                        'siteFollowRequest', 'siteFollowApproved', 'siteFollowRejected',
+                        'sitePostCommented', 'siteCommentAnswered')),
   reference_id        BYTEA       NOT NULL CHECK (octet_length(reference_id) = 32),
   read_at             TIMESTAMPTZ,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -393,8 +395,8 @@ CREATE OR REPLACE TRIGGER notifications_set_updated_at
 COMMENT ON TABLE  notifications                     IS 'One row per event a pod should hear about, written inside the transaction of the event it reports. Read, never deleted.';
 COMMENT ON COLUMN notifications.notification_number IS 'Random id, 32 raw bytes.';
 COMMENT ON COLUMN notifications.anopod_id           IS 'The pod notified.';
-COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected.';
-COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected).';
+COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected, or, for the comments of a site''s post (spec section 44), sitePostCommented or siteCommentAnswered.';
+COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected), or, for the comments of a site''s post (spec section 44), the post_id of the site_posts row that has new comments (sitePostCommented), or the id of the pod whose site answered a comment (siteCommentAnswered).';
 COMMENT ON COLUMN notifications.read_at             IS 'When the phone marked it read; null while unread.';
 COMMENT ON COLUMN notifications.created_at          IS 'When the row was inserted. Set by default, never changed.';
 COMMENT ON COLUMN notifications.updated_at          IS 'When the row last changed. Maintained by the notifications_set_updated_at trigger.';
@@ -1068,7 +1070,8 @@ COMMENT ON COLUMN attestor_events.created_at IS 'When the row was inserted: the 
 -- businessVouchDeclined and businessPodApproved (spec section 39), and to
 -- businessReportUpheld, businessReportDismissed, sitePostTakenDown and
 -- anoCheckRestarted (spec section 41), and to siteFollowRequest,
--- siteFollowApproved and siteFollowRejected (spec section 43).
+-- siteFollowApproved and siteFollowRejected (spec section 43), and to
+-- sitePostCommented and siteCommentAnswered (spec section 44).
 -- Idempotent: a
 -- drop-and-add of the check under its one name, as the challenges check
 -- above.
@@ -1086,7 +1089,8 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check
                   'businessVouchApproved', 'businessVouchDeclined', 'businessPodApproved',
                   'businessReportUpheld', 'businessReportDismissed',
                   'sitePostTakenDown', 'anoCheckRestarted',
-                  'siteFollowRequest', 'siteFollowApproved', 'siteFollowRejected'));
+                  'siteFollowRequest', 'siteFollowApproved', 'siteFollowRejected',
+                  'sitePostCommented', 'siteCommentAnswered'));
 
 
 -- The marketplace block (2026-11-06): chat_rooms.listing_id, the listing a
@@ -2825,3 +2829,144 @@ COMMENT ON COLUMN site_post_texts.updated_at IS 'When the text was last replaced
 ALTER TABLE site_follows ADD COLUMN IF NOT EXISTS site_key BYTEA CHECK (octet_length(site_key) BETWEEN 1 AND 4096);
 
 COMMENT ON COLUMN site_follows.site_key IS 'For a follow of a personal site (spec section 43): the site''s 96 secret bytes wrapped to the follower''s chat public key by the owner''s wallet, as personal_sites.owner_key is wrapped for the owner: 1725 bytes, at most 4096. Written by /approve-site-follow and never changed; only the follower''s wallet can open it. Null for a follow of a business site.';
+
+-- ---------------------------------------------------------------------------
+-- The likes and comments block (spec section 44): three new tables, one
+-- counter, and the notifications check widened.
+--
+-- A post of a site takes likes and comments, on a business's site and on
+-- a personal site alike. Whoever is handed a post can like it and write
+-- under it: every anoPod with a finished setup for a post of a business
+-- site, the site's owner and its followers for a post of a personal site.
+--
+-- site_post_likes is one row for each like. A pod likes a post once, and
+-- taking the like back deletes the row.
+--
+-- site_post_comments is one row for each comment. A comment is a text, or
+-- a sticker, which is its code as the whole text, as in a chat. On a
+-- business site the text is in the clear (body), as the post's is. On a
+-- personal site it is ciphertext (sealed), which the writer's wallet made
+-- under the site's text key, as the owner's wallet makes a post's text:
+-- this server stores it and cannot read it. A row holds one of the two.
+-- A reply is a comment that names the comment it answers (reply_to); only
+-- the site's own pod writes one, and only to a comment that is no reply
+-- itself. seq is the comment's running number, from the counter
+-- site_comment_seq: a post's comments are handed out by it, the newest
+-- first, and the replies under a comment the oldest first.
+--
+-- A comment goes away in two ways. On a business site its row stays,
+-- marked: removed_at and removed_by say when and by which pod, the
+-- writer's own, the site's or a moderator's, and no route hands it out
+-- again. On a personal site the row is deleted, and the ciphertext with
+-- it. Either way the replies under a comment go with it. The owner's
+-- delete of a personal site's post deletes the post's comments too.
+--
+-- site_post_counts keeps a post's two numbers: how many like it, and how
+-- many comments stand under it, replies among them. A like and a comment
+-- change the row in their own transaction, so a list of posts reads two
+-- numbers and counts nothing. The row is also what the comments of one
+-- post wait at: a comment, a delete of a comment, a take-down of one and
+-- the owner's delete of a personal site's post each take it before they
+-- lock or write the post's row or a comment's, so they come one after the
+-- other for one post and the number is exact. A post has no row until its
+-- first like or comment. The owner's delete of a personal site's post
+-- writes a row of two zeros for a post that had none.
+--
+-- What these tables do not have, and why. site_post_counts and
+-- site_post_likes have no index but their primary key and no trigger, and
+-- site_post_comments has no trigger: each of those would make this file
+-- lock its table against writers at every update, until the file's run
+-- ends. A comment's write takes the post's row of site_post_counts first
+-- and writes its notification after it, and this file locks notifications
+-- early. With a lock of this file on site_post_counts the two could wait
+-- for each other in a ring. So no table here has an updated_at. The three
+-- indexes of site_post_comments do lock that table against writers, last
+-- of all in this file: of the tables that this file locks, a transaction
+-- of the code writes that one last, after its notification and after it
+-- has locked its post's row of site_posts (src/sites/feedback.queries.js
+-- has the whole order and its reasons).
+--
+-- The index of a post's comments holds the comments that stand and
+-- answer none, and no other row: the list of a post's comments walks
+-- exactly what it hands out, however many removed comments and replies
+-- the post has.
+--
+-- For a later block: a comment's transaction reads site_post_comments at
+-- its start, for the day's count, and writes it at its end. That is safe
+-- while this file takes only its index locks there. An ALTER TABLE of
+-- site_post_comments would lock it whole, and the two could wait in a
+-- ring.
+--
+-- The notifications check is widened by two kinds, in the one
+-- drop-and-add above and in the CREATE TABLE: sitePostCommented tells a
+-- site's owner that a post has new comments, and siteCommentAnswered
+-- tells a comment's writer that the site answered it.
+--
+-- The code of before this block names its columns and reads none of the
+-- new tables, so it runs on a database that has the block. The code of
+-- this block reads site_post_counts and site_post_likes at every list of
+-- posts, a site's and the anoBox's, so the block goes onto a database
+-- before that code runs. Stand-alone: no foreign keys. Idempotent: IF NOT
+-- EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS site_post_counts (
+  post_id  BYTEA   PRIMARY KEY CHECK (octet_length(post_id) = 32),
+  likes    INTEGER NOT NULL DEFAULT 0 CHECK (likes >= 0),
+  comments INTEGER NOT NULL DEFAULT 0 CHECK (comments >= 0)
+);
+
+COMMENT ON TABLE  site_post_counts          IS 'The two numbers of a post (spec section 44), one row per post that somebody has liked or written a comment under, and per post of a personal site that its owner deleted: how many like it, and how many comments stand under it. Changed in the transaction of the like or of the comment itself (/like-site-post, /unlike-site-post, /create-site-comment, /delete-site-comment, /take-down-site-comment, and /delete-site-post for a personal site''s post), so the lists of posts read a number and count nothing. A comment, a delete of a comment, a take-down and the owner''s delete of a personal site''s post take the row before they lock or write the post''s row or a comment''s: the comments of one post are written one after the other. It has no index of its own, no trigger and no times: this file must never lock it against a writer (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN site_post_counts.post_id  IS 'The post: site_posts.post_id.';
+COMMENT ON COLUMN site_post_counts.likes    IS 'How many pods like the post: its rows of site_post_likes. Never below 0.';
+COMMENT ON COLUMN site_post_counts.comments IS 'How many comments stand under the post, replies among them: its rows of site_post_comments that are not removed. Never below 0. The owner''s delete of a personal site''s post deletes those rows and sets it to 0.';
+
+CREATE TABLE IF NOT EXISTS site_post_likes (
+  post_id    BYTEA       NOT NULL CHECK (octet_length(post_id) = 32),
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (post_id, anopod_id)
+);
+
+COMMENT ON TABLE  site_post_likes            IS 'Who likes which post (spec section 44), one row per post and pod. Written by /like-site-post and deleted by /unlike-site-post; no route updates a row, and no route hands out who likes a post: a list of posts says how many do (site_post_counts.likes) and whether the reader does. In the clear for a personal site''s post too. A row stays when its post is removed, and when its pod no longer follows a personal site. It has no index of its own and no trigger (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN site_post_likes.post_id    IS 'The post that is liked: site_posts.post_id.';
+COMMENT ON COLUMN site_post_likes.anopod_id  IS 'The pod that likes it. A pod likes a post once (the primary key). The site''s own pod can like its own post.';
+COMMENT ON COLUMN site_post_likes.created_at IS 'When the pod liked the post. Set by default, never changed.';
+
+CREATE SEQUENCE IF NOT EXISTS site_comment_seq;
+
+COMMENT ON SEQUENCE site_comment_seq IS 'The counter of the comments of all posts (spec section 44). site_post_comments.seq takes its next value, by the column''s default, when a comment is written. No route reads the counter itself.';
+
+CREATE TABLE IF NOT EXISTS site_post_comments (
+  comment_id BYTEA       PRIMARY KEY CHECK (octet_length(comment_id) = 32),
+  post_id    BYTEA       NOT NULL CHECK (octet_length(post_id) = 32),
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  seq        BIGINT      NOT NULL DEFAULT nextval('site_comment_seq'),
+  reply_to   BYTEA       CHECK (octet_length(reply_to) = 32),
+  body       TEXT        CHECK (char_length(body) BETWEEN 1 AND 1000),
+  sealed     BYTEA       CHECK (octet_length(sealed) BETWEEN 29 AND 4028),
+  removed_at TIMESTAMPTZ,
+  removed_by BYTEA       CHECK (octet_length(removed_by) = 32),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT site_post_comments_text_check
+    CHECK ((body IS NULL) <> (sealed IS NULL)),
+  CONSTRAINT site_post_comments_removed_check
+    CHECK ((removed_at IS NULL) = (removed_by IS NULL)),
+  CONSTRAINT site_post_comments_reply_check
+    CHECK (reply_to IS NULL OR reply_to <> comment_id)
+);
+CREATE INDEX IF NOT EXISTS site_post_comments_post_idx ON site_post_comments (post_id, seq DESC) WHERE reply_to IS NULL AND removed_at IS NULL;
+CREATE INDEX IF NOT EXISTS site_post_comments_reply_idx ON site_post_comments (reply_to, seq) WHERE reply_to IS NOT NULL;
+CREATE INDEX IF NOT EXISTS site_post_comments_writer_idx ON site_post_comments (anopod_id, created_at);
+
+COMMENT ON TABLE  site_post_comments            IS 'The comments under the posts of the sites (spec section 44), one row per comment. Written by /create-site-comment. A comment on a business site''s post has its text in the clear (body) and is never deleted: its writer''s or the site''s /delete-site-comment and a moderator''s /take-down-site-comment write removed_at and removed_by, on the comment and on the replies under it, and no route hands a removed comment out. A comment on a personal site''s post has its text as ciphertext (sealed), which this server cannot read, and its row is deleted by /delete-site-comment, with the replies under it, and with all the comments of its post when the owner deletes the post (/delete-site-post). No route changes a comment''s text. It has no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN site_post_comments.comment_id IS 'Random id, 32 raw bytes.';
+COMMENT ON COLUMN site_post_comments.post_id    IS 'The post the comment stands under: site_posts.post_id.';
+COMMENT ON COLUMN site_post_comments.anopod_id  IS 'The pod that wrote the comment: any pod with a finished setup on a business site, the site''s owner or a follower on a personal site. For a reply it is the site''s own pod.';
+COMMENT ON COLUMN site_post_comments.seq        IS 'The comment''s running number: the next value of the counter site_comment_seq, taken by the column''s default when the row is written. A comment that is written later takes a higher number, over all posts; the comments of one post are also committed in the order of their numbers, since each waits at the post''s row of site_post_counts. A post''s comments are handed out by this number, the highest first, and the replies under a comment the lowest first.';
+COMMENT ON COLUMN site_post_comments.reply_to   IS 'For a reply: the comment it answers, site_post_comments.comment_id, a comment of the same post that answers none itself. Only the site''s own pod writes a reply. Null for a comment that answers none.';
+COMMENT ON COLUMN site_post_comments.body       IS 'The text of a comment on a business site''s post, as its writer typed it: 1 to 1000 characters, plain text, not blank. A sticker is its code as the whole text, [sticker:<set>/<number>], as in a chat. Null for a comment on a personal site''s post (site_post_comments_text_check).';
+COMMENT ON COLUMN site_post_comments.sealed     IS 'The text of a comment on a personal site''s post: ciphertext of its UTF-8 text (iv || ciphertext || tag), made by the writer''s wallet under the site''s text key, which every follower''s wallet works out from the site''s secret (spec section 43). 29 to 4028 bytes: 28 bytes are an empty text, which no comment is, and 4028 hold 1000 characters of four bytes each. The wallet keeps a comment to 1000 characters; this server can only count bytes. Null for a comment on a business site''s post.';
+COMMENT ON COLUMN site_post_comments.removed_at IS 'When the comment was removed; null while it stands. Set with removed_by (site_post_comments_removed_check). Only a comment on a business site''s post is ever marked: one on a personal site''s post is deleted.';
+COMMENT ON COLUMN site_post_comments.removed_by IS 'The pod that removed the comment: its writer''s, the site''s own, or a moderator''s. A reply that went with its comment carries the same pod.';
+COMMENT ON COLUMN site_post_comments.created_at IS 'When the comment was written. Set by default, never changed.';

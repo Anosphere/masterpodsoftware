@@ -25,6 +25,10 @@ import { toHex } from '../util/ids.js';
  * site's secret (`siteKeys`), which the pod's wallet opens the text and
  * the pictures with.
  *
+ * Since spec section 44 a post takes likes and comments, and the two
+ * lists hand out, with each post that the reader can open, its two
+ * numbers and whether the reader likes it (feedbackOf below).
+ *
  * The two reads that walk a site's posts, the count of the new posts
  * and a page of the anoBox, are functions of the database, and this file
  * calls them: anobox_count_new and anobox_newest (db/schema.sql, the
@@ -56,6 +60,22 @@ function picturesOf(alias) {
 }
 
 /**
+ * The three values of the post `alias` for its likes and comments (spec
+ * section 44), for a statement whose $1 is the reader: `likes` and
+ * `comments`, the post's two numbers of site_post_counts, 0 for a post
+ * that has no row there, and `liked`, whether the reader likes it. They
+ * stand in a select list, as the pictures do: db/schema.sql never locks
+ * those two tables against a reader. `liked` is asked as a value of one
+ * row, by the primary key of site_post_likes, and not with EXISTS
+ * (posts.queries.js, listPosts, says why).
+ */
+function feedbackOf(alias) {
+  return `coalesce((SELECT k.likes FROM site_post_counts k WHERE k.post_id = ${alias}.post_id), 0) AS likes,
+            coalesce((SELECT k.comments FROM site_post_counts k WHERE k.post_id = ${alias}.post_id), 0) AS comments,
+            coalesce((SELECT true FROM site_post_likes l WHERE l.post_id = ${alias}.post_id AND l.anopod_id = $1), false) AS liked`;
+}
+
+/**
  * A post in its wire form (spec 42.3): what /list-site-posts hands out of
  * a post, but for its `takenDown`, since no removed post is handed out
  * here, and with it the site it is on, as { anopodId, username, name,
@@ -74,6 +94,10 @@ function picturesOf(alias) {
  * personal site that the reader no longer follows, which can still lie in
  * a folder, comes with `locked` true, without `sealed` and without its
  * pictures.
+ *
+ * Since spec section 44 a post that the reader can open also has `likes`,
+ * `comments` and `liked`, as in /list-site-posts. A locked post has none
+ * of the three.
  */
 function postFromRow(row) {
   const opens = !row.personal || row.following;
@@ -94,6 +118,7 @@ function postFromRow(row) {
     },
     canGoBack: row.can_go_back,
   };
+  if (opens) Object.assign(post, { likes: row.likes, comments: row.comments, liked: row.liked });
   if (row.personal && opens) post.sealed = row.sealed.toString('base64');
   if (row.personal && !opens) post.locked = true;
   return post;
@@ -207,6 +232,7 @@ export async function listAnoBox(anopodId, before, limit) {
             p.site_id, ${SITE_OF_POST},
             ${workedOutColumns('b.')},
             true AS following, true AS can_go_back, ${picturesOf('p')} AS pictures,
+            ${feedbackOf('p')},
             (SELECT own.site_key FROM site_follows own WHERE own.anopod_id = p.site_id AND own.follower_anopod_id = $1) AS site_key
      FROM anopods a
      LEFT JOIN business_pods b ON b.anopod_id = a.anopod_id
@@ -235,7 +261,8 @@ export async function listAnoBox(anopodId, before, limit) {
  */
 export async function listFolderPosts(anopodId, folderId, before, limit) {
   const { rows } = await pool.query(
-    `SELECT t.*, ${picturesOf('t')} AS pictures
+    `SELECT t.*, ${picturesOf('t')} AS pictures,
+            ${feedbackOf('t')}
      FROM (
        SELECT p.post_id, p.seq, p.body, p.created_at, p.edited_at,
               p.anopod_id AS site_id, ${SITE_OF_POST},
