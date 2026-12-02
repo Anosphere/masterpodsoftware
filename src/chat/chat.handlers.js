@@ -15,6 +15,7 @@ import {
   listRoomMessages,
   listRooms,
   markSeen,
+  recordTrade,
   requestToJoin,
   sendMessage,
   setRoomPicture,
@@ -94,6 +95,11 @@ export async function listMessagesHandler(req, res) {
 /** POST /send-message */
 export async function sendMessageHandler(req, res) {
   answer(res, await sendMessage(req.anopod, req.body));
+}
+
+/** POST /record-chat-trade */
+export async function recordChatTradeHandler(req, res) {
+  answer(res, await recordTrade(req.anopod, req.body));
 }
 
 /** POST /edit-message */
