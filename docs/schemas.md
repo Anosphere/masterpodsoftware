@@ -636,6 +636,9 @@ thirty-one kinds.)
 comments under a site's post: `sitePostCommented` and
 `siteCommentAnswered`, 44.5. Both lists of `db/schema.sql` hold the same
 thirty-three kinds.)
+(Since 2026-12-01, section 45, there is one more kind, that of a payment
+on a business site: `sitePaymentReceived`, 45.6. Both lists of
+`db/schema.sql` hold the same thirty-four kinds.)
 
 `seq` (added 2026-11-25, section 34) is the notification's running number:
 a `BIGINT`, `NOT NULL`, whose default takes the next value of the counter
@@ -2263,6 +2266,14 @@ has no unread notification of that kind about that thing (`notifyOnce`).
 Each is written inside the transaction of its event, neither goes out by
 email or to the phone, and both are polled. They stand in 44.5, not in
 the table above.)
+(Since 2026-12-01, section 45, there are thirty-four kinds, and `KINDS`
+has them. The new one, `sitePaymentReceived`, goes to a business pod
+when a payment on its site is complete, with the business pod's own
+`anopod_id` as its `reference_id`. It is not written for every payment:
+only while the business has no unread notification of that kind about
+itself (`notifyOnce`). It is written inside the transaction that makes
+the payment complete, does not go out by email or to the phone, and is
+polled. It stands in 45.6, not in the table above.)
 
 ## 7. Client crypto
 
@@ -2388,6 +2399,13 @@ since then: the wallet's three and `https://business.wallet.anocloud.com`.)
 asked for a second thing: what the spending accounts of a business pod
 paid into the fund, `/list-fund-payments`. Only the first three of the
 list are asked for it, 40.6. The business license has no setting of its
+own.)
+(Since 2026-12-01, section 45, the validators of `VALIDATOR_URLS` are
+asked for a third thing: whether the transfer of a payment on a business
+site is written, `/confirm-transaction`. For that every validator of the
+list can be asked, three at a time, picked by chance at each ask, and
+not the first ones in order; so on the servers the list has to name
+three or more. 45.4. Paying on a business site has no setting of its
 own.)
 
 `WEB_ORIGIN` became a list and `RECOVERY_POD_URL_BASE` was added in section
@@ -5516,6 +5534,11 @@ and everything of one read comes from one validator. 40.6.)
 (Since 2026-11-30, section 41, the two calls to the redraw server and
 to the AI server are also made from `/create-site-post`, once for each
 picture of a post, one picture after the other. 41.5.)
+(Since 2026-12-01, section 45, a third call to the validators, `POST
+<url>/confirm-transaction`, from `src/site-payments/confirm.client.js`:
+whether the transfer of a payment on a business site is written. It asks
+three validators at the same moment, picked by chance from the list, and
+takes a yes only from all three. 45.4.)
 
 The snapshot, `src/dao/snapshot.js` `takeSnapshot()`: the stakes (null
 passed through); `findPodsForAccounts` (15.8) maps the accounts to pods;
@@ -5550,6 +5573,11 @@ to every posting). Locally the minutes may be set small to try the clock.
 are also asked what the spending accounts of a business pod paid into
 the fund, 40.6. When none of them answers, `/check-business-license`
 does not answer `503`: it answers `200` with `checked: false`, 40.4.)
+(Since 2026-12-01, section 45, the validators of the list are also asked
+whether the transfer of a payment on a business site is written,
+`/confirm-transaction`: three validators at a time, picked by chance
+from the whole list at each ask, where this section's read tries them in
+order. 45.4.)
 
 ### 15.8 Changes to what exists (all additive)
 
@@ -7176,6 +7204,8 @@ are twenty-four.) (Since 2026-11-30, section 41, there are
 twenty-eight.)
 (Since 2026-12-01, section 43, there are thirty-one.)
 (Since 2026-12-01, section 44, there are thirty-three.)
+(Since 2026-12-01, section 45, there are thirty-four:
+`sitePaymentReceived` is new, 45.6.)
 
 ### 19.5 Files
 
@@ -10450,6 +10480,10 @@ Mac. What the plan left open and how it was decided:
   Layout says "the first of the two outbound calls to the validators":
   the second is the business license's read, in the line of `license/`,
   40.6.)
+  (Since 2026-12-01, section 45, that line says "the first of the three
+  outbound calls to the validators": the third is the ask of three
+  validators whether a payment's transfer is written, in the line of
+  `site-payments/`, 45.4.)
 - Two more places of that kind, seen while those were fixed. Left as
   they are and asked about: the sentence "Everything a pod keeps private
   reaches the server as ciphertext", in the opening of `README.md` and
@@ -16102,6 +16136,9 @@ among them, 43.4.)
 (Since 2026-12-01, section 44, `kinds` is a list of 1 to 33 kind names,
 each one of the thirty-three kinds: the two of the comments under a
 site's post are among them, 44.5.)
+(Since 2026-12-01, section 45, `kinds` is a list of 1 to 34 kind names,
+each one of the thirty-four kinds: `sitePaymentReceived`, that of a
+payment on a business site, is among them, 45.6.)
 
 Checks, in order:
 
@@ -21319,6 +21356,10 @@ three new ones too.)
 all, and `kinds` of `/list-notifications` takes a list of 1 to 33 names,
 44.5. By the plan of that section the wallet's filter Sites holds the
 two new ones too, nine kinds in that group.)
+(Since 2026-12-01, section 45, there is one more kind, thirty-four in
+all, `sitePaymentReceived`, and `kinds` of `/list-notifications` takes a
+list of 1 to 34 names, 45.6. By the plan of that section the wallet's
+filter Sites holds the new one too.)
 
 **The setting.**
 
@@ -21786,6 +21827,8 @@ The checks of the plan's 1.1, each with what it printed:
   the seven of the personal sites, 43.7.)
   (Since 2026-12-01, section 44, the app has 159 routes: those 153 and
   the six of the likes and the comments, 44.6.)
+  (Since 2026-12-01, section 45, the app has 166 routes: those 159 and
+  the seven of paying on a business site, 45.7.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -21855,6 +21898,11 @@ Beyond 1.1, with nothing kept in the repo:
   `f45cacf9f975ca10e622a49df30d433a0f55fb633199f662c0c734ad00b3e3c1`,
   and it makes 64 tables. What the schema line printed with that file is
   in 44.6.)
+  (Since 2026-12-01, section 45, `db/schema.sql` is another file again:
+  3,120 lines, sha256
+  `c8414c74d56e80f504fd5416912912a304fd3cf9bbb95b2ad4e0a061937d54d3`,
+  and it makes 67 tables. What the schema line printed with that file is
+  in 45.7.)
 
 All of it, 1.1 and beyond, ran once more in one go after this section
 was written and mended, on a fresh scratch copy of the working folder:
@@ -22698,6 +22746,8 @@ block; `business_pods` keeps its 16 columns. 42.2.)
 personal sites block; `business_pods` keeps its 16 columns. 43.2.)
 (Since 2026-12-01, section 44, a database has 64 tables with the likes
 and comments block; `business_pods` keeps its 16 columns. 44.2.)
+(Since 2026-12-01, section 45, a database has 67 tables with the site
+payments block; `business_pods` keeps its 16 columns. 45.2.)
 
 The order of a deploy is the one of 39.8: the schema file first, on the
 database, and only then the code. The code of before this section names
@@ -22996,6 +23046,8 @@ The checks of the plan's 1.1, each with what it printed:
   has 61 tables, 43.2.)
   (Since 2026-12-01, section 44, a database made from `db/schema.sql`
   has 64 tables, 44.2.)
+  (Since 2026-12-01, section 45, a database made from `db/schema.sql`
+  has 67 tables, 45.2.)
 - `count-check.mjs`, the arithmetic alone, with no database. Its last
   line: "everything as expected", and its print is the planning chat's
   kept print, byte for byte. `addMonths` against a second one written
@@ -23060,6 +23112,9 @@ The checks of the plan's 1.1, each with what it printed:
   (Since 2026-12-01, section 44, the database has 64 tables after the
   schema file of that section, and `business_pods` keeps its 16 columns,
   44.6.)
+  (Since 2026-12-01, section 45, the database has 67 tables after the
+  schema file of that section, and `business_pods` keeps its 16 columns,
+  45.7.)
 - The whole app, loaded with no server (`createApp()`, with made-up
   database settings and a host that does not exist): 124 routes. On the
   code of 2b4954d: 122. The 124 are the 122 and two more, `POST
@@ -23073,6 +23128,8 @@ The checks of the plan's 1.1, each with what it printed:
   the seven of the personal sites, 43.7.)
   (Since 2026-12-01, section 44, the app has 159 routes: those 153 and
   the six of the likes and the comments, 44.6.)
+  (Since 2026-12-01, section 45, the app has 166 routes: those 159 and
+  the seven of paying on a business site, 45.7.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -23887,6 +23944,9 @@ personal sites block, where it had 58 with the anoBox block;
 (Since 2026-12-01, section 44, a database has 64 tables with the likes
 and comments block, where it had 61 with the personal sites block;
 `business_pods` keeps its 16 columns. 44.2.)
+(Since 2026-12-01, section 45, a database has 67 tables with the site
+payments block, where it had 64 with the likes and comments block;
+`business_pods` keeps its 16 columns. 45.2.)
 
 The order of a deploy is the one of 39.8 and 40.8: the schema file
 first, on the database, and only then the code. The code of before this
@@ -23912,6 +23972,12 @@ database without the anoBox block answers `500` for the status of every
 pod whose setup is complete, a person's among them. 42.2 and 42.7.)
 
 ### 41.3 A site as it is handed out, `/list-sites` and `/get-site`
+
+(Since 2026-12-01, section 45, a business's site has two values more as
+`/get-site` hands it out, `payTo` and `payButtons`: the account that the
+business picked to be paid into, and its pay buttons. `payTo` is null
+and `payButtons` is empty while nobody can pay on the site, and
+`/list-sites` hands out neither. 45.3.)
 
 **A site, as it is handed out** by `/get-site`, and by `/list-sites`
 without `about`:
@@ -24872,6 +24938,9 @@ those of the comments under a site's post: `sitePostCommented`, to a
 site's own pod when somebody else writes a comment under one of its
 posts, and `siteCommentAnswered`, to a comment's writer when the site
 replies to it. They stand in 44.5.)
+(Since 2026-12-01, section 45, one more kind, thirty-four in all, that
+of a payment on a business site: `sitePaymentReceived`, to a business
+pod when a payment on its site is complete. It stands in 45.6.)
 
 - Each is written inside the transaction of the event it reports, as
   section 6's are.
@@ -25307,6 +25376,8 @@ The checks of the plan's 1.1, each with what it printed:
   has 61 tables, 43.2.)
   (Since 2026-12-01, section 44, a database made from `db/schema.sql`
   has 64 tables, 44.2.)
+  (Since 2026-12-01, section 45, a database made from `db/schema.sql`
+  has 67 tables, 45.2.)
 - `sites-trial.mjs`, run by `run-sites-trial.sh`: the copy's whole app
   over real HTTP on 127.0.0.1, with two stand-ins for the image
   scanner's servers, of which the redraw stand-in draws a picture again
@@ -25364,6 +25435,8 @@ The checks of the plan's 1.1, each with what it printed:
     new one;
     (Since 2026-12-01, section 43, there are thirty-one kinds, 43.4.)
     (Since 2026-12-01, section 44, there are thirty-three kinds, 44.5.)
+    (Since 2026-12-01, section 45, there are thirty-four kinds:
+    `sitePaymentReceived` is new, 45.6.)
   - the hundred-and-first post of a day, and ten posts at the same
     moment with room for one: one `201` and nine `429`;
   - the same code with the scanner off: a PNG stored as a PNG, and no
@@ -25429,6 +25502,9 @@ The checks of the plan's 1.1, each with what it printed:
   (Since 2026-12-01, section 44, the app has 159 routes, 4 of them by
   `GET` as before: those 153 and the six of the likes and the comments,
   44.6.)
+  (Since 2026-12-01, section 45, the app has 166 routes, 4 of them by
+  `GET` as before: those 159 and the seven of paying on a business site,
+  45.7.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -25703,6 +25779,10 @@ are this server's):
   which rings nothing. The kinds are thirty-three: the two new ones are
   for a comment under a post and for the site's reply to a comment,
   44.5.)
+  (Since 2026-12-01, section 45, that still stays true of a new post,
+  which rings nothing. The kinds are thirty-four: the new one,
+  `sitePaymentReceived`, is for a payment on a business site that is
+  complete, 45.6.)
 - The plan is final (decision 43): "Final as it stands", the user's
   answer to the planning chat's question "Is the anoBox plan final as it
   stands?".
@@ -26293,6 +26373,9 @@ has five columns, where it had four. 43.2.)
 (Since 2026-12-01, section 44, a database has 64 tables with the likes
 and comments block, where it had 61 with the personal sites block;
 `site_follows` keeps its five columns. 44.2.)
+(Since 2026-12-01, section 45, a database has 67 tables with the site
+payments block, where it had 64 with the likes and comments block;
+`site_follows` keeps its five columns. 45.2.)
 
 The order of a deploy is the one of 39.8, 40.8 and 41.2: the schema file
 first, on the database, and only then the code. The code of before this
@@ -27150,6 +27233,8 @@ The checks of the plan's 1.1, each with what it printed:
   has 61 tables, 43.2.)
   (Since 2026-12-01, section 44, a database made from `db/schema.sql`
   has 64 tables, 44.2.)
+  (Since 2026-12-01, section 45, a database made from `db/schema.sql`
+  has 67 tables, 45.2.)
 - `anobox-trial.mjs`, run by `run-anobox-trial.sh`: the copy's whole app
   over real HTTP on 127.0.0.1, and beside it the code of a6ff384 on the
   same database; passkeys from a device made in Node, and requests
@@ -27332,6 +27417,9 @@ The checks of the plan's 1.1, each with what it printed:
   (Since 2026-12-01, section 44, the app has 159 routes, 4 of them by
   `GET` as before: those 153 and the six of the likes and the comments,
   44.6.)
+  (Since 2026-12-01, section 45, the app has 166 routes, 4 of them by
+  `GET` as before: those 159 and the seven of paying on a business site,
+  45.7.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -27990,6 +28078,10 @@ it took 28 (43.7 has it as tried). The block does not touch
 (Since 2026-12-01, section 44, with the likes and comments block, which
 stands behind this one, a database has 64 tables and the check takes 33
 kinds; the five columns of `site_follows` stay. 44.2.)
+(Since 2026-12-01, section 45, with the site payments block, which
+stands behind the likes and comments block, a database has 67 tables and
+the check takes 34 kinds; the five columns of `site_follows` stay.
+45.2.)
 
 Why the ciphertext of a text has a table of its own and is no column of
 `site_posts`, and why an encrypted picture keeps to the 600,000 bytes of
@@ -29393,6 +29485,8 @@ The checks of the plan's 1.1, each with what it printed:
   touched, and `scripts/setup-db.sh` was not run.
   (Since 2026-12-01, section 44, a database made from the file with the
   likes and comments block has 64 tables. 44.6.)
+  (Since 2026-12-01, section 45, a database made from the file with the
+  site payments block has 67 tables. 45.7.)
 - `personal-trial.mjs`, run by `run-personal-trial.sh`: the copy's whole
   app over real HTTP on 127.0.0.1, with a second copy for the image
   scanner switched on and two stand-ins for the scanner's servers, and
@@ -29513,6 +29607,10 @@ The checks of the plan's 1.1, each with what it printed:
   lines of those two trials differ and one more of each: a database has
   64 tables, and a post of the two lists has `likes`, `comments` and
   `liked`. 44.6.)
+  (Since 2026-12-01, section 45, against the code of section 45 the
+  anoBox plan's trial differs in the same lines as against the code of
+  section 44, one of which now reads 67 tables, and the sites plan's in
+  one line more: a business's site has `payTo` and `payButtons`. 45.7.)
 - `count-routes.mjs`: the whole app, loaded with no server
   (`createApp()`, with made-up database settings and a host that does
   not exist), has 153 routes, 4 of them by `GET`. On the code of
@@ -29524,6 +29622,8 @@ The checks of the plan's 1.1, each with what it printed:
   the 146 is missing.
   (Since 2026-12-01, section 44, 159 routes, 4 of them by `GET`: these
   153 and the six of the likes and the comments. 44.6.)
+  (Since 2026-12-01, section 45, 166 routes, 4 of them by `GET`: those
+  159 and the seven of paying on a business site. 45.7.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -30152,6 +30252,10 @@ change nothing. A database has 64 tables with it, where it had 61, and
 the check of the notifications' kinds takes 33, where it took 31 (44.6
 has it as tried). The file with the block locks the same tables whole as
 before, the 16 that 42.7 counted: the block has no `ALTER TABLE`.
+(Since 2026-12-01, section 45, a database has 67 tables with the site
+payments block, which stands behind this one, and the check of the
+notifications' kinds takes 34. That block has no `ALTER TABLE` either.
+45.2.)
 
 The order of a deploy is the one of 39.8, 40.8, 41.2, 42.2 and 43.2: the
 schema file first, on the database, and only then the code. The code of
@@ -30368,6 +30472,10 @@ The answers, in the order they are checked:
   It needs no setting, and it is let go when its transaction ends. Two
   pods whose ids begin with the same four bytes wait for each other's
   comment, which costs a moment and nothing else.
+  (Since 2026-12-01, section 45, a second family of advisory locks,
+  named by the number 45 and by the first four bytes of a pod's id: a
+  payment's start, a new pay button and the write that makes a payment
+  complete each take one. 45.2.)
 - Who is told of a reply is read before the transaction: a read of
   `site_follows` inside it would come before the notification's write,
   and the schema file locks `notifications` before `site_follows`. So a
@@ -30606,6 +30714,10 @@ Two more kinds, thirty-three in all:
 | ---- | -- | ------------ | ---------- |
 | `sitePostCommented` | a site's own pod, when somebody else writes a comment under one of its posts | the `post_id` of the post that has new comments | `/create-site-comment` |
 | `siteCommentAnswered` | a comment's writer, when the site replies to it | the `anopod_id` of the pod whose site replied, which is the site's id | `/create-site-comment` |
+
+(Since 2026-12-01, section 45, one more kind, thirty-four in all:
+`sitePaymentReceived`, to a business pod when a payment on its site is
+complete. It stands in 45.6.)
 
 - Each is written inside the transaction of the comment that it reports,
   as section 6's are.
@@ -31093,6 +31205,14 @@ The checks of the plan's 1.1, each with what it printed:
   kept line, word for word, but for the endings of the made-up names; no
   other line of the three prints has another verdict than in the kept
   prints.
+  (Since 2026-12-01, section 45, against the code of section 45 those
+  three trials differ in the same lines, three of them with other
+  numbers: the anoBox plan's and the personal sites plan's read 67
+  tables, and the personal sites plan's reads 34 kinds. The sites plan's
+  differs in one line more: a business's site has `payTo` and
+  `payButtons`. And this section's own trial, the likes and comments
+  plan's, differs in four lines: 67 tables, 34 kinds, and two checks
+  that take the last commit for the code of before. 45.7.)
 - `count-routes.mjs`: the whole app, loaded with no server
   (`createApp()`, with made-up database settings and a host that does
   not exist), has 159 routes, 4 of them by `GET`. On the code of
@@ -31101,6 +31221,8 @@ The checks of the plan's 1.1, each with what it printed:
   /delete-site-comment`, `POST /like-site-post`, `POST
   /list-site-comments`, `POST /take-down-site-comment` and `POST
   /unlike-site-post`, and none of the 153 is missing.
+  (Since 2026-12-01, section 45, 166 routes, 4 of them by `GET`: these
+  159 and the seven of paying on a business site. 45.7.)
 - No walk in the rig: by the plan the walk is the wallet's check, and
   this server alone has no page to walk.
 
@@ -31165,3 +31287,1873 @@ site that its owner deleted; and the two sentences of the plan that are
 told under the plan's text against its code. The second reader ran no
 trial, did not read the wallet's part of the plan, and did not hold the
 list's own counts of its marks against the list.
+
+## 45. Paying on a business site (2026-12-01)
+
+Design settled 2026-11-27 in the design talk of the business pods
+addition, and on 2026-12-01 in a planning chat of its own, and written
+as a plan (`~/Desktop/Z-TestNet/forclaude/site-payments-plan-1.md`,
+FINAL, 2026-12-01, on the user's word "Mark it final."). The work note
+of the plan is
+`~/Desktop/Z-TestNet/forclaude/notes/project-site-payments-plan.md`. It
+is plan 10 of that addition, and the last one before the deploy. The
+addition's design is
+`~/Desktop/Z-TestNet/forclaude/business-pods-proposal-1.md`; its part 13
+has the user's sketch of a payment. Where the plan differs from that
+file, the plan's parts "What the plan stands on" and "Decided" say so,
+and the file is not changed. What it is: a pod pays a business on the
+business's site, with anos. The business picks the account in which
+payments arrive, and makes pay buttons, each with a few words that say
+what it is for and an amount. A payer picks a button and how many, or
+pays an amount of their own. The payment is a plain transfer between two
+anos accounts, which the payer's wallet builds and signs and the
+validators write. This server never moves anos. It writes the payment
+down before the transfer is sent, with who pays, and marks it complete
+when three validators say that the transfer is written. The user's four
+steps, 2026-12-01: "1.  John pays.  2.  the seller gets a row that
+john's payment in processing.  3.  the validators process it.  4. the
+seller gets a row that the payment is complete." And, 2026-11-27, on why
+the record is written first: "This way the business never receives a
+payment but doesn't know who the hell it came from." Two steps: this
+server (this section, step 1) and the wallet (its spec, step 2: two new
+pages, the payment screen and the business's Payments page, one new
+service that waits for a payment, the pay buttons on a business's site,
+one more entry in a business pod's menu, seven new calls, and the
+notification). The wallet's step is built after this one: its walk needs
+this server's code. The plan has no step for the papers outside the two
+programs: by the user's word they wait for one job after the deploy
+(decision 16, below). Nothing of the plan goes live alone. It is the
+last plan before the deploy: when its two steps are built, everything of
+the addition goes out as one update. The plan's section 5 has this
+plan's part of that deploy, and 45.7 has this step's. What this server
+gets: three new tables and one new counter, seven new routes, one more
+kind of notification, two more values on a business's site, a third kind
+of call to the validators, and a timer of its own that runs once a
+minute, as the security alerts' timer does. No new setting and no new
+npm package. The wallet's own server, nginx, the redraw program, the AI
+server's program, the validators, the doormen, the signing servers and
+the keyholders are not changed: the validators' read that this server
+asks, `/confirm-transaction`, is on all 25 validators and their doormen
+since the round of pulls to version 4 (the plan's part "What the plan
+stands on"). Nothing above this section changes except the items in
+45.7.
+
+### 45.1 A payment on a site, what was decided, and who can pay
+
+Decided by the user (the plan's decisions 1 to 16):
+
+- A payment screen, and the order of a payment (decision 1). The user,
+  2026-11-27: "One issue is the pay button. I think we'll need like a
+  payment screen that opens. This is a form with the person who's paying
+  first name, last name and selfie.  Basically it can link to the
+  profile. Then select the amount of anos, or it's preselected. Then
+  when they push pay, the table for the business pod first records that
+  they are paying and sends back to the wallet that it's ready.  Then
+  the wallet sends the payment to the validators.  Then the wallet tells
+  that it paid successfully, then the masterpod calls the validators to
+  confirm, then marks payment complete. This way the business never
+  receives a payment but doesn't know who the hell it came from." The
+  screen is the wallet's. The order is this server's:
+  `/start-site-payment` and `/confirm-site-payment`, 45.3.
+- A table of payments (decision 2). The user, 2026-11-27: "For business
+  sites we will need to make a new table that records payments.  It will
+  need to grab the amount, date, transID, name of person paying, anoPod
+  ID of person paying etc." 45.2.
+- Paying touches no personal site (decision 3). Decision 9 of the
+  personal sites plan, "Paying touches no personal site.", to which the
+  user said on 2026-11-30: "1. Sounds good" So a personal site has
+  neither of the two values of a business's site, and a payment names a
+  business pod alone (45.3).
+- The validators answer yes or no to a transfer that the asker describes
+  (decision 4). The validators' plan put it so, and the user answered
+  its four questions with "Yes to all four" (2026-11-27). The read of
+  one transaction by its id, which the design's part 13 sketches, was
+  not built. 45.4.
+- The order of the work (decision 5). The user, 2026-11-30: "Let's go
+  ahead and knock the rest out so we're done.  After doing home screen,
+  personal sites, likes and comments and paying on a business site, then
+  we'll deploy." And on 2026-12-01: "Let's start a fresh chat to plan
+  out the two remaining parts of this gigantic series.  We still have
+  likes and comments left, and then business sites accepting payments."
+  So this plan is built and not deployed. And no line of the design is
+  deleted: "Wait, don't go deleting any lines now."
+- The business picks the account that receives (decision 6): "3.  the
+  shop picks." Until it has picked, nobody can pay on its site. 45.3.
+- The business is told by one notification (decision 7): "4> yes." One
+  row until the business has opened its Notifications page, not one row
+  for each payment. 45.6.
+- A payment says what it is for, and how many (decision 8): "If we can
+  adapt the payment form to include what it is for and quantity."
+- The business makes pay buttons (decision 9): "The easiest way would be
+  if the shop could create buttons, and each button has pre filled
+  amounts and info." 45.3.
+- More than one validator is asked (decision 10): "The masterpod trusts
+  one validator's answer,  Why?  Why can't it ask more than on validator
+  to be sure?  That seems like a simple fix." The planning chat's second
+  message put the number and the rule: three validators, picked by
+  chance from this server's list at each ask, and a payment is complete
+  only when all three say that the transfer is written; one that gives
+  no answer is replaced by another. The user: "3.  OK." 45.4.
+- An open Pay stands beside the business's buttons (decision 11): "1.
+  OK." The payer types the amount and, if they want, what it is for. It
+  has no quantity.
+- The license's read and the DAO stakes' read stay as they are, with one
+  validator's answer (decision 12): "4. OK." So the two calls to the
+  validators of before are not touched (40.6, 15.6).
+- The business sees a payment from the start, as processing, with the
+  buyer's info, and as complete once it is complete (decision 13): "2.
+  My worry, is that somchai buys something.  The seller never get his
+  info or that he paid but the validators do process the transfer.  No
+  the buyer has lost the money, but the seller has no clear
+  record.  That's why I was thinking of a processing payment field with
+  all the buyers info, and then complete once it's complete."
+- The four steps, and this server's own timer (decision 14). After the
+  four steps: "That's what we need.  Shouldn't the masterPod keep asking
+  for a payment's completeness and record it when it's there as a last
+  resort?  We don't want to time this recording on the fragility of who
+  hit refresh when within what time frame.  I would think that once a
+  minute the masterpod looks for incomplete payments that were made more
+  than 30 seconds ago and inquired about them.  After 10 minutes, the
+  row can be deleted." So this server looks by itself, once a minute,
+  for the payments that are not complete and began more than 30 seconds
+  ago, and asks the validators about each. A business's read of its list
+  decides nothing. 45.5.
+- A row that is not paid is kept for seven more days (decision 15). The
+  planning chat's fourth message put one thing first and alone: a row
+  that is deleted after ten minutes can lose a payment. John pays; the
+  validators approve his transfer and then stand still for fifteen
+  minutes; at minute ten this server deletes his row; at minute fifteen
+  the validators write the transfer, and his anos arrive at the business
+  with no row. The pick, as it was put: after ten minutes the row leaves
+  the business's list, as the user says, but it is deleted only seven
+  days later; until then this server asks about it once an hour, and a
+  transfer that is written late brings its row back as complete. The
+  question was "Keep a row that is not paid for seven more days before
+  it is deleted?", and the user's answer: "Yes, seven days". 45.5.
+- No step for the papers outside the two programs, no list of their
+  places, and a build asks nothing about lines that the plan does not
+  name (decision 16). The user, on 2026-12-01, to the planning chat of
+  likes and comments, for that plan and for this one: "Leave the last
+  step out of each plan: no build step for the papers outside the two
+  programs, the production pages included." And: "For the paying plan,
+  make no such list." And: "The build steps for the masterpod and the
+  wallet stay as they are, with their own papers. After a build, do not
+  ask me about comments or sentences of the papers that the plan does
+  not name: list them in the step's note and leave them as they stand."
+  45.7 has what this build listed and left.
+
+Told in the planning chat's four messages, each of which said what the
+sketch costs before it asked anything, and not objected to (the plan's
+decisions 17 to 30, as far as they are this server's):
+
+- What this server holds (17). For these payments it holds in the clear
+  who paid which business, how much, when and what for. Until this
+  section it saw no plain transfer at all.
+- Nobody pays by a pay button without a name (18). The business is
+  handed the payer's id, username and name with each payment, and the
+  payer's picture is the pod's public selfie.
+- The account that receives is no secret (19). Its id is handed to every
+  reader of the site. A plain send to it from the wallet's Wallet page
+  arrives as every transfer does, with no name and no row here. The
+  user's sentence of decision 1 holds for the pay buttons alone.
+- A payment cannot be taken back (20), as no transfer can. No route of
+  this section pays anything back: a business sends anos back from its
+  own account, as anybody sends.
+- A row stands in the business's list before any anos have moved (21).
+  It says processing. Everybody whose setup is complete can make such
+  rows without paying, up to twenty in an hour.
+- Words (22). A pay button's words are the business's, are public, and
+  nothing checks them, as nothing checks a post's words. On the open Pay
+  the payer's own words reach the business alone, unchecked, and only
+  once the payment is complete: until then the business is handed no
+  words with it.
+- "Basically it can link to the profile." (23). A payment's row holds
+  the payer's anoPod id, and a business is handed the payer as a
+  comment's writer is handed out. The wallet has no page for a person's
+  profile.
+- Who can pay (24). Every anoPod whose setup is complete, a business pod
+  too. Nobody pays on their own site. Only a spending account pays: a
+  plain transfer leaves no other kind of account.
+- Only a plain transfer counts (25). This server takes a validator's yes
+  only for a link of the type `anosTransfer`.
+- The pay buttons, as told (26). A business has up to 20. Each has what
+  it is for, up to 100 characters, and an amount. The business makes,
+  changes and deletes them. A button's words and amount are fixed for
+  the payer, who picks how many, 1 to 99. A business whose license is
+  not paid hands out no buttons and cannot make or change one; it can
+  delete one.
+- What is left out (27). A payer gets no list of their own payments: the
+  transfer is in the paying account's history, as every transfer is.
+  Nothing adds a business's payments up.
+- Twenty payments in an hour (28). One pod starts up to 20 payments in
+  an hour, over all sites.
+- Who makes the fourth step happen (29). The payer's wallet asks this
+  server to check a few seconds after the send: that is the fast way,
+  and the user's own step of decision 1. This server's timer is the last
+  resort. A business's read of its list decides nothing.
+- Which program does what (30). A business's site brings two more
+  values, the account and the buttons. Nothing new travels every five
+  seconds. No validator, doorman, signing server or keyholder is
+  changed.
+
+The plan's own readings, as far as they are this server's. None of them
+is the user's word. Two were put to the user with the draft for a yes or
+a no (below); the others were told with the draft, and the plan became
+final with them in it.
+
+- A completion writes in one order (reading 1): the business's lock,
+  then the payment's row, locked, then the business's notification, and
+  the row's change last. 45.2.
+- No statement holds `site_payments` as a writer while it waits for a
+  row (reading 2), and two of the three tables have no index of their
+  own and no trigger. 45.2.
+- One transfer is one payment (reading 3). The transfer's id is the
+  row's key. A second start of the very same payment is answered ready
+  again while its row is processing; anything else under an id that has
+  a row is refused. 45.3.
+- Only a transfer that was written after its payment began counts, with
+  ten minutes of room for the clocks (reading 4). 45.4.
+- A complete payment stands where it was completed (reading 5): it takes
+  a new running number when it is completed. 45.2.
+- The timer's beat (reading 6). The user's: once a minute, for payments
+  that began more than 30 seconds ago. The plan's: in a payment's first
+  ten minutes every run takes it; the first run after those ten minutes
+  takes it once more; then one run in an hour. 45.5.
+- An ask that settles nothing does not count as the timer's ask (reading
+  7). 45.5.
+- A payer's question brings one ask in three seconds at the most, in the
+  payment's first ten minutes alone (reading 8). 45.3.
+- One ask is six requests at the most (reading 9). 45.4.
+- All three name the same position of the chain (reading 10). 45.4.
+- Only three clean answers of "not written" let an old payment be
+  deleted (reading 11). 45.5.
+- Seven days and ten minutes (reading 12): the user's seven days are
+  counted from the moment the payment left the business's list.
+- The twenty of an hour are exact, and so are a business's twenty
+  buttons (reading 13): the count and the write are one transaction
+  under an advisory lock that is named by the first four bytes of the
+  pod's id. 45.2 and 45.3.
+- A pay button costs at most what 99 of it still fit one transfer
+  (reading 14). 45.3.
+- A button's words travel with the start (reading 15), and this server
+  refuses a button whose words are others now. 45.3.
+- The business's pick (reading 16): any of its own accounts, of any
+  type. A business whose license is not paid can pick, take the pick
+  away and delete buttons; it cannot make or change a button, as it
+  cannot post. 45.3.
+- A site hands out the account and the buttons only while it can be paid
+  on (reading 17). 45.3.
+- One unread notification for a business, whatever the number of
+  payments (reading 18). 45.6.
+- The payer is read at each read (reading 19): name, username and
+  whether it is a business pod come from the payer's own rows when the
+  list is read; no route changes them.
+- The names (reading 26): the seven routes, the three tables, the kind
+  `sitePaymentReceived`, and the states `processing` and `complete`,
+  which are the user's words.
+- A line in the log at this server's start names how many validators one
+  ask goes to and among how many they are picked (reading 27). 45.4.
+- This section is 45, and the code's comments cite it so (reading 28).
+
+The user's word on the draft, 2026-12-01. The draft was handed over with
+two points for a yes or a no, each with the planning chat's pick of yes.
+Reading 4, the rule of the clocks: the user weighed two plainer ways
+with the planning chat, the unique id alone and an ask of the validators
+at the start, and then said: "Leaving the clock thing in won't hurt
+anything.  Maybe we'll keep it.  So just leave it. Don't change it." So
+the rule is kept as it was tried, and by the user's word it is looked at
+again after production: "we'll add to look at this again to the after
+production list". Reading 5, a complete payment stands where it was
+completed: "Yes." And: "Mark it final."
+
+**A payment on a site.** A pod pays a business on the business's site,
+with anos. The payment is an ordinary plain transfer, a link of the type
+`anosTransfer` on the validators' chain, from one of the payer's
+spending accounts to the account that the business picked. The payer's
+wallet builds it, the payer's passkey signs it, a signing server adds
+its signatures, and a validator takes it, as for every send. This server
+never moves anos, signs nothing of a transfer and sends nothing to a
+validator but a question. What it adds is the record: who paid which
+business, what for, how many and how much, written before the transfer
+is sent, so that a business is never paid by somebody it cannot name.
+
+**The four steps**, as this server sees them:
+
+1. The payer's wallet builds the transfer, and so knows its id: the id
+   is the SHA-256 of the transfer's payload. It tells this server,
+   `/start-site-payment`, which checks the payment and writes its row,
+   as `processing`. The answer is "ready". Nothing has left the payer's
+   account. From this moment the business is handed the row when it
+   reads its list.
+2. Only then the wallet sends the transfer to a validator.
+3. The validators write the transfer. The anos are in the business's
+   account: a link of a transfer moves its amount in the statement that
+   writes the link.
+4. The row becomes `complete`, and the business is told once. Two things
+   bring that about. The payer's wallet tells this server that it paid,
+   `/confirm-site-payment`, once the transfer has left its account's
+   waiting list: the fast way. And this server's own timer, the payment
+   clock, looks once a minute for payments that are processing (45.5):
+   the last resort, which needs nobody's page. Either way this server
+   asks three validators whether that transfer is written, and marks the
+   payment complete only when all three say yes (45.4).
+
+**Who can pay, and where.** Every anoPod whose setup is complete can
+pay, a business pod too, on the site of any business pod but its own. A
+business takes payments once it has picked the account that receives and
+while its license is paid: while one of the two is missing, its site
+hands out no account and no button, and a payment's start is refused.
+Only a spending account pays. A personal site takes no payment.
+
+**Who can read what.**
+
+- A site's reader, which is every anoPod whose setup is complete: the
+  account that receives and the pay buttons, with `/get-site`, while the
+  site can be paid on.
+- The business: its own pick, its buttons and the payments on its site,
+  with `/list-site-payments`: the ones that are complete, and for ten
+  minutes the ones that are processing. With each: who pays, by id,
+  username and name, what for, how many, the amount, when, the id of the
+  transfer, and whether it is processing or complete. The payer's
+  picture is the pod's public selfie, which the wallet reads through
+  `/get-anopod-profile`, as it reads every face. This server does not
+  hand the business the account that the payer paid from, though the row
+  holds it: the history of the business's own account shows that, as for
+  every transfer.
+- The payer: whether one payment of their own is complete, with
+  `/confirm-site-payment`. No route lists a payer's payments.
+- Nobody else. No route hands a business's payments to another pod, and
+  a moderator has no read of them.
+
+**What this server holds in the clear** in its database: for each
+payment the id of its transfer, the business, the payer, the account
+that pays and the account that receives, the amount, the pay button, the
+words and the quantity, when it began and when it was completed, and for
+a complete payment the position of its transfer on the chain; a
+business's pick; and each pay button's words and amount. A complete
+payment is kept for good. So is a row that turned out to be no payment
+(the state `before`, 45.2). A payment that is not paid is deleted after
+seven days and ten minutes, at the first ask in which three validators
+answer and not one of them has its transfer (45.5).
+
+**The levels.** All seven routes are at the level setup: before anything
+of their own they answer `403 anopod not vouched` to a pod whose
+`vouched` is not set, which for a business pod means that two moderators
+have not approved it yet, and `403 setup not complete` to a pod that has
+not finished its setup. The refusals of a session request (section 3)
+come before both, and so before every answer of a route. A body that is
+no object is refused there too, `400 bad request shape`. All seven are a
+`POST`. An id in a body is 32 bytes in hex, in small or capital letters,
+or in base64, as everywhere (`decodeId`); an id in an answer is small
+hex. An amount is millionths of an anos as a decimal string: above zero,
+with no leading zero, at most 19 digits, and at most
+9,223,372,036,854,775,807, which is what a transfer carries. A moment in
+an answer is an ISO string in UTC with milliseconds.
+
+### 45.2 The three tables and the counter
+
+The site payments block, the last thing in `db/schema.sql`, behind the
+likes and comments block, makes three tables and one counter:
+
+```sql
+CREATE TABLE IF NOT EXISTS site_pay_accounts (
+  anopod_id  BYTEA PRIMARY KEY CHECK (octet_length(anopod_id) = 32),
+  account_id BYTEA NOT NULL CHECK (octet_length(account_id) = 32)
+);
+
+CREATE TABLE IF NOT EXISTS site_pay_buttons (
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  button_id  BYTEA       NOT NULL CHECK (octet_length(button_id) = 32),
+  what       TEXT        NOT NULL CHECK (char_length(what) BETWEEN 1 AND 100),
+  amount     BIGINT      NOT NULL CHECK (amount > 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (anopod_id, button_id)
+);
+
+CREATE SEQUENCE IF NOT EXISTS site_payment_seq;
+
+CREATE TABLE IF NOT EXISTS site_payments (
+  transaction_id BYTEA       PRIMARY KEY CHECK (octet_length(transaction_id) = 32),
+  seq            BIGINT      NOT NULL DEFAULT nextval('site_payment_seq'),
+  anopod_id_to   BYTEA       NOT NULL CHECK (octet_length(anopod_id_to) = 32),
+  anopod_id      BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  account_id     BYTEA       NOT NULL CHECK (octet_length(account_id) = 32),
+  account_id_to  BYTEA       NOT NULL CHECK (octet_length(account_id_to) = 32),
+  amount         BIGINT      NOT NULL CHECK (amount > 0),
+  button_id      BYTEA       CHECK (octet_length(button_id) = 32),
+  what           TEXT        CHECK (char_length(what) BETWEEN 1 AND 100),
+  quantity       INTEGER     NOT NULL DEFAULT 1 CHECK (quantity BETWEEN 1 AND 99),
+  state          TEXT        NOT NULL DEFAULT 'processing' CHECK (state IN ('processing', 'complete', 'before')),
+  chain_position BIGINT      CHECK (chain_position >= 0),
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  checked_at     TIMESTAMPTZ,
+  unanswered     BOOLEAN     NOT NULL DEFAULT false,
+  completed_at   TIMESTAMPTZ,
+  CONSTRAINT site_payments_button_check
+    CHECK (button_id IS NULL OR what IS NOT NULL),
+  CONSTRAINT site_payments_open_pay_check
+    CHECK (button_id IS NOT NULL OR quantity = 1),
+  CONSTRAINT site_payments_complete_check
+    CHECK ((state = 'complete') = (completed_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS site_payments_seller_idx ON site_payments (anopod_id_to, seq DESC);
+CREATE INDEX IF NOT EXISTS site_payments_payer_idx ON site_payments (anopod_id, created_at);
+CREATE INDEX IF NOT EXISTS site_payments_open_idx ON site_payments (created_at) WHERE state = 'processing';
+```
+
+Each table, each column and the counter has its `COMMENT ON` in the
+file. No table has a foreign key, as everywhere. No table of before gets
+a column, an index, a trigger or a function: the block's one change to a
+table of before is the check of the notifications' kinds (below).
+
+**The table `site_pay_accounts`**, the account a business is paid into.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `anopod_id` | the business pod: `business_pods.anopod_id`, the primary key |
+| `account_id` | the anos account that receives: one of the business pod's own rows of `anos_accounts`, of any type, when it was picked |
+
+- One row for a business pod that has picked an account.
+  `/set-site-pay-account` writes it, puts a new pick in the place of the
+  one before, and deletes it when the body says `null`.
+- Nobody can pay on a site whose business has no row. `/get-site` hands
+  the account's id to every reader of a site whose license is paid, as
+  `payTo`, and `/start-site-payment` takes a payment only into this
+  account.
+- It has no index of its own, no trigger and no time at all.
+
+**The table `site_pay_buttons`**, one row for each pay button.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `anopod_id` | the business pod whose button it is: `business_pods.anopod_id` |
+| `button_id` | a random id, 32 bytes |
+| `what` | what a payment by this button is for, as the business typed it: 1 to 100 characters, not blank, in the clear |
+| `amount` | what one of it costs, in millionths of an anos: above zero |
+| `created_at` | when the button was made. The buttons are handed out by it, the oldest first |
+
+- The primary key is `(anopod_id, button_id)`. Its first column is the
+  business, so the read of a business's buttons needs no index of its
+  own.
+- `/create-site-pay-button` writes a row, `/edit-site-pay-button`
+  changes its words and its amount, and `/delete-site-pay-button`
+  deletes it. A business has 20 at the most, and a button costs at most
+  what 99 of it still fit a transfer: both are the routes' checks
+  (45.3), and the table has neither.
+- A payment copies a button's words into its own row, so a later change
+  of a button changes no payment.
+- It has no trigger and no `updated_at`, though an edit changes a row.
+
+**The table `site_payments`**, one row for each payment.
+
+| Column | What it holds |
+| ------ | ------------- |
+| `transaction_id` | the id of the payment's transfer: the SHA-256 of the transfer's payload, which the payer's wallet works out when it builds the transfer. It names the link of the validators' chain that the transfer becomes. The primary key: one transfer is one payment |
+| `seq` | the payment's running number: the next value of the counter `site_payment_seq`, taken by the column's default when the row is written, and taken anew when the payment is marked complete |
+| `anopod_id_to` | the business pod that is paid: `business_pods.anopod_id` |
+| `anopod_id` | the pod that pays: the session that sent `/start-site-payment`, never a value of the request |
+| `account_id` | the anos account that the payment leaves: a spending account of the paying pod, as the request named it |
+| `account_id_to` | the anos account that the payment arrives in: the business's row of `site_pay_accounts` at the moment the payment began |
+| `amount` | the amount of the transfer, in millionths of an anos. For a payment by a pay button it is the button's amount times the quantity |
+| `button_id` | the pay button that the payment was made by, as it stood then. Null for a payment by the open Pay, whose amount the payer typed |
+| `what` | what the payment is for, 1 to 100 characters: for a payment by a pay button the button's words at that moment, copied; for a payment by the open Pay what the payer typed, or null when they typed nothing |
+| `quantity` | how many: 1 to 99 for a payment by a pay button, and 1 for a payment by the open Pay (`site_payments_open_pay_check`) |
+| `state` | `processing`, `complete` or `before` (below) |
+| `chain_position` | the position of the transfer's link on the validators' chain, as the three validators answered it. Null unless the payment is complete |
+| `created_at` | when the payment began: when its row was written |
+| `checked_at` | when the row was last taken for an ask of the validators, by the payment clock or by its payer's own question. Null until it was |
+| `unanswered` | true while the last ask that the clock took the row for settled nothing: fewer than three validators answered, or the three did not agree. The next taking of the row sets it back to false |
+| `completed_at` | when the payment was marked complete, in the time of this server's database: the moment this server learned that the transfer is written, which is later than the moment the validators wrote it. Null unless the payment is complete (`site_payments_complete_check`) |
+
+- A payment by a pay button has words (`site_payments_button_check`).
+- `/start-site-payment` writes a row. No route changes what a row says
+  of its payment: the business, the payer, the two accounts, the amount,
+  the button, the words and the quantity.
+- Three indexes beside the key. `site_payments_seller_idx`, on
+  `(anopod_id_to, seq DESC)`, is a business's list.
+  `site_payments_payer_idx`, on `(anopod_id, created_at)`, is a payer's
+  count of the last hour. `site_payments_open_idx`, on `(created_at)`,
+  holds only the rows that are processing (`WHERE state =
+  'processing'`): it is the clock's claim.
+- It has no trigger and no `updated_at`, though a row changes: its
+  state, its running number and the two marks of an ask.
+
+**A payment's states.** `processing`: the row is written, and the
+validators have not said that the transfer is written. `complete`: three
+validators said that a plain transfer with this id, these two accounts
+and this amount is written on the chain, and that it was written after
+this row was, with ten minutes' room for their clocks. A complete row
+never goes back and is kept for good. These two are the user's words. A
+third state, `before`, marks a row that is no payment: three validators
+said that such a transfer is written, and every one of them wrote it
+before this row was, by more than those ten minutes. No list hands such
+a row out, neither the clock nor its payer's question takes it again,
+and it is never deleted, so that a row which a wrong clock put there can
+still be put right by hand (45.4 and 45.7). `completed_at` is set
+exactly when the state is `complete`.
+
+**The running number, and the order of a business's list.** A payment
+takes a number when it begins and a new one when it is completed. A
+business's payments are handed out by that number, the highest first. So
+a payment that is processing stands where it began, and one that is
+complete where it was completed: a payment that is completed late, hours
+or days after it began, is the first of the list then, which is where
+the notification that tells of it leads. The number has a second use.
+The write that completes a payment, the mark `before`, the release of a
+claim and the delete of a row that is given up each know by it that the
+row is still the one that was taken for the ask: a row can be given up
+and deleted, and another payment started under the same transfer's id,
+while an ask about the first is under way. All payments take their
+numbers from one counter, and a business is handed the numbers of its
+payments: so a business sees how many payments began or were completed
+on all sites between two of its own, as a comment's writer sees it of
+comments (44.1).
+
+**The counter `site_payment_seq`.** One counter for the payments of all
+sites: the fifth that the file makes with `CREATE SEQUENCE`, beside
+`chat_change_seq`, `notification_seq`, `site_post_seq` and
+`site_comment_seq`. (A database has a sixth sequence, which no statement
+of the file names: the one behind the identity column
+`chat_room_messages.position`.) `site_payments.seq` takes its next value
+by the column's default, and the statement that marks a payment complete
+takes one more by name. No route reads the counter itself.
+
+**What the three tables do not have, and why.** `db/schema.sql` is run
+whole, in one transaction, at every update, while this server answers.
+Every `ALTER TABLE` in it locks its table whole until the run ends, and
+an index's or a trigger's statement locks its table against writers. A
+request that takes two of those tables in another order than the file
+can wait in a ring with an update. The file locks `notifications` early.
+Of the three new tables it locks one against writers, `site_payments`,
+by its three indexes, and that one last of all, after
+`site_post_comments`; no transaction touches both of those two. It locks
+none of the three whole: the block has no `ALTER TABLE`.
+`site_pay_accounts` and `site_pay_buttons` have no index but their
+primary key, no trigger and no `updated_at`, so the file never locks
+them against a writer. So all three tables are exceptions to section 1's
+rule on `updated_at`: a pick, a button and a payment each change in
+their row.
+
+**The order in which a completion writes.** The write that makes a
+payment complete is one transaction, in this order (`complete` in
+`src/site-payments/site-payments.service.js`):
+
+1. The lock of the business that is paid (`lockPod`, below). It lets the
+   second of two payments that complete at the same moment find the
+   notification that the first one wrote.
+2. The payment's row, locked (`lockPayment`, a `SELECT` with `FOR
+   UPDATE`). A row lock is no table lock: no run of the schema file
+   waits for it. A row that is gone ends the write. A row that is
+   complete already is answered with the moment at which it was
+   completed, and nothing is written. A row that is processing has to be
+   the one that the validators were asked about, by its running number;
+   another row is left as it is.
+3. The business's notification (`notifyOnce`, 45.6).
+4. The mark, last (`markComplete`): the state, the moment, the position
+   on the chain, and a new running number.
+
+So of the tables that the file locks, a completion writes
+`notifications` before `site_payments`, which is the file's order. With
+the mark written before the notification, a completion would hold
+`site_payments` as a writer while it waits for `notifications`, and a
+run of the file, which holds `notifications` by then, waits for every
+writer of `site_payments`: the two wait for each other, and PostgreSQL
+ends one of them. The plan's trial plays that ring with a copy of the
+code that has the two statements the other way round (45.7).
+
+**No statement holds `site_payments` as a writer while it waits for a
+row.** A completion holds a payment's row while it waits for
+`notifications`. A statement that wrote the table and waited for that
+row would hold the table as a writer meanwhile, and a run of the file
+waits for every writer: three that wait in a ring. So each statement
+that writes rows which its transaction has not locked passes a held row
+over, with `FOR UPDATE SKIP LOCKED` in its own subquery: the clock's
+claim (`claimDue`), the payer's claim (`claimOne`), the release of a
+claim (`releaseClaim`), the mark `before` (`markBefore`) and the delete
+of a row that is given up (`deleteGivenUp`). A row that is passed over
+loses nothing: the clock takes it at its next run. A payment's start
+writes a new row as its transaction's last statement.
+
+**The pod's lock.** `lockPod` takes an advisory lock of PostgreSQL for
+the transaction, `pg_advisory_xact_lock`, named by the number 45 and by
+the first four bytes of a pod's id. Three transactions take it before
+anything else: a payment's start, by the paying pod, which makes the
+count of the hour exact; a new pay button, by the business, which makes
+the count of its buttons exact; and the write that makes a payment
+complete, by the business that is paid. It is no row and no table, so no
+run of the schema file waits for it. It needs no setting, and it is let
+go when its transaction ends. Two pods whose ids begin with the same
+four bytes wait for each other, which costs a moment and nothing else.
+It is this server's second family of advisory locks: a comment's
+transaction takes one of the family 44 (44.3), and the two families
+never meet, since their first numbers differ.
+
+**The check of the notifications' kinds** is widened by one kind, 34 in
+all (45.6), in the same two places as before and for the same reason
+(41.2): in the `CREATE TABLE` of `notifications`, for a database built
+from nothing, and in the one drop-and-add of `notifications_kind_check`
+that the file has, for a live one. The site payments block has no
+drop-and-add of its own. The comment above that drop-and-add and the
+file's `COMMENT ON` of `notifications.kind` and of
+`notifications.reference_id` name the kind.
+
+**For a later block.** An `ALTER TABLE` of `site_payments` would lock it
+whole, and a completion holds a payment's row while it waits for
+`notifications`: the two could wait in a ring. The block's head in the
+file says so.
+
+The block is idempotent: `IF NOT EXISTS`. Run on a database that the
+file of section 44 built and that holds business pods with their posts,
+follows and rows of the anoBox, it leaves every row of the tables of
+before as it was, in every column it had, and a second and a third run
+change nothing. A database has 67 tables with it, where it had 64, and
+the check of the notifications' kinds takes 34, where it took 33 (45.7
+has it as tried). One thing stops the file: a database that ran an
+earlier draft of this block, whose `site_payments` has no column
+`unanswered`. `CREATE TABLE IF NOT EXISTS` adds no column to a table
+that is there, so the comment of that column fails, and nothing of the
+run is written. No live database has run any form of the block, and the
+rig's own has not either; a scratch database of an earlier draft is made
+anew.
+
+The order of a deploy is the one of the sections before: the schema file
+first, on the database, and only then the code. The code of before this
+section names its columns and reads none of the three tables, so it runs
+on a database that has the block: it reads a site, the status and the
+notifications as before, the new kind among them, and has none of the
+seven routes (tried). The code of this section reads `site_pay_accounts`
+at every read of the site of a business whose license is paid. On a
+database that has not had the block it answers `500` for `/get-site` of
+such a business and for `/confirm-site-payment` (`relation
+"site_pay_accounts" does not exist`, and the same of `site_payments`),
+and the payment clock logs its error at each run and runs on. The health
+page, a new person, the status, the notifications, the list of sites,
+the anoBox, a site's posts and a like still answer (tried, 45.7).
+
+The code: `lockPod`, `findPayAccount`, `setPayAccount`,
+`clearPayAccount`, `listPayButtons`, `findPayButton`, `countPayButtons`,
+`insertPayButton`, `updatePayButton`, `deletePayButton`, `findPayment`,
+`lockPayment`, `countPaymentsSince`, `insertPayment`, `markComplete`,
+`listPaymentsOf`, `claimDue`, `claimOne`, `releaseClaim`, `markBefore`
+and `deleteGivenUp` in `src/site-payments/site-payments.queries.js`,
+whose head says in which order a transaction writes, and why.
+
+### 45.3 The seven routes, and the two values of `/get-site`
+
+All seven are a `POST` with a JSON body, signed as every request of a
+logged-in wallet, at the level setup (45.1). Five are a business pod's
+own: the account it is paid into, its three for a pay button, and the
+list of its payments. Two are the payer's: the start of a payment,
+before its transfer is sent to a validator, and the question whether it
+is complete, after it. `src/site-payments/site-payments.router.js` holds
+them, and `src/app.js` mounts that router behind the sites' and before
+the anoBox's. Where a table below says "not a business pod", the caller
+is a personal anoPod; and "license not paid" is a business pod whose
+license is not paid at that moment, one that has never paid among them
+(`ownBusiness` in `src/sites/sites.service.js`, as for a post, 41.6).
+
+**POST /set-site-pay-account** (setup), new. Body `{ accountId }`: one
+of the caller's own anos accounts, of any type, or `null`, which takes
+the pick away.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `accountId` is missing, or is neither null nor a text |
+| `403 not a business pod` | not a business pod |
+| `200 { anopodId, payTo: null }` | `accountId` is null: the pick is taken away. A business that had none gets the same answer |
+| `400 invalid accountId` | the id is no id |
+| `404 account not found` | no such account, or an account that is not the caller's |
+| `200 { anopodId, payTo }` | the pick is written: the caller's id, and the account's |
+
+- The account is any of the business's own rows of `anos_accounts`, of
+  any type: a vault or a guarded account can receive.
+- A business whose license is not paid can pick and take the pick away,
+  and so can one that has never paid: the pick counts once the license
+  is paid. Its site hands out no account meanwhile (below).
+- Writes, one statement: the row of `site_pay_accounts`, written, or
+  changed in place when the business has picked before, or deleted.
+- This server looks whether the account is the caller's own row. It does
+  not ask the validators whether they know the account. The wallet's
+  picker lists only accounts that are on the ledger; a request that
+  somebody makes by hand can pick an account whose creation never
+  reached a validator. Every payment into such an account is refused by
+  the validator, and nothing leaves the payer's account (45.7).
+- A new pick changes no payment that began before it: a payment's row
+  holds the account it began with.
+
+**POST /create-site-pay-button** (setup), new. Body `{ what, amount }`:
+what a payment by the button is for, and what one of it costs.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `what` or `amount` is missing or no text |
+| `403 not a business pod` | not a business pod |
+| `403 license not paid` | license not paid |
+| `400 invalid what` | the words are longer than 100 characters, blank, or a text that the database cannot store |
+| `400 invalid amount` | no amount (45.1), or an amount of which 99 no longer fit one transfer |
+| `403 pay button limit reached` | the business has 20 buttons |
+| `201 { buttonId, buttons }` | the button is written: its id, and the business's buttons as they then stand |
+
+- The words are 1 to 100 characters (`WHAT_MAX_CHARS`), counted as
+  characters and not as bytes: a hundred characters of which four have
+  four bytes are taken (tried). Words that are blanks alone are refused.
+- A button costs at most 93,165,374,109,644,200 millionths of an anos:
+  99 of it still fit the 9,223,372,036,854,775,807 that a transfer
+  carries, so no quantity can overflow a transfer's amount
+  (`buttonAmountOf`).
+- A business has at most 20 buttons (`BUTTONS_MAX`). The count and the
+  write are one transaction under the pod's lock (45.2), so two buttons
+  that are made at the same moment cannot both pass on the same count:
+  with nineteen buttons, thirty more at the same moment made one
+  (tried).
+- `buttons` is the business's buttons, each `{ buttonId, what, amount
+  }`, the amount a decimal string, in the order they were made.
+- Nothing checks a button's words, as nothing checks a post's words, and
+  no moderator can take a single button down.
+
+**POST /edit-site-pay-button** (setup), new. Body `{ buttonId, what,
+amount }`: new words and a new amount for one of the caller's buttons.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | one of the three is missing or no text |
+| `403 not a business pod` | not a business pod |
+| `403 license not paid` | license not paid |
+| `400 invalid buttonId` | the id is no id |
+| `400 invalid what` | as for a new button |
+| `400 invalid amount` | as for a new button |
+| `404 pay button not found` | the caller has no such button: one that is deleted, or another business's |
+| `200 { buttonId, buttons }` | the button is changed: its id, and the business's buttons as they then stand |
+
+- One statement writes the words and the amount. The button keeps its id
+  and its place among the buttons.
+- A payment that was made by the button before keeps the words and the
+  amount it was made with. A payment that a wallet starts with the words
+  or the amount of before is refused, `409 pay button changed` (below).
+
+**POST /delete-site-pay-button** (setup), new. Body `{ buttonId }`.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `buttonId` is missing or no text |
+| `403 not a business pod` | not a business pod |
+| `400 invalid buttonId` | the id is no id |
+| `404 pay button not found` | the caller has no such button |
+| `200 { buttonId, deleted: true, buttons }` | the button is deleted: its id, and the business's buttons as they then stand |
+
+- A business pod deletes a button also while its license is not paid, so
+  that it can tidy up.
+- A payment that was made by the button keeps its own copy of the words,
+  and the button's id.
+
+**POST /start-site-payment** (setup), new. The payer's wallet has built
+the payment's transfer and tells this server before it sends it. Body `{
+anopodIdTo, transactionId, accountId, accountIdTo, amount }` and either
+`{ buttonId, quantity, what }`, for a payment by one of the business's
+pay buttons, with the button's words as the payer's wallet showed them,
+or `{ what }`, which may be left out, for the open Pay: the business
+that is paid, the id of the transfer that the wallet has built, the
+account it leaves, the account it arrives in, and its amount. A field
+that is null counts as left out. The payer is the caller, never a value
+of the body, so nobody pays under another pod's name.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | one of the five is missing or no text; with a `buttonId`: it, or `what`, is no text; without one: a `quantity` that is not 1, or a `what` that is no text |
+| `400 invalid anopodIdTo`, `400 invalid transactionId`, `400 invalid accountId`, `400 invalid accountIdTo` | that id is no id, in this order |
+| `400 invalid amount` | no amount (45.1) |
+| `400 invalid buttonId` | with a button: its id is no id |
+| `400 invalid quantity` | with a button: `quantity` is no whole number from 1 to 99, a missing one among them |
+| `400 invalid what` | with a button: the words are blank, longer than 100 characters, or cannot be stored. Without one: words that are not blank and are longer than 100 characters, or cannot be stored |
+| `404 site not found` | `anopodIdTo` is no business pod that has a site: no pod at all, a personal anoPod, or a business pod that has never paid a license |
+| `400 your own site` | the business is the caller |
+| `403 business not active` | the business's license is not paid at this moment |
+| `403 not your account` | `accountId` is no account, or is not the caller's |
+| `403 not a spending account` | an account of the caller's of another type |
+| `409 pay account changed` | `accountIdTo` is not the account that the business has picked, also when it has picked none |
+| `409 pay button changed` | with a button: the business has no such button, its words are not the ones of the body, or the amount is not the button's amount times the quantity |
+| `200 { ready: true }` | a row with this transfer's id is there, it is this very payment, and it is still processing |
+| `409 payment already started` | a row with this transfer's id is there, and it is another payment, or this very payment once it is complete or marked `before` |
+| `429 too many payments this hour` | the caller has started 20 payments in the last 60 minutes, over all sites |
+| `201 { ready: true }` | the row is written, as processing |
+
+- Only after "ready" does the wallet send the transfer to a validator. A
+  refusal means that nothing was written here and, by the wallet's
+  order, that nothing is sent.
+- A payment by a pay button: the quantity is 1 to 99 (`QUANTITY_MAX`),
+  and the amount has to be the button's amount times the quantity,
+  exactly. The body carries the button's words as the payer's wallet
+  showed them, and this server refuses a button whose words are others
+  now, as it refuses another amount: the row never carries words that
+  the payer was not shown. The payment's words are the button's, copied
+  into the row.
+- A payment by the open Pay has no button and no quantity. Its words are
+  the payer's own, at most 100 characters, and optional: words that are
+  left out or blank are no words, and the row's `what` is null.
+- Only a spending account pays: a plain transfer leaves no other kind of
+  account. The account that receives can be of any type.
+- A business pod can pay another business. `404 site not found` comes
+  before `400 your own site`: a business pod that has never paid a
+  license and names itself is answered `404`.
+- The same payment twice. A row is this very payment when it has the
+  same payer, the same business, the same two accounts, the same amount,
+  the same button, the same quantity and the same words
+  (`isSamePayment`). A browser can send one request twice, so a second
+  start of it is answered ready again, with `200`, while its row is
+  processing. Once the row is complete or marked `before`, the transfer
+  is with the validators, and the same start is refused. Anything else
+  under a transfer's id that has a row is refused: one transfer is one
+  payment.
+- The last three answers are one transaction under the caller's lock
+  (`lockPod`, 45.2): the read of the row, the count of the caller's rows
+  of the last 60 minutes (`PAYMENTS_MAX`, `PAYMENTS_WINDOW_MINUTES`),
+  and the write of the row, last. So the twenty of an hour are exact:
+  with fifteen payments started, thirty more at the same moment gave
+  five rows (tried). The count is of the rows that this server still
+  has: complete ones and ones marked `before` among them, a row that was
+  deleted since not. Two pods that start the same transfer's id at the
+  same moment: one writes the row, and the other is answered `409
+  payment already started`.
+- This route asks no validator. It does not look whether the transfer
+  exists, whether its id is the hash of anything, or whether the paying
+  account holds the amount: a row is a claim until three validators say
+  that a transfer with that id, those two accounts and that amount is
+  written.
+
+**POST /confirm-site-payment** (setup), new. Body `{ transactionId }`.
+The payer's wallet says that it has sent the payment's transfer, and
+that the transfer has left its account's waiting list.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `400 bad request shape` | `transactionId` is missing or no text |
+| `400 invalid transactionId` | the id is no id |
+| `404 payment not found` | no row with that id, or a row of another pod's payment |
+| `200 { state: "complete", completedAt }` | the payment is complete: answered at once, and no validator is asked |
+| `200 { state: "processing", checked: true, written: "before" }` | the row is marked `before`: answered at once, and no validator is asked |
+| `200 { state: "processing", checked: false }` | the payment was taken for an ask in the last three seconds, or it began more than ten minutes ago, or another transaction holds its row at this moment: answered from the row alone, and no validator is asked |
+| `200 { state: "complete", completedAt }` | three validators were asked now, and all three say that the transfer is written (45.4) |
+| `200 { state: "processing", checked: false }` | fewer than three validators answered |
+| `200 { state: "processing", checked: true, written }` | three validators answered, and the payment is not complete: `written` is `"none"`, `"some"` or `"before"` |
+| `404 payment not found` | the row went away while the validators were asked, or is no longer the payment that they were asked about |
+
+- Only the caller's own payment is answered. Another pod's payment and
+  one that does not exist get the same `404`.
+- `checked` is false when no validator was asked or fewer than three
+  answered. When it is true, `written` says what the three said.
+  `"none"`: not one of them has such a plain transfer. `"some"`: at
+  least one has it and they do not all agree, as for a moment after
+  every write. `"before"`: all three have it, and every one of them
+  wrote it before the payment began; the row is marked as no payment
+  then, and is answered so from then on. A wallet may tell its payer
+  that a payment was not written on `"none"` alone.
+- One ask in three seconds, in a payment's first ten minutes. Before it
+  asks, this route takes the payment with one statement (`claimOne`):
+  only a row that is processing, began less than ten minutes ago and was
+  not taken in the last three seconds (`CONFIRM_EVERY_SECONDS`), and the
+  statement writes the moment onto the row. So one payment brings one
+  ask in three seconds at the most, however often a wallet asks: of
+  twelve questions at the same moment one asked the validators (tried).
+  After a payment's ten minutes the clock alone asks about it. Without
+  this bound a pod that started a payment and never sent it could make
+  this server ask the validators as fast as it can send requests, from
+  this server's own addresses, and a validator's doorman shuts an
+  address out after twenty refusals in a minute. The wallet asks every
+  five seconds.
+- Nothing is held while the validators are asked: no row and no lock.
+- Taking the row for a payer's ask writes the moment onto it and takes
+  the clock's mark `unanswered` off. A payer's ask that settles nothing
+  writes no mark of its own: the clock takes the payment within a minute
+  anyway (45.5).
+
+**POST /list-site-payments** (setup), new. Body `{ before, limit }`,
+both optional; one that is null counts as left out. Everything that the
+wallet's Payments page shows, in one answer.
+
+The answers, in the order they are checked:
+
+| Answer | When |
+| ------ | ---- |
+| `403 not a business pod` | not a business pod |
+| `400 invalid limit` | `limit` is no whole number from 1 to 50 |
+| `400 invalid before` | `before` is no whole number from 1 up |
+| `200 { payTo, buttons, payments: [ payment ] }` | every other case |
+
+**A payment, as it is handed out:**
+
+```
+{ transactionId, seq, state, amount, what, quantity, byButton,
+  createdAt, completedAt,
+  from: { anopodId, username, firstName, lastName, business } }
+```
+
+- `payTo` is the account that the business has picked, or null.
+  `buttons` is its pay buttons, each `{ buttonId, what, amount }`, in
+  the order they were made. The business is handed both also while its
+  license is not paid, when its site hands out neither.
+- `payments` is the business's payments, the newest first by their
+  running number: the ones that are complete, and the ones that are
+  processing and began less than ten minutes ago. 20 unless `limit` says
+  another number, 50 at the most. A row that is marked `before` is in no
+  list.
+- `seq` is the payment's running number. `before` is the running number
+  of the oldest payment on the screen, and keeps the payments with a
+  lower number: how a page reads older ones.
+- `state` is `"processing"` or `"complete"`. `createdAt` is when the
+  payment began. `completedAt` is when it was completed, and null while
+  it is processing.
+- `amount` is the transfer's amount, a decimal string. `byButton` is
+  true for a payment by a pay button, and `quantity` is how many.
+- `what` is what the payment is for. It is null for a payment by the
+  open Pay that is not complete yet: the payer's own words are handed
+  out with a payment that went through, and not before. It is null too
+  for one whose payer typed no words.
+- `from` is the pod that pays, read from its own rows at this read, as
+  every profile names a pod: a business pod has `business: true`, its
+  business's name as `firstName` and an empty `lastName`. No route
+  changes a pod's name or username after the pod is made, so the same
+  payer reads the same every time.
+- Not handed out: the account that the payer paid from, the account that
+  received, the button's id, and the position on the chain. The
+  transfer's id lets the business find the transfer in its own account's
+  history.
+- Reads, three statements side by side: the account, the buttons and the
+  payments. The payments' statement names `anopods` and `business_pods`
+  first and in this order, the order in which the schema file locks them
+  whole (42.3). The route writes nothing and asks no validator: what
+  makes a payment complete is the payer's question and the clock.
+- A body that is no object is refused by the session's check before the
+  route, `400 bad request shape`; the route has no other answer of that
+  kind.
+- A payment that is completed while the business pages down its list has
+  moved to the top meanwhile, so a page of older payments can miss it. A
+  read from the top brings it, and no payment shows twice.
+
+**`/get-site`, a request of before (41.3).** A business's site has two
+values more:
+
+- `payTo`: the id of the anos account that the business picked to be
+  paid into. A payer's wallet builds its transfer to it.
+- `payButtons`: the business's pay buttons, each `{ buttonId, what,
+  amount }`, in the order they were made.
+
+While nobody can pay on the site, `payTo` is null and `payButtons` is
+empty: the business has picked no account, or its license is not paid at
+that moment. So a wallet cannot build a payment at all then. The
+business reads the same two values on its own site. A personal site has
+neither value, and `/list-sites` hands out neither (tried). The read is
+one statement more for a site whose license is paid, and a second one
+when an account is picked; the two took 0.22 milliseconds together, in
+the middle of ten runs of this build's run of the plan's timing (45.7).
+`get` in `src/sites/sites.service.js`.
+
+### 45.4 The ask of three validators
+
+`src/site-payments/confirm.client.js`. It is the third kind of call that
+this server makes to the validators, beside `/list-dao-stakes` (15.6)
+and `/list-fund-payments` (40.6). Those two take the first validator
+that answers, and stay as they are (decision 12). This one does not: a
+business acts on its answer. It asks three validators, picked by chance
+from `VALIDATOR_URLS` at each ask, and a transfer counts as written only
+when every one of them says so.
+
+**The question.** `POST <url>/confirm-transaction` with `{
+transactionId, accountId, accountIdTo, amount }`, public and unsigned,
+through each validator's doorman: the transfer's id and the two accounts
+as 64 hex characters, and the amount as a decimal string of millionths.
+A validator answers `200 { written: true, type, position, writtenAt }`
+when a link of its chain has that id and that sender, that receiver and
+that amount, and `200 { written: false }` for everything else
+(anossoftware spec 35; doormansoftware spec 12). A transfer that still
+waits with the validators is not written. This server names its
+payment's own row in the question: the id, the two accounts and the
+amount as `/start-site-payment` wrote them.
+
+**One ask** (`askValidators`):
+
+1. The list of validators is put into an order that chance picks, with
+   Node's `crypto.randomInt`, anew at each ask. So nobody can tell
+   beforehand which validators are asked, and the questions spread over
+   all the doormen.
+2. The first three of that order are asked at the same moment
+   (`VALIDATORS_ASKED`). With fewer than three validators in the list,
+   all of them are asked, and all of them have to agree.
+3. Each validator has five seconds for its answer (`TIMEOUT_MS`), and
+   the whole ask has eight (`ASK_LIMIT_MS`).
+4. A validator that gives no answer that can be read is replaced by the
+   next one of the order, while the eight seconds last, and three times
+   at the most in one ask (`REPLACED_MAX`). So one ask is six requests
+   at the most. Without that bound an ask went through the whole list
+   while every doorman refused, and a doorman shuts an address out that
+   it has refused twenty times in a minute.
+5. No answer that can be read is: a status other than `200`, such as a
+   `404` from a doorman or a validator that has not the route, a `503`
+   from a validator that is not counted yet, or a doorman's `429`; a
+   redirect, which is not followed; a timeout, or a connection that
+   fails; or a body of the wrong shape. Each such failure is one line in
+   this server's log, `site payments: <url>/confirm-transaction failed:
+   <what went wrong>`.
+6. The right shape is `{ written: false }`, or `{ written: true, type,
+   position, writtenAt }` with a text as `type`, a whole number from 0
+   up as `position`, and as `writtenAt` a moment that can be read.
+
+**What three answers come to.** A yes is an answer that says four
+things: such a link is written; its type is `anosTransfer`, a plain
+transfer; it was written after the payment began (below); and its
+position is the one that the other two name.
+
+| The three answers | What `askValidators` says | What becomes of the payment |
+| ----------------- | ------------------------- | --------------------------- |
+| fewer than three answers in the ask's time and its six requests | not asked | nothing is settled |
+| every one is a yes, and all three name the same position | `all`, with the position | it is complete (45.2) |
+| not one of them has a plain transfer with that id, those accounts and that amount | `none` | nothing changes, unless the payment began more than seven days and ten minutes ago: then its row is deleted (45.5) |
+| every one of them has such a plain transfer, and every one wrote it before the payment began | `before` | the row is marked `before`: it is no payment |
+| anything else | `some` | nothing is settled |
+
+- Anything else is: one or two of the three have the transfer; all three
+  have it and name other positions; or some wrote it before the payment
+  began and others after.
+- A link of another type than a plain transfer is no yes: a validator
+  that has such a link counts as one that has no plain transfer.
+- All three name the same position. A link has the same position on
+  every validator: the validators compare their chains' ends by position
+  and hash. Three answers with other positions mean that the chains
+  differ, and this server then marks nothing.
+- Only three answers of which not one has a plain transfer let an old
+  payment be deleted: validators that say "not written", or that have a
+  link of another type under that id. Fewer than three answers, or one
+  of the three that has a plain transfer, at whatever time, delete
+  nothing, at any age.
+
+**Written after the payment began.** The rule is the order of the user's
+four steps, enforced: the row is written first, and the validators write
+the transfer after it. Without the rule a person who sent the business
+100 anos by a plain transfer last week could start a payment today with
+that old transfer's id, and the business would see a new complete
+payment for anos that it has counted already. A validator's answer names
+the moment at which it wrote the link, by its own clock (a validator
+that joined late and replayed the chain answers the first writer's
+moment). This server holds that moment against the moment its database
+wrote the payment's row, less ten minutes for the clocks
+(`CLOCK_SLACK_MS`): a link that a validator wrote up to ten minutes
+before the row still counts as written after it. Ten minutes is how far
+a transfer's own date may lie from a validator's clock (the validators'
+`LOCK_OFFSET_MINUTES`), so a validator whose clock is further off than
+that takes no transfer from a phone either. A link that is older is a
+transfer that was sent before, for something else. It is no yes, and it
+is no "not written" either. One or two validators that say so, beside
+others, settle nothing: one validator's clock may be wrong. What the
+rule costs is in 45.7: it leans on the clocks of the validators and of
+this server's database standing within ten minutes of each other, and
+those ten minutes themselves stay open. By the user's word the rule is
+kept as it was tried and is looked at again after production (45.1).
+
+**What this server does with an answer** (`settle` in
+`src/site-payments/site-payments.service.js`). The payer's question and
+the clock both come through it, each with a row that it has just taken.
+
+- Not asked: the row stays as it is. For the clock's ask the row is
+  marked as `unanswered` (45.5); for a payer's ask nothing is written.
+- `all`: the write that makes the payment complete (45.2), with the
+  position. It logs `site payments: payment <id> complete, its transfer
+  is at position <position>`.
+- `some`: the row stays as it is, with the log line `site payments: the
+  validators do not agree whether the transfer <id> is written`. For the
+  clock's ask the row is marked as `unanswered`.
+- `before`: the row gets the state `before` (`markBefore`), once, and
+  this server writes one loud line into its log, as an error, with the
+  transfer's id, the moment the payment began, and each of the three
+  validators with the moment it named: `site payments: THE TRANSFER <id>
+  WAS WRITTEN BEFORE ITS PAYMENT BEGAN (<the moment>): <each validator
+  at its moment>. The row is marked "before" and is no payment. Either
+  an old transfer was started as a payment, or the clocks stand more
+  than ten minutes apart`. From then on no list hands the row out,
+  nobody asks about it again, and it is never deleted. The plan's
+  section 5 says what a person does on the day that line shows, and how
+  a row of a real payment that a wrong clock marked is set back by hand.
+- `none`: a row that began more than seven days and ten minutes ago is
+  deleted (`deleteGivenUp`), with the log line `site payments: payment
+  <id> given up, its transfer was never written`. A younger one stays as
+  it is.
+- Each of these writes knows the row by its running number (45.2). A row
+  that is gone, or that is no longer the payment that was asked about,
+  is left alone. One thing more: an ask that comes back with three yes
+  for a row that another ask has completed meanwhile is answered as
+  complete, and one that comes back with three yes for a row that is
+  marked `before` completes it, since their moments lay around the edge
+  of the ten minutes.
+
+**The line at the start.** After it listens, `src/server.js` writes one
+line into the log that names both numbers (`howPaymentsAreConfirmed`):
+"site payments: a payment is complete when 3 validators say that its
+transfer is written, picked by chance at each ask from the 25 of
+VALIDATOR_URLS", with the number of validators that the server's list
+names in the place of 25. With one or two validators in the list the
+line says so, and that all of them have to say that the transfer is
+written. With none it says that no payment on a site can be marked
+complete. The list is the setting `VALIDATOR_URLS`, the five local
+validators by default and the doormen's addresses on the servers (15.7).
+Until this section this server asked the validators of the list in order
+and stopped at the first that answered, the license's read after three
+at the most (15.6, 40.6): one far down the list was asked only when
+every one before it had failed. Now every one of them can be picked, so
+an address of the list that never worked shows in the log for the first
+time.
+
+**The doormen.** Every question goes through a validator's doorman, from
+whichever of prod1, prod2 and prod3 holds the payer's request or runs
+the clock. A doorman counts each of the three by its internet address,
+like anybody: five requests a second, twenty at once, and an address
+that collects twenty refusals in a minute is shut out of that doorman
+for ten minutes. A refusal loses nothing: the validator is replaced, and
+when the ask settles nothing the payment is asked about again. Nothing
+of this section puts this server's addresses on a doorman's list.
+
+**How much travels.** Three small requests for an ask, six at the most.
+A payment that goes through is asked about once by the payer's wallet,
+in most cases, and not at all by the clock when it is complete within 30
+seconds. A payment that is never paid is asked about some ten times in
+its first ten minutes and then once an hour for seven days: about 180
+asks, 540 requests. One pod can start twenty such payments in an hour.
+One pod can also make this server ask about seven times a second for ten
+minutes: twenty payments in an hour, each asked about once in three
+seconds at the most, which is some twenty requests a second, spread over
+all the validators' doormen. One run of the clock on one server sends
+300 requests when every validator answers, in five waves of 60, each
+wave spread by chance over all the validators of the list. With 25
+validators that is 12 requests to one doorman in a run on average.
+
+### 45.5 The payment clock
+
+`src/site-payments/payment-clock.js`, in the shape of the two timers
+that this server has, the DAO clock (15.5) and the alert sender (25.6):
+one tick at the start, then one every 60 seconds (`CLOCK_EVERY_MS`), on
+each of prod1, prod2 and prod3. `src/server.js` starts it after it
+listens, behind the alert sender, and stops it at the shutdown; a tick
+that is under way then finishes on its own.
+
+It is the last resort that records a payment. The payer's wallet asks
+for the check itself, right after the transfer, and that is the fast
+way. But a wallet can be closed and a phone can die, and no record may
+hang on whose page is open. The user: "We don't want to time this
+recording on the fragility of who hit refresh when within what time
+frame."
+
+**A tick** makes up to five rounds (`ROUNDS`). A round takes up to
+twenty payments that are due (`ROUND_SIZE`), in one statement that
+writes on each that it was taken now (`claimDue`), and asks the
+validators about all of them side by side (`settle`, 45.4). A round that
+took fewer than twenty is the last. So a tick takes 100 payments on a
+server at the most. Nothing is held while the validators are asked: no
+row and no lock.
+
+**Which payments are due.** A payment that is processing, that began
+more than 30 seconds ago, and that was not taken lately (`BEAT`). Not
+taken lately is one of these:
+
+- it was never taken;
+- it is in its first ten minutes and was last taken more than 50 seconds
+  ago, which is every tick of a clock that ticks once a minute, unless
+  its payer's wallet asked in the last 50 seconds, an ask as good as the
+  clock's;
+- its last ask by the clock settled nothing (`unanswered`) and it was
+  last taken more than 50 seconds ago, at any age;
+- its ten minutes are over and it was not taken since they ended: so the
+  first ask after a payment has left the business's list comes with the
+  next tick, and not an hour later;
+- it was last taken more than 60 minutes ago.
+
+The young ones come first, the payments in their first ten minutes, then
+the ones that were taken longest ago, the never taken first.
+
+**Three servers, one payment.** The statement that takes a payment
+writes the moment onto its row (`checked_at`) and takes the mark
+`unanswered` off. So a payment that prod1 took is not due for prod2 a
+second later, and a row that another server's clock or a completion
+holds at that moment is passed over (`SKIP LOCKED`, 45.2). The write
+that makes a payment complete locks the row and looks at it again, so of
+two asks that both come back with a yes one completes the payment and
+the other finds it complete. In one process one tick runs at a time: a
+tick that comes while one is under way does nothing.
+
+**An ask that settles nothing does not count as the ask.** When fewer
+than three validators answer, or the three do not agree, the tick writes
+that on the payment (`unanswered`, `releaseClaim`), and the payment is
+due again 50 seconds after it was taken, at any age: the next tick takes
+it anew, or the one after it when its own tick ran long. Without that
+mark a payment that is paid, and that passes its tenth minute while the
+validators cannot be reached, would wait an hour for its next ask, with
+the anos at the business and no row in its list. The moment at which the
+payment was taken stays on it: so it is not due at once, in the next
+round of the same tick or on another server a second later, and a tick
+asks about one payment once. With thirty due payments and every
+validator refusing, one tick asked about each once, with 180 requests,
+and a second tick right after it asked about none (tried).
+
+**What becomes of a payment that is not paid.** The row is written at
+the start, as processing, and then:
+
+1. In its first ten minutes the business is handed it, and every tick
+   takes it from its thirty-first second on.
+2. After ten minutes it is no longer handed to the business
+   (`BEAT.shownMinutes`), and its payer's question asks no validator any
+   more. The first tick after those minutes takes it once more.
+3. From then on a tick takes it once an hour, for seven more days.
+4. At the first ask after seven days and ten minutes (`KEPT_MINUTES`,
+   10,090 minutes from the moment it began) in which three validators
+   answer and not one of them has a plain transfer with its id, the row
+   is deleted. Validators that cannot be asked, or that do not agree,
+   delete nothing, however old the row is.
+
+A transfer that the validators write late brings its row back: at the
+next ask the payment is complete, takes a new running number, stands
+first in the business's list, and the business is told. Why the row is
+kept: the validators drop a transfer that they have NOT approved after
+five minutes, but one that they HAVE approved waits until a round writes
+it, however long they stand still. So no fixed time after a payment
+began proves that its transfer will never be written. The seven days are
+the user's (decision 15), counted from the moment the payment left the
+business's list.
+
+**A row that is marked `before`** is taken by no tick and by no payer's
+question, and is never deleted (45.4).
+
+**Errors.** Each payment of a round is asked about on its own: whatever
+throws for one is logged with that payment's id, `payment clock: payment
+<id> failed: <the error>`, and is no other payment's failure. A tick
+that throws logs `payment clock tick failed: <the error>`, and the next
+tick runs. On a database that has not had the block the claim itself
+fails, once a tick, and the program runs on (tried, 45.7).
+
+**What it costs.** The claim reads every payment that is processing, by
+the index of those rows, also when nothing is due: 0.89 milliseconds
+with 5,000 such rows of which none was due, 1.54 when 2,000 young ones
+were due and 4.68 when 3,000 old ones were, twenty taken each time, in
+this build's run of the plan's timing (45.7). One pod can leave 3,360
+rows that are never paid in seven days, twenty an hour. What goes to the
+validators is in 45.4.
+
+### 45.6 The kind of notification
+
+One more kind, thirty-four in all:
+
+| kind | to | reference_id | written by |
+| ---- | -- | ------------ | ---------- |
+| `sitePaymentReceived` | a business pod, when a payment on its site is complete | the business pod's own `anopod_id` | the write that makes a payment complete, from `/confirm-site-payment` or from the payment clock |
+
+- It is written inside the transaction that makes the payment complete,
+  before the row's mark (45.2), as section 6's are written inside the
+  transaction of their event.
+- One unread notification for a business, whatever the number of
+  payments (decision 7, reading 18). It is written with `notifyOnce`
+  (44.5): only while the business has no unread notification of this
+  kind about itself. The thing that the notification is about is the
+  business, not one payment. So a second payment that completes while
+  the first one's notification is unread writes none, and after the
+  business has opened its Notifications page, which marks its
+  notifications read, the next payment tells it again (tried).
+- What makes two completions for one business come one after the other,
+  so that the second finds the first one's row, is the business's lock
+  (`lockPod`, 45.2). Thirty payments that three clocks completed at the
+  same moment left one unread notification (tried).
+- The name is in the check on `notifications.kind`, in both lists of
+  `db/schema.sql` (45.2), and in `KINDS` of
+  `src/notifications/notifications.service.js`, so `kinds` of
+  `/list-notifications` takes a list of 1 to 34 names. The code of
+  before this section refuses the new name there, `400 invalid kinds`,
+  and lists a notification of the new kind that stands in the table
+  (tried).
+- It does not go out by email or to the phone: that is for the four
+  kinds of the security alerts (section 25). It is polled.
+- By the plan the wallet shows it in its group Sites, "You received a
+  payment on your site.", and a tap leads to the business's Payments
+  page. That is the wallet's step.
+- Nobody else is told of anything. A payment that begins tells nobody:
+  the business reads its list. A row that is given up or marked `before`
+  tells nobody, and the payer is told nothing by a notification: its
+  wallet asks.
+- `notifyOnce` reads the business's notifications to see whether an
+  unread one is there, by the index of a pod's rows, and it does so
+  under the business's lock. No index of the unread ones is made for it.
+
+### 45.7 The files, what is left as it is, and notes from the build
+
+**The files.** Six new files and seven changed ones, and the two papers.
+All thirteen are the plan's.
+
+- `src/site-payments/site-payments.queries.js`, new: the statements of
+  the three new tables. The pod's lock (`lockPod`); the account that
+  receives (`findPayAccount`, `setPayAccount`, `clearPayAccount`); the
+  pay buttons (`listPayButtons`, `findPayButton`, `countPayButtons`,
+  `insertPayButton`, `updatePayButton`, `deletePayButton`); a payment
+  read, locked, counted, written and marked complete (`findPayment`,
+  `lockPayment`, `countPaymentsSince`, `insertPayment`, `markComplete`);
+  a business's payments as one list (`listPaymentsOf`); the two claims
+  and the release of one (`claimDue`, `claimOne`, `releaseClaim`); the
+  mark `before` (`markBefore`); and the delete of a row that is given up
+  (`deleteGivenUp`). Its head says in which order a transaction writes,
+  and why.
+- `src/site-payments/site-payments.service.js`, new: the seven routes'
+  checks; `settle`, which asks the validators about one payment and acts
+  on what they say, and through which the clock and
+  `/confirm-site-payment` both come; `complete`, the write that makes a
+  payment complete; and the numbers of the feature as constants, the
+  clock's beat among them (`BEAT`).
+- `src/site-payments/confirm.client.js`, new: the ask of three
+  validators (`askValidators`), and the line for the log at the start
+  (`howPaymentsAreConfirmed`).
+- `src/site-payments/payment-clock.js`, new: the payment clock (`tick`,
+  `startPaymentClock`, `stopPaymentClock`).
+- `src/site-payments/site-payments.handlers.js` and
+  `src/site-payments/site-payments.router.js`, new: the seven routes,
+  all at the level setup.
+- `src/app.js`: the new router, mounted before the anoBox's.
+- `src/server.js`: after it listens, the line on how payments are
+  confirmed and the start of the payment clock, behind the alert sender;
+  and the clock's stop in the shutdown.
+- `src/sites/sites.service.js`: `/get-site` hands out `payTo` and
+  `payButtons` for a business's site, and its comment says so.
+- `src/notifications/notifications.service.js`: the kind in `KINDS`, and
+  the comments of `KINDS` and of `areKinds`.
+  `src/notifications/notifications.queries.js`: the comment of `notify`
+  alone.
+- `src/dao/validators.client.js`: its head comment alone, which counts
+  this server's calls to the validators. No line of code.
+- `db/schema.sql`, six places: the two lists of the notifications check,
+  in the `CREATE TABLE` and in the one drop-and-add, each by one kind;
+  the comment above that drop-and-add; the `COMMENT ON` of
+  `notifications.kind` and of `notifications.reference_id`, which stand
+  together; one sentence in the head of the likes and comments block, on
+  which table the file locks last; and the site payments block at the
+  end, behind the comment of the column `site_post_comments.created_at`.
+- `README.md`, the thirteen entries of the plan's list: the opening,
+  which gets one paragraph; the row of the level setup; in the Endpoints
+  table the row of `/get-site` and seven new rows; the paragraph under
+  that table; the sentences on the sequences above the list of tables;
+  in the list of tables three new rows and the row of `notifications`;
+  the row of `VALIDATOR_URLS`; and in the Layout the lines of
+  `server.js`, of `license/` and of `dao/`, and one new line for
+  `site-payments/`.
+- Here: 34 dated clauses in sections 4, 6, 8, 15, 19, 25, 34 and 39 to
+  44, which the notes below count, and this section.
+
+Nothing else changes: not `package.json`, not `package-lock.json`, not
+`scripts/`, not `network/`, not `joy/shared-memory.md`, not
+`.example.env`, and no file of `src/` beside the twelve above. Three new
+tables, one new counter, seven new routes, one new kind of notification,
+a third call to the validators and a third timer; no setting, no npm
+package, no function of the database, and no column, index or trigger on
+a table of before.
+
+**What is left as it is.** The plan's part "What it does not do", and
+what its readers found and the plan left, as far as they are this
+server's:
+
+- A plain send gets no row. A transfer that somebody sends straight to
+  the business's account arrives with no name and no row here: the
+  account's id is handed to every reader of the site.
+- A payment cannot be taken back, and no route pays anything back.
+- Processing is not paid. A row stands in the business's list before any
+  anos have moved, and anybody whose setup is complete can make such
+  rows without paying, twenty in an hour. A business that hands
+  something over on a payment that is processing may never be paid.
+- A business's list does not fill by itself: it is read when the wallet
+  asks. The status has no new field, and nothing of this section travels
+  every five seconds.
+- One notification, not one for each payment, until the business has
+  opened its Notifications page.
+- A payment that completes after its ten minutes was off the business's
+  list meanwhile, and comes back as its first row. While the validators
+  stand still for longer than ten minutes, every payment that waits with
+  them is off the list for that time.
+- After seven days and ten minutes a payment that is not written is
+  deleted, and leaves no trace. A transfer that the validators write
+  later than that arrives with no row, and a row can be given up a
+  moment before its transfer is written: the delete acts on three
+  answers of which not one has a plain transfer, and nothing proves
+  beforehand that a transfer will never be written.
+- Three validators that lie together can make a payment complete that
+  was never written, when chance picks the three of them. A payer can
+  make this server ask again and again, each time with three picked
+  anew: about 200 asks for one payment in its ten minutes. With 25
+  validators, three given ones are all picked in one ask of about 2,300.
+- Clocks. "Written after the payment began" leans on the clocks of the
+  validators and of this server's database standing within ten minutes
+  of each other. Were the database's clock more than ten minutes ahead
+  of the validators', no payment would become complete: every real
+  payment would be marked `before` at its first ask, seconds after its
+  transfer is written. It then leaves the business's list, and nobody
+  asks about it again. The one sign is the loud line in this server's
+  log for each such payment (45.4), which reaches nobody who does not
+  read that log. Each row has to be put right by hand, after the clock;
+  the rows are kept for that, and the plan's section 5 has the
+  statement. A database clock that is behind marks nothing wrongly: it
+  widens the other side of the ten minutes. That other side: a plain
+  send to the business's account, less than ten minutes before a payment
+  is started with that transfer's id by a wallet of somebody's own
+  making, comes out as a complete payment.
+- A pod can leave rows that are marked `before`, twenty in an hour, each
+  from a real transfer of its own to the business's account. They are
+  never deleted. They cost their room in the table, a place in the pod's
+  own twenty of an hour, and nothing else: no ask, and one loud line
+  each.
+- A list of only three validators. One or two validators that place a
+  transfer before its payment, beside others that place it after, settle
+  nothing, and the clock asks again at its next tick. With 25 validators
+  a later ask picks three that agree. With a list of exactly three, the
+  same three are asked every time: such a row, which only a transfer at
+  the very edge of the ten minutes can bring about, would be asked about
+  at every tick for good, never marked and never deleted.
+- An account whose creation never reached a validator can be picked by a
+  request that somebody makes by hand (45.3).
+- Each completion reads the business's notifications to see whether an
+  unread one is there, under the business's lock (45.6). No index of the
+  unread ones is made for it.
+- The clock's claim reads every payment that is processing, also when
+  nothing is due (45.5), and one pod can leave 3,360 such rows in seven
+  days.
+- All payments share one counter, so a business sees from the running
+  numbers of two of its payments how many payments began or were
+  completed on all sites between them (45.2). The plan's text does not
+  name this; the build saw it in the code.
+- The schema file stops on a database that ran an earlier draft of this
+  section's block (45.2). No live database has run any form of it.
+- A page of older payments can miss a payment that is completed while
+  the business pages down its list (45.3).
+- The license's read and the DAO stakes' read still take the first
+  validator's answer (decision 12). The ask of three validators, picked
+  by chance, could serve both.
+- The validators' doormen count this server's three addresses like
+  anybody. Nothing of this section puts them on a doorman's list.
+- No list for the payer, no sums for the business, no note beyond the
+  words, no basket of several buttons, no picture on a button, no order
+  of the buttons that the business sets, no way to pay under a post or
+  in the anoBox, and no take-down of a single button by a moderator.
+  Nothing checks a button's words. This server holds in the clear who
+  paid which business, how much, when and what for, and keeps a complete
+  payment for good.
+- An advisory lock for the transaction was tried on PostgreSQL 17 with
+  direct connections. Production runs PostgreSQL 16 behind PgBouncer;
+  the lock ends with its transaction, so a pooler that hands a
+  connection on between transactions carries it. That was not tried on
+  this Mac, which has no PgBouncer.
+- Not tried at all: the 25 real validators and their doormen, where
+  every answer of a validator in this server's trial is a stand-in's;
+  clocks that really differ; validators that really stand still for more
+  than ten minutes, which a payment's age in the database plays; and
+  three masterpods on three servers, where the trial runs three clocks
+  at once in one process.
+- The move of pictures to the buckets is a later plan, after the deploy.
+
+And what the build leaves as it is:
+
+- The table of the levels in section 2, the list of the tables in
+  section 4, the routes of section 5 and the table of the kinds in
+  section 6 keep their words, and none of them names the seven routes or
+  the three tables: the plan's list of places has no entry there. The
+  routes stand in 45.3, the tables in 45.2 and the kind in 45.6.
+- The sentences that call the likes and comments block the last thing in
+  `db/schema.sql` keep their words (44.2, and the clauses of section 44
+  in 41.2, 43.2, 43.7 and 44.6). The site payments block now stands at
+  the file's end.
+- The papers count the sequences that the file makes with `CREATE
+  SEQUENCE`: four before this section and five with it. Section 4, 42.2
+  and 44.2 keep the count of four; the README says five. A database has
+  one more, behind the identity column `chat_room_messages.position`.
+- The clauses of section 44 that say what the looks of a deploy print,
+  `64` tables and `33` kinds, keep their numbers. With this section's
+  file the looks print `67` and `34`, and the one schema line of the
+  update carries this section's check number (the notes below).
+- `.example.env` is opened by no chat, and this section has no setting.
+- The database keeps the old words of two comments until the schema line
+  of the deploy, which this section needs anyway: those of
+  `notifications.kind` and of `notifications.reference_id`.
+- By the user's word no step of this plan builds anything for the papers
+  outside this repository, and nobody searched them for it: they wait
+  for one job after the deploy (45.1, decision 16).
+- By the same word the build asked nothing about comments of the code
+  and sentences of the papers that this section makes untrue or short
+  and that the plan does not name. It listed them in its work note,
+  `~/Desktop/Z-TestNet/forclaude/notes/project-site-payments-step-1.md`,
+  and left them as they stand: in the code, the comment of
+  `validatorUrls` in `src/config/env.js`, which names the two reads of
+  before and says that the list is tried in order; the comment of
+  `notifyOnce` in `src/notifications/notifications.queries.js`, which
+  tells of the comments under a post alone; the head comment of
+  `src/license/fund-payments.client.js`, which calls its read the second
+  call to the validators and names no third; and the sentence of
+  `src/sites/feedback.queries.js` that the schema file locks
+  `site_post_comments` last of all, which the plan names itself and
+  leaves. In `README.md`, the row of `npm run db:setup`, which tells
+  what the schema file adds up to section 44. And here: the clauses of
+  section 44 in sections 1, 2 and 5, which tell what reaches this server
+  in the clear, which tables have no `updated_at`, and which routes the
+  tables of those sections do not hold, with no word of this section;
+  the four places that say that `kinds` takes a list of 1 to 33 names,
+  in section 5, 41.9, 43.4 and 44.5; the sentences on the file's fourth
+  sequence in section 4, 42.2 and 44.2; the sentence of 40.9 that quotes
+  the comment of `src/dao/validators.client.js` as it stood then; the
+  clauses and notes of 40.9, 41.10, 42.7, 43.7 and 44.6 that give `64`
+  and `33` as what the looks of a deploy print, with 44.6's schema line
+  and the number of that step's file; and the dated sentences of 41.10,
+  42.1, 43.7 and 44.6 that call paying on a business site a later plan
+  or the next plan.
+
+**Notes from the build.**
+
+#### Build 1, the masterpod (2026-12-01)
+
+Built from `~/Desktop/Z-TestNet/forclaude/site-payments-plan-1.md`, its
+section 1 and its appendix A, on main at 2279f5c, the working tree
+clean, in a build chat of its own. No new npm package and no test script
+in the repo. Nothing was deployed, and nothing left this Mac: every call
+of the trials went to 127.0.0.1.
+
+The deploy of this step is a part of the plan's section 5, and it does
+not go out alone: this was the last plan before the deploy, and the
+business pods, the license, the sites, the anoBox, the personal sites,
+the likes and the comments and the payments go out as one update, once
+the wallet's step of this plan is built too. What has to be true first,
+beside what the sections before ask: every validator and its doorman
+answers `/confirm-transaction`, which came with the validators' version
+4; and the list `VALIDATOR_URLS` on prod1, prod2 and prod3 names three
+validators or more. The order, after the commit is on GitHub's `main`:
+first the schema line on the leader, before any server is restarted with
+the new code, and the look that proves this section's part of it; then,
+on prod1, prod2 and prod3, one at a time and the leader last, the pull
+and the restart, and after each restart two looks: at the new route, and
+at the line in the log that says among how many validators the three are
+picked. This step has no settings line and no `npm ci`. Its steps fall
+together with those of sections 39 to 44: one schema line, with the
+number of the last `db/schema.sql`, which is this step's file, and one
+restart of each server. The list of steps, each with what it prints when
+right, came with the build's report.
+
+What the plan left open and how it was decided:
+
+- The code is the plan's, letter for letter. The plan's own script
+  (`edits.py` in its tools folder) read the 21 places and the six new
+  files out of the plan and put them into the files of 2279f5c: "13
+  files written: 21 places in 7 files, 6 new files." Every Old stood
+  exactly once. The same script then said of the working folder: "All 13
+  named files are the original with their places put in." And of the
+  plan against the planning chat's kept list of places: "The same: 13
+  files, 21 places, letter for letter (the order of the files aside)."
+- The comparison with the tried copy. The planning chat kept the code
+  that ran in its trials as one patch. On a copy of 2279f5c `git apply
+  --check` took the patch, and the thirteen files that it makes are the
+  thirteen files of the working folder, byte for byte (`cmp`). The build
+  did not read the patch to write anything. The places went into a
+  scratch copy first, and into the working folder only after that copy
+  had compared equal.
+- The code was not changed by the build's own judgment anywhere. The
+  user had weighed changing one rule of it, the rule of the clocks, and
+  decided: "Leaving the clock thing in won't hurt anything.  Maybe we'll
+  keep it.  So just leave it. Don't change it."
+- The number and the date. The plan's code cites this section as "spec
+  section 45", never by part. The plan says BUILD-DATE for the day:
+  2026-12-01, the day of this build, which is also the day of the plan's
+  FINAL.
+- The shape of this section is the one of section 44, with the seven
+  parts that the plan numbers. Each of the seven requests stands in 45.3
+  with its body and its answers as the plan's part "How it works" has
+  them, in the order in which the code checks them. A table of answers
+  there has a route's own `400 bad request shape`, the one that the
+  route's code gives; a body that is no object is refused by the
+  session's check before the route, with the same words. The headings of
+  45.1, 45.2, 45.3 and 45.5 are shorter than the plan words them, to fit
+  a line; each part holds what the plan lays out for it.
+- The dated clauses: 34, each in brackets, each beginning "Since
+  2026-12-01, section 45", the old words beside them unchanged. The
+  plan's list (`own-papers-places.md` in its tools folder, part 1.2)
+  names 36 places, and each of them has its clause. Where entries stand
+  together they share one: the two of one point of 44.6, which reads 64
+  tables at two of its lines; and the row of `VALIDATOR_URLS` in the
+  table of section 8 with the clause on `VALIDATOR_URLS` under that
+  table. That makes 34. Three stand apart from the line that the list
+  quotes, each behind the clause or the table that the line belongs to:
+  the one for the table of 44.5, the one for the row of `VALIDATOR_URLS`
+  in 15.7, and the one of 15.6, which stands behind the last clause
+  there, in the order of the sections. By section: 4 (1), 6 (1), 8 (1),
+  15 (2), 19 (1), 25 (1), 34 (1), 39 (3), 40 (4), 41 (6), 42 (4), 43 (4)
+  and 44 (5).
+- In `README.md` the rows were changed in place, as that file is kept:
+  it tells what is built today. The thirteen entries of the list's part
+  1.1 are fifteen places of the file: the entry on the counters is three
+  lines of one paragraph, the count of the sequences, which is five now,
+  and the new counter's sentence at two lines. Four of the thirteen
+  change words that stood there: that count; the count of the kinds in
+  the row of `notifications`; and in the Layout "the second outbound
+  call to the validators" of `license/`, which became "the second of the
+  three outbound calls to the validators", and "the first of the two
+  outbound calls to the validators" of `dao/`, which became "the first
+  of the three outbound calls to the validators". The others add words
+  behind the ones that stand, or lines of their own.
+- The row of `VALIDATOR_URLS` in the README says that the list has to
+  name three or more, as the plan's list asks and as the deploy needs,
+  and adds what the code does with fewer: all of them are asked, all
+  have to agree, and the line at the start says so (45.4).
+- Where the plan's text and the plan's code differ, this section follows
+  the code. Six things, all small. One: the plan's reading 13 and its
+  section 5 say that the lock of a payment's start, of a new pay button
+  and of a completion is a pod's own, by the pod's id; the code names it
+  by the number 45 and the first four bytes of the pod's id, so two pods
+  whose ids begin with the same four bytes share one lock, as the code's
+  own comment says (45.2). Two: the plan's reading 2, and the head
+  comment of `src/site-payments/site-payments.queries.js` after it, name
+  four statements that pass a held row over; the code has a fifth, the
+  mark `before` (45.2). Three: the plan's reading 11 says that only
+  three clean answers of "not written" let an old payment be deleted,
+  and that answers that do not agree delete nothing; in the code an
+  answer that has a link of another type under that id counts as one
+  that has no plain transfer, so three such answers, or such answers
+  beside answers of "not written", let an old row be deleted too (45.4).
+  Four: the plan's reading 27 and its section 5 say that this server
+  asked only the first one to three validators of its list until now;
+  the DAO stakes' read goes down the whole list in order until one
+  answers (15.6), and only the license's read stops after three (40.6).
+  Five: the plan's section 5 says of its look at the server's log that a
+  line that says "fewer" or "no validator" means that the list is too
+  short; the code's line for a short list begins "site payments:
+  VALIDATOR_URLS names", and the look's own `grep` does not print it, so
+  the look prints nothing then (45.4; the build's deploy list says how
+  to see the line). Six: the `COMMENT ON` of the column
+  `site_payments.anopod_id` says that the payer's name and picture are
+  read from its own rows whenever a payment is handed out; the list
+  reads the name and no picture, and the wallet reads the picture
+  through `/get-anopod-profile` (45.1). The two comments are the plan's,
+  letter for letter, and are left as they stand. And one thing that the
+  plan's text does not say and the code does: a business is handed the
+  running numbers of its payments, which come from one counter for all
+  sites (45.2).
+
+The checks of the plan's 1.1, each with what it printed:
+
+- `git status --short` first, before anything was put in: nothing, on
+  main at 2279f5c. `node --check` on the twelve changed and new files of
+  `src/`: clean, on Node 24.22.0.
+- The kept trials, each from a scratch copy of the working folder, on a
+  PostgreSQL 17.11 that was started for this build alone: a data folder
+  of its own in the build chat's scratch folder, listening on 127.0.0.1
+  port 58431 and nowhere else, with no socket file. This Mac's own
+  PostgreSQL on port 5432 was not touched, and `scripts/setup-db.sh` was
+  not run.
+- `payments-trial.mjs`, run by `run-payments-trial.sh` while nothing
+  else loaded the Mac: the copy's whole app over real HTTP on 127.0.0.1,
+  and beside it the code of 2279f5c on the same database; passkeys from
+  a device made in Node, and requests signed as the wallet signs them;
+  and eight stand-in validators of the trial's own, which answer
+  `/confirm-transaction` from one made-up chain and can be told to
+  answer wrongly, late or not at all. The clock is not started there:
+  the trial runs its ticks by hand, and sets a payment's age in the
+  database. Its last line: "223 checks, everything as expected". Against
+  the planning chat's kept print its 223 numbers, names and verdicts are
+  the same, line for line; what differs is ids, the endings of the
+  made-up names, and how many lines of failed asks the chance of the
+  picks gave. Among its parts: the account that receives and the pay
+  buttons, with every refusal; thirty buttons at the same moment at the
+  limit, of which one is made; the start of a payment, with every
+  refusal of the service, the same payment twice, and a business that
+  pays a business; what the business is shown, its paging, and the
+  payer's own words held back; the payer's question, with every refusal,
+  the second question within three seconds, which asks no validator, and
+  twelve questions at the same moment, of which one asks; validators
+  that are gone, that refuse, that answer in a wrong shape or too late,
+  that say no, that name other positions and that do not agree, and
+  eight that all refuse, where one ask goes to six and no further; a
+  link of another type, and one with another amount; a transfer that was
+  written a month before its payment began, on one of the three
+  validators that are asked, which settles nothing, and on all three,
+  which marks the row; one that a validator's clock puts nine minutes
+  before, which counts; a real payment that this server's own clock, set
+  eleven minutes ahead, marks as no payment, and that the next tick
+  completes once the row is set back by hand; one notification until it
+  is read; the clock, second by second around the 30 seconds, the 50
+  seconds, the tenth minute and the hour; a transfer that is written two
+  days late; the seven days and ten minutes; thirty due payments and
+  three clocks at once, each payment taken once; the twenty of an hour,
+  also for thirty starts at the same moment; an update's locks played by
+  a second connection; twelve real runs of the schema file while
+  payments are started, completed and read without a pause, with no run
+  failed and no deadlock; and the code of 2279f5c on the new database.
+- The same trial against the twenty-seven copies with one protection
+  taken out each, which the plan's `plant.py` makes: every one makes the
+  trial fail. For 25 of the 27 the checks that fail are the ones that
+  the plan's tools list, number for number, in each of this build's
+  three runs. Two copies fail a number of checks that goes by chance,
+  since every ask picks its validators by chance. The copy that takes
+  one validator's answer fails the 13 that the tools list, and check 150
+  with them when the one validator that is picked is one of the two
+  stand-ins that say yes there: 14, 14 and 14 checks in this build's
+  three runs. The copy that gives a payment up at once fails the 13 that
+  the tools list when the three that are picked in check 150 all say
+  that the transfer is not written, which deletes the row, so that the
+  checks 151 and 152 fail after it; when one of the three says yes, it
+  fails 10: 13, 10 and 10 checks in this build's three runs. The plan's
+  own numbers for these two copies, 13 and 13, are those of the planning
+  chat's run. So the checks see what they are there for. The database's
+  log names a deadlock only in the run against the copy that writes the
+  mark before the notification, which is the ring that the order of a
+  completion is there against (45.2), and in no run of this section's
+  code.
+- `upgrade-payments-trial.sh`: the schema file on a database that the
+  file of 2279f5c built and its code filled over HTTP, with two business
+  pods, their posts and two follows. Its last line: "everything as
+  expected", and but for the health page's two times its print is the
+  kept print, line for line. The file went over the database three
+  times, each time in one transaction, the third time over rows of every
+  new table. Every row of twelve tables was as it was, in every column
+  it had; 64 tables became 67, and the check of the notifications' kinds
+  takes 34. The upgraded database and one built from the copy's file
+  alone have the same description, line for line (`pg_dump
+  --schema-only`, 7,206 lines). The new tables refused sixteen things: a
+  second account for one business, an account id of 31 bytes, a second
+  pay button with the same id, a pay button with no words, one of 101
+  characters and one for nothing; a second payment for one transfer, a
+  payment of nothing, a quantity of 100, a quantity of two with no pay
+  button, a pay button's payment with no words, words of 101 characters,
+  a state that is none, a complete payment with no moment of completion,
+  a processing one with such a moment, and a kind of notification that
+  is none; and `notifications` took the new kind. And this section's
+  code on a database that has NOT had the file: the health page, a new
+  person, the status, the notifications, the list of sites, the anoBox,
+  a site's posts and a like answered; `/get-site` of a business whose
+  license is paid and `/confirm-site-payment` answered `500`, and one
+  tick of the clock took nothing and the program ran on.
+- `timing-payments.mjs` on the made-up world of
+  `timing-world-payments.sql`, 400,000 payments, 5,000 of them
+  processing, 240 MB with the indexes: the middle of ten runs of each
+  statement, in milliseconds; the numbers are this Mac's. The newest
+  twenty payments of a business with about 100,000: 0.48. Twenty of its
+  oldest, as a page of older payments reaches them: 0.38. The newest
+  twenty of a business with about 1,500: 0.35. The account and the
+  twenty buttons of a site, which every read of a business's site makes:
+  0.22. A payer's count of the last hour: 0.25. One payment by its id:
+  0.12. A payer's claim of one payment: 0.50. The release of a claim:
+  0.17. The clock's claim when nothing is due: 0.89; when 2,000 young
+  payments are due, twenty at a time: 1.54; when 3,000 old ones are due:
+  4.68. Each stays under the ten milliseconds that the plan asks.
+- The trials of the four plans before, against this step's code. The
+  sites plan's (`sites-trial.mjs`): 219 of its 229 checks as that plan
+  keeps them. The ten that differ are the ten that the tools'
+  `the-trials-before/README.md` lists: the nine that differed already
+  against the code of section 44, and one that is this section's, a
+  business's site with `payTo` and `payButtons`, null and an empty list
+  for the trial's business, which has picked no account. The anoBox
+  plan's (`anobox-trial.mjs`): 134 of 141, the same seven as before, one
+  of them with 67 tables. The personal sites plan's
+  (`personal-trial.mjs`): 171 of 176, the same five, with 67 tables and
+  34 kinds. The likes and comments plan's (`feedback-trial.mjs`): 108 of
+  112: 67 tables, 34 kinds, and two checks that take the last commit for
+  "the code of before", which now has the likes and the comments. Each
+  line that differs is the kept line, word for word, but for ids and the
+  endings of the made-up names; no other line of the four prints has
+  another verdict than in the kept prints.
+- `count-routes.mjs`: the whole app, loaded with no server
+  (`createApp()`, with made-up database settings and a host that does
+  not exist), has 166 routes, 4 of them by `GET`. On the code of
+  2279f5c: 159, 4 of them by `GET`. The 166 are the 159 and the seven of
+  this section, `POST /confirm-site-payment`, `POST
+  /create-site-pay-button`, `POST /delete-site-pay-button`, `POST
+  /edit-site-pay-button`, `POST /list-site-payments`, `POST
+  /set-site-pay-account` and `POST /start-site-payment`, and none of the
+  159 is missing.
+- No walk in the rig: by the plan the walk is the wallet's check, and
+  this server alone has no page to walk.
+
+Beyond 1.1, with nothing kept in the repo:
+
+- The whole program, `src/server.js`, started for real in the scratch
+  copy against the scratch PostgreSQL, with an emptied environment and
+  no settings file, on port 58461 for some seconds: no trial of the plan
+  runs that file. With three validators in its list, on three ports of
+  this Mac where nothing listens, it wrote "site payments: a payment is
+  complete when 3 validators say that its transfer is written, picked by
+  chance at each ask from the 3 of VALIDATOR_URLS" as the last line of
+  its start. Its clock's first tick took the one made-up payment that
+  stood in the database, two minutes old, asked the three, and wrote
+  three lines of a failed ask; the row was processing afterwards, taken,
+  and marked as unanswered. The program ended cleanly at its signal.
+  With two validators in the list the line was "site payments:
+  VALIDATOR_URLS names 2 of the 3 validators that one ask goes to: a
+  payment is complete when all 2 say that its transfer is written".
+- The masterpod's two lines of the plan's section 5 that a person pastes
+  on a server and that this Mac can run, each taken from the plan's own
+  text and run against stand-ins, by a script of the build's own in the
+  form of the same script of 44.6. The look at the schema gave `67`, `0`
+  and `34`: the tables, no row yet in the three new tables, and the
+  kinds that the notifications' check takes. On a database that the
+  schema file did not reach it gave `64`, an error (`relation
+  "site_pay_accounts" does not exist`) and then `33`. The look at the
+  new route gave `{"error":"bad request shape"}` from the copy, and
+  `{"error":"Not Found","path":"/start-site-payment"}` from the code of
+  2279f5c. The copy on a database of before gave `{"error":"bad request
+  shape"}` too: that look asks no table, so it tells the code and not
+  the schema, which the look before it tells. The plan's three looks
+  that read a server's log with `journalctl` were not run: this Mac has
+  no `journalctl`. The words that the second of them looks for are the
+  words that the started program wrote, above.
+- The schema line of the deploy, in the form that stops on a wrong file,
+  with the number of this step's `db/schema.sql` (3,120 lines, sha256
+  `c8414c74d56e80f504fd5416912912a304fd3cf9bbb95b2ad4e0a061937d54d3`),
+  against a stand-in of the leader: a database owned by the role
+  `masterpodsoftware`, a plain role and no superuser, that the file of
+  2279f5c built. It printed `OK`, then `64`, then 811 short lines, then
+  `67` and `masterpodsoftware`. With the file of 2279f5c in the new
+  file's place it printed `FAILED`, ended with code 1 and left 64
+  tables. A second run printed the same lines with `67` twice. On a
+  stand-in that the file of df1d026 built, a database of before section
+  39, it printed `48` and then `67`: the one schema line of the update
+  carries the blocks of sections 39 to 44 and this section's. Afterwards
+  the three new tables and the counter were that plain role's own, the
+  file's sequences were five by name and six with the one of the
+  identity column, the check took 34 kinds, `site_follows` still had
+  five columns and `business_pods` 16, and the two functions of the
+  anoBox were as they were, each with its two settings.
+
+The checks of 1.1 ran first on the code alone, before the papers were
+written, and the lines beyond 1.1 after them. All of it, 1.1 and beyond,
+then ran once more in one go after this section was written and mended,
+on a fresh scratch copy of the working folder, by a script of the
+build's own in the form of the same script of 44.6 (`run-all.sh`). Its
+last line: "THE WHOLE RUN: nothing bad". The times above are that run's,
+and the thirteen files of code and schema in the working folder are,
+byte for byte, the files that it ran on.
+
+A second read. A second reader, a helper of the build chat, was given
+the code, the two papers as built, the plan, the list of places and the
+prints, and none of the build's conclusions. It held each of the seven
+tables of 45.3 against the service line by line, the SQL of 45.2 against
+the file, the ask and the clock against their code, each of the 34
+clauses against the old words beside it, the README's rows against the
+code, and the numbers of the trials against the prints. It found no
+false sentence about how a route answers, the order of its checks, a
+status, a refusal's words, a constant or a number of a trial, no wrong
+cross-reference and no break of the two rules of wording. It found eight
+things, all small, and each is mended in the text above: that the DAO
+stakes' read goes down the whole list, so the first one to three
+validators were not all that this server asked until now (45.4); that an
+answer with a link of another type counts among the three that let an
+old row be deleted (45.4); two places that called the lock a pod's own,
+where four bytes of the id name it (45.1 and the clause of 44.3); how
+many things there are in which the plan's text and its code differ; two
+sentences that said that a row is deleted after its seven days, with no
+word of the three answers that it takes (45.1 and the README's opening);
+that a business is handed its complete payments and the young ones, not
+every row (45.1); that a payer's claim takes the clock's mark off
+(45.3); and by whose time `completed_at` goes (45.2). The second reader
+ran no trial, did not read the plan's tools or the wallet's part of the
+plan, and did not check what stands in other repositories: the doormen's
+limits and the validators' five minutes.

@@ -5,6 +5,8 @@ import { startDaoClock, stopDaoClock } from './dao/dao-clock.js';
 import { closePool, query } from './db/pool.js';
 import { whoAnswersJoy } from './joy/joy.answer.js';
 import { whetherPicturesAreScanned } from './pictures/scanner.js';
+import { howPaymentsAreConfirmed } from './site-payments/confirm.client.js';
+import { startPaymentClock, stopPaymentClock } from './site-payments/payment-clock.js';
 
 // Verify the database connection before accepting traffic, so a bad
 // configuration fails loudly at boot instead of on the first request.
@@ -39,6 +41,14 @@ const server = app.listen(env.port, () => {
   // And the alert sender (src/alerts/alert-sender.js): once now, then every
   // minute, the security alerts' emails and notifications (spec 25.6).
   startAlertSender();
+  // How many validators say whether a payment on a business site is
+  // complete, and among how many they are picked
+  // (src/site-payments/confirm.client.js, spec section 45).
+  console.log(howPaymentsAreConfirmed());
+  // And the payment clock (src/site-payments/payment-clock.js): once now,
+  // then every minute, the payments on business sites that are not
+  // complete yet are asked of the validators (spec section 45).
+  startPaymentClock();
 });
 
 let shuttingDown = false;
@@ -49,6 +59,7 @@ async function shutdown(signal) {
   shuttingDown = true;
   stopDaoClock();
   stopAlertSender();
+  stopPaymentClock();
   console.log(`\n${signal} received, shutting down...`);
 
   // Safety net: never hang forever if a connection refuses to close.

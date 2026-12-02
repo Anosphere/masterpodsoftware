@@ -1,5 +1,6 @@
 import { findBusinessPod } from '../business/business-pods.queries.js';
 import { withTransaction } from '../db/transaction.js';
+import { findPayAccount, listPayButtons } from '../site-payments/site-payments.queries.js';
 import { decodeId, toHex } from '../util/ids.js';
 import { isObject } from '../util/is-object.js';
 import { ok, refuse } from '../util/result.js';
@@ -170,12 +171,25 @@ export async function list(anopod, body) {
  * section 43 a personal anoPod's, whose `kind` is "personal". 404 site
  * not found for a pod that has no site: a business pod that has never
  * paid a license, a personal anoPod that has made none, or no pod at all.
+ *
+ * Since spec section 45 a business's site has two values more, for
+ * paying on it: `payTo`, the anos account that the business picked to be
+ * paid into, and `payButtons`, its pay buttons, each { buttonId, what,
+ * amount }. A payer's wallet builds its transfer to `payTo`. While
+ * nobody can pay on the site, `payTo` is null and `payButtons` is empty:
+ * the business has picked no account, or its license is not paid.
  */
 export async function get(anopod, body) {
   if (!isObject(body) || typeof body.anopodId !== 'string') return refuse(400, BAD_SHAPE);
   const siteId = decodeId(body.anopodId);
   if (siteId === null) return refuse(400, 'invalid anopodId');
-  const site = (await findSite(siteId, anopod.anopodId)) ?? (await findPersonalSiteFor(siteId, anopod.anopodId));
+  const business = await findSite(siteId, anopod.anopodId);
+  if (business !== null) {
+    const payTo = business.active ? await findPayAccount(siteId) : null;
+    const payButtons = payTo === null ? [] : await listPayButtons(siteId);
+    return ok(200, { site: { ...business, payTo: toHex(payTo), payButtons } });
+  }
+  const site = await findPersonalSiteFor(siteId, anopod.anopodId);
   if (site === null) return refuse(404, 'site not found');
   return ok(200, { site });
 }

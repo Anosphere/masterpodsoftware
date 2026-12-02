@@ -2,10 +2,12 @@ import { env } from '../config/env.js';
 import { isObject } from '../util/is-object.js';
 
 /**
- * The first of the two calls this server makes to the validators: POST
+ * The first of the three calls this server makes to the validators: POST
  * /list-dao-stakes (anossoftware spec 23; through a doorman, doormansoftware
  * spec 6), every account's DAO stake, public and unsigned. The second is
- * /list-fund-payments, in src/license/fund-payments.client.js. Shaped like
+ * /list-fund-payments, in src/license/fund-payments.client.js, and the
+ * third /confirm-transaction, in src/site-payments/confirm.client.js,
+ * which asks three validators and not one. Shaped like
  * anossoftware's src/masterpod/masterpod.client.js: a fetch with a timeout,
  * every failure one outcome. The URLs are env.validatorUrls, tried in
  * order; the first good answer wins, so a doorman or a validator that has

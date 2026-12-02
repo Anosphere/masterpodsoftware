@@ -14,6 +14,7 @@ import { daoRouter } from './dao/dao.router.js';
 import { healthRouter } from './health/health.router.js';
 import { joyRouter } from './joy/joy.router.js';
 import { licenseRouter } from './license/license.router.js';
+import { sitePaymentsRouter } from './site-payments/site-payments.router.js';
 import { sitesRouter } from './sites/sites.router.js';
 import { marketplaceRouter } from './marketplace/marketplace.router.js';
 import { errorHandler } from './middleware/error-handler.js';
@@ -60,6 +61,7 @@ export function createApp() {
   app.use(businessRouter); // owns a business pod's /request-business-vouch and the moderators' /list-business-vouch-requests, /approve-business-pod, /decline-business-pod
   app.use(licenseRouter); // owns the two routes of the business license: the validators' /check-fund-payment and a business pod's /check-business-license
   app.use(sitesRouter); // owns the twenty-seven routes of the sites: the business sites' fourteen, thirteen from /list-sites to /take-down-site-post and GET /site-post-picture/:postId/:number, the personal sites' seven, /create-personal-site to /remove-site-follower, and the six of the likes and the comments, /like-site-post to /take-down-site-comment
+  app.use(sitePaymentsRouter); // owns the seven routes of paying on a business site, /set-site-pay-account to /list-site-payments
   app.use(anoboxRouter); // owns the eight routes of the anoBox, /list-anobox to /delete-anobox-folder
   app.use(securityRouter); // owns /add-to-security-bucket-one, /add-to-security-bucket-two, /list-security-records
   app.use(chatRouter); // owns the eighteen chat routes, /create-chat-room to /get-chat-public-keys

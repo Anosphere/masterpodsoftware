@@ -378,7 +378,8 @@ CREATE TABLE IF NOT EXISTS notifications (
                         'businessReportUpheld', 'businessReportDismissed',
                         'sitePostTakenDown', 'anoCheckRestarted',
                         'siteFollowRequest', 'siteFollowApproved', 'siteFollowRejected',
-                        'sitePostCommented', 'siteCommentAnswered')),
+                        'sitePostCommented', 'siteCommentAnswered',
+                        'sitePaymentReceived')),
   reference_id        BYTEA       NOT NULL CHECK (octet_length(reference_id) = 32),
   read_at             TIMESTAMPTZ,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -395,8 +396,8 @@ CREATE OR REPLACE TRIGGER notifications_set_updated_at
 COMMENT ON TABLE  notifications                     IS 'One row per event a pod should hear about, written inside the transaction of the event it reports. Read, never deleted.';
 COMMENT ON COLUMN notifications.notification_number IS 'Random id, 32 raw bytes.';
 COMMENT ON COLUMN notifications.anopod_id           IS 'The pod notified.';
-COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected, or, for the comments of a site''s post (spec section 44), sitePostCommented or siteCommentAnswered.';
-COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected), or, for the comments of a site''s post (spec section 44), the post_id of the site_posts row that has new comments (sitePostCommented), or the id of the pod whose site answered a comment (siteCommentAnswered).';
+COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected, or, for the comments of a site''s post (spec section 44), sitePostCommented or siteCommentAnswered, or, for a payment on a business site (spec section 45), sitePaymentReceived.';
+COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected), or, for the comments of a site''s post (spec section 44), the post_id of the site_posts row that has new comments (sitePostCommented), or the id of the pod whose site answered a comment (siteCommentAnswered), or, for a payment on a business site (spec section 45), the business pod''s own anopod_id (sitePaymentReceived).';
 COMMENT ON COLUMN notifications.read_at             IS 'When the phone marked it read; null while unread.';
 COMMENT ON COLUMN notifications.created_at          IS 'When the row was inserted. Set by default, never changed.';
 COMMENT ON COLUMN notifications.updated_at          IS 'When the row last changed. Maintained by the notifications_set_updated_at trigger.';
@@ -1071,7 +1072,8 @@ COMMENT ON COLUMN attestor_events.created_at IS 'When the row was inserted: the 
 -- businessReportUpheld, businessReportDismissed, sitePostTakenDown and
 -- anoCheckRestarted (spec section 41), and to siteFollowRequest,
 -- siteFollowApproved and siteFollowRejected (spec section 43), and to
--- sitePostCommented and siteCommentAnswered (spec section 44).
+-- sitePostCommented and siteCommentAnswered (spec section 44), and to
+-- sitePaymentReceived (spec section 45).
 -- Idempotent: a
 -- drop-and-add of the check under its one name, as the challenges check
 -- above.
@@ -1090,7 +1092,8 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check
                   'businessReportUpheld', 'businessReportDismissed',
                   'sitePostTakenDown', 'anoCheckRestarted',
                   'siteFollowRequest', 'siteFollowApproved', 'siteFollowRejected',
-                  'sitePostCommented', 'siteCommentAnswered'));
+                  'sitePostCommented', 'siteCommentAnswered',
+                  'sitePaymentReceived'));
 
 
 -- The marketplace block (2026-11-06): chat_rooms.listing_id, the listing a
@@ -2880,11 +2883,13 @@ COMMENT ON COLUMN site_follows.site_key IS 'For a follow of a personal site (spe
 -- and writes its notification after it, and this file locks notifications
 -- early. With a lock of this file on site_post_counts the two could wait
 -- for each other in a ring. So no table here has an updated_at. The three
--- indexes of site_post_comments do lock that table against writers, last
--- of all in this file: of the tables that this file locks, a transaction
--- of the code writes that one last, after its notification and after it
--- has locked its post's row of site_posts (src/sites/feedback.queries.js
--- has the whole order and its reasons).
+-- indexes of site_post_comments do lock that table against writers, after
+-- every table of before: of the tables that this file locks, a
+-- transaction of a comment writes that one last, after its notification
+-- and after it has locked its post's row of site_posts
+-- (src/sites/feedback.queries.js has the whole order and its reasons).
+-- (Since the site payments block below, site_payments is locked after it;
+-- no transaction touches both.)
 --
 -- The index of a post's comments holds the comments that stand and
 -- answer none, and no other row: the list of a post's comments walks
@@ -2970,3 +2975,146 @@ COMMENT ON COLUMN site_post_comments.sealed     IS 'The text of a comment on a p
 COMMENT ON COLUMN site_post_comments.removed_at IS 'When the comment was removed; null while it stands. Set with removed_by (site_post_comments_removed_check). Only a comment on a business site''s post is ever marked: one on a personal site''s post is deleted.';
 COMMENT ON COLUMN site_post_comments.removed_by IS 'The pod that removed the comment: its writer''s, the site''s own, or a moderator''s. A reply that went with its comment carries the same pod.';
 COMMENT ON COLUMN site_post_comments.created_at IS 'When the comment was written. Set by default, never changed.';
+
+-- ---------------------------------------------------------------------------
+-- The site payments block (spec section 45): three new tables, one
+-- counter, and the notifications check widened.
+--
+-- A pod pays a business on the business's site, with anos. The payment is
+-- a plain transfer between two anos accounts, which the validators write.
+-- This server never moves anos. It keeps the record that says who paid
+-- which business, what for and how much, so that a business is never paid
+-- by somebody it cannot name.
+--
+-- site_pay_accounts is the account a business picked to be paid into, one
+-- row for a business pod that has picked one. Nobody can pay on a site
+-- whose business has no row.
+--
+-- site_pay_buttons is the pay buttons a business made: each is what a
+-- payment is for, in a few words, and what one of it costs. They stand
+-- on the business's site, in the clear, as its posts do. A payer picks a
+-- button and a quantity, and pays the button's amount times the quantity.
+--
+-- site_payments is one row for each payment, written BEFORE its transfer
+-- is sent to a validator: the transfer's id, which the payer's wallet
+-- knows as soon as it has built the transfer, the business, the payer,
+-- both accounts, the amount, what it is for and how many. A row begins
+-- as "processing" and the business sees it at once. (A third state,
+-- "before", is for a row that turns out to be no payment: its transfer
+-- was written before the row was.) It becomes
+-- "complete" when the validators say that a transfer with that id, those
+-- two accounts and that amount is written on the chain, and that it was
+-- written after the row was. This server asks them at two moments: when
+-- the payer's wallet says that it has sent the transfer, and by its own
+-- clock, which runs once a minute and takes a row in its first ten
+-- minutes at every run (src/site-payments/payment-clock.js). So a
+-- payment is recorded whoever closes which page when. A row that is not
+-- complete after ten minutes is no longer handed to the business; the
+-- clock still asks about it, once right then and after that once an
+-- hour, for seven more days, and deletes it then, when three validators
+-- say that no such transfer is written: the validators keep a transfer
+-- that they have approved until they write again, however long they
+-- stand still, so a transfer can be written late, and its row is then
+-- complete after all.
+--
+-- What these tables do not have, and why. site_pay_accounts and
+-- site_pay_buttons have no index but their primary key, no trigger and no
+-- updated_at: each of those would make this file lock its table against
+-- writers at every update. site_payments has three indexes, so this file
+-- does lock it against writers, last of all, after site_post_comments.
+-- Of the tables that this file locks, a transaction of the code writes
+-- that one last: the write that makes a payment complete locks the
+-- payment's row first, which no run of this file waits for, then writes
+-- its notification, and then changes the row
+-- (src/site-payments/site-payments.queries.js has the whole order and
+-- its reasons).
+--
+-- For a later block: an ALTER TABLE of site_payments would lock it whole,
+-- and the write above holds a payment's row while it waits for
+-- notifications: the two could wait in a ring.
+--
+-- The notifications check is widened by one kind, in the one drop-and-add
+-- above and in the CREATE TABLE: sitePaymentReceived tells a business
+-- that a payment on its site is complete.
+--
+-- The code of before this block names its columns and reads none of the
+-- new tables, so it runs on a database that has the block. The code of
+-- this block reads site_pay_accounts and site_pay_buttons at every read
+-- of a business's site, so the block goes onto a database before that
+-- code runs. Stand-alone: no foreign keys. Idempotent: IF NOT EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS site_pay_accounts (
+  anopod_id  BYTEA PRIMARY KEY CHECK (octet_length(anopod_id) = 32),
+  account_id BYTEA NOT NULL CHECK (octet_length(account_id) = 32)
+);
+
+COMMENT ON TABLE  site_pay_accounts            IS 'The account a business is paid into on its site (spec section 45), one row per business pod that has picked one. Written and deleted by /set-site-pay-account, by the business itself. /get-site hands the account''s id to every reader of a site whose license is paid, as payTo: a payer''s wallet needs it to build the transfer. /start-site-payment takes a payment only into this account. It has no index of its own, no trigger and no times: this file must never lock it against a writer (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN site_pay_accounts.anopod_id  IS 'The business pod: business_pods.anopod_id.';
+COMMENT ON COLUMN site_pay_accounts.account_id IS 'The anos account that receives: one of the business pod''s own rows of anos_accounts, of any type, when it was picked.';
+
+CREATE TABLE IF NOT EXISTS site_pay_buttons (
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  button_id  BYTEA       NOT NULL CHECK (octet_length(button_id) = 32),
+  what       TEXT        NOT NULL CHECK (char_length(what) BETWEEN 1 AND 100),
+  amount     BIGINT      NOT NULL CHECK (amount > 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (anopod_id, button_id)
+);
+
+COMMENT ON TABLE  site_pay_buttons            IS 'The pay buttons of the business sites (spec section 45), one row per button: what a payment is for and what one of it costs. Written by /create-site-pay-button, changed by /edit-site-pay-button and deleted by /delete-site-pay-button, by the business itself; a business has 20 at the most. /get-site hands them to every reader of a site that can be paid on, in the order they were made. A payment copies a button''s words into its own row, so a later change of a button changes no payment. It has no index but its primary key, whose first column is the business, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN site_pay_buttons.anopod_id  IS 'The business pod whose button it is: business_pods.anopod_id.';
+COMMENT ON COLUMN site_pay_buttons.button_id  IS 'Random id, 32 raw bytes.';
+COMMENT ON COLUMN site_pay_buttons.what       IS 'What a payment by this button is for, as the business typed it: 1 to 100 characters, plain text, not blank. In the clear, as a post''s text is.';
+COMMENT ON COLUMN site_pay_buttons.amount     IS 'What one of it costs, in millionths of an anos. Above zero, and at most what 99 of it still fit a transfer''s amount.';
+COMMENT ON COLUMN site_pay_buttons.created_at IS 'When the button was made. Set by default, never changed: the buttons are handed out by it, the oldest first.';
+
+CREATE SEQUENCE IF NOT EXISTS site_payment_seq;
+
+COMMENT ON SEQUENCE site_payment_seq IS 'The counter of the payments on business sites (spec section 45). site_payments.seq takes its next value, by the column''s default, when a payment''s row is written, and once more when the payment is marked complete. No route reads the counter itself.';
+
+CREATE TABLE IF NOT EXISTS site_payments (
+  transaction_id BYTEA       PRIMARY KEY CHECK (octet_length(transaction_id) = 32),
+  seq            BIGINT      NOT NULL DEFAULT nextval('site_payment_seq'),
+  anopod_id_to   BYTEA       NOT NULL CHECK (octet_length(anopod_id_to) = 32),
+  anopod_id      BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  account_id     BYTEA       NOT NULL CHECK (octet_length(account_id) = 32),
+  account_id_to  BYTEA       NOT NULL CHECK (octet_length(account_id_to) = 32),
+  amount         BIGINT      NOT NULL CHECK (amount > 0),
+  button_id      BYTEA       CHECK (octet_length(button_id) = 32),
+  what           TEXT        CHECK (char_length(what) BETWEEN 1 AND 100),
+  quantity       INTEGER     NOT NULL DEFAULT 1 CHECK (quantity BETWEEN 1 AND 99),
+  state          TEXT        NOT NULL DEFAULT 'processing' CHECK (state IN ('processing', 'complete', 'before')),
+  chain_position BIGINT      CHECK (chain_position >= 0),
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  checked_at     TIMESTAMPTZ,
+  unanswered     BOOLEAN     NOT NULL DEFAULT false,
+  completed_at   TIMESTAMPTZ,
+  CONSTRAINT site_payments_button_check
+    CHECK (button_id IS NULL OR what IS NOT NULL),
+  CONSTRAINT site_payments_open_pay_check
+    CHECK (button_id IS NOT NULL OR quantity = 1),
+  CONSTRAINT site_payments_complete_check
+    CHECK ((state = 'complete') = (completed_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS site_payments_seller_idx ON site_payments (anopod_id_to, seq DESC);
+CREATE INDEX IF NOT EXISTS site_payments_payer_idx ON site_payments (anopod_id, created_at);
+CREATE INDEX IF NOT EXISTS site_payments_open_idx ON site_payments (created_at) WHERE state = 'processing';
+
+COMMENT ON TABLE  site_payments                IS 'The payments on the business sites (spec section 45), one row per payment. Written by /start-site-payment, by the payer''s session, before the payment''s transfer is sent to a validator. A row is "processing" until the validators say that its transfer is written, and "complete" from then on: /confirm-site-payment, which the payer''s wallet sends after the transfer, and this server''s own clock (src/site-payments/payment-clock.js), ask three validators and write the mark. A row whose transfer three validators place before the row itself gets a third state, "before": it is no payment, and it is kept. /list-site-payments hands a business its rows that are complete, and for ten minutes the ones that are still processing. A row that is still processing ten minutes and seven days after it began is deleted at an ask in which three validators answer and not one of them has a plain transfer with its id. No route changes what a row says of its payment. It has no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN site_payments.transaction_id IS 'The id of the payment''s transfer: the SHA-256 of the transfer''s payload, which the payer''s wallet works out when it builds the transfer. It names the link of the validators'' chain that the transfer becomes. One transfer is one payment (the primary key).';
+COMMENT ON COLUMN site_payments.seq            IS 'The payment''s running number: the next value of the counter site_payment_seq, taken by the column''s default when the row is written, and taken anew when the payment is marked complete. A business''s payments are handed out by it, the highest first: a payment that is processing stands where it began, and one that is complete where it was completed, so a payment that is completed late is the newest then. The write that completes a payment, the mark "before", the release of a claim and the delete of a row that is given up also know by it that the row is still the one that was taken for the ask.';
+COMMENT ON COLUMN site_payments.anopod_id_to   IS 'The business pod that is paid: business_pods.anopod_id.';
+COMMENT ON COLUMN site_payments.anopod_id      IS 'The pod that pays: the session that sent /start-site-payment, never a value of the request. Its name and its picture are read from its own rows whenever a payment is handed out.';
+COMMENT ON COLUMN site_payments.account_id     IS 'The anos account the payment leaves: a spending account of the paying pod (anos_accounts), as the request named it.';
+COMMENT ON COLUMN site_payments.account_id_to  IS 'The anos account the payment arrives in: the business''s row of site_pay_accounts at the moment the payment began.';
+COMMENT ON COLUMN site_payments.amount         IS 'The amount of the transfer, in millionths of an anos. For a payment by a pay button it is the button''s amount times the quantity, which /start-site-payment checks.';
+COMMENT ON COLUMN site_payments.button_id      IS 'The pay button the payment was made by: site_pay_buttons.button_id as it stood then. Null for a payment by the open Pay, whose amount the payer typed.';
+COMMENT ON COLUMN site_payments.what           IS 'What the payment is for: for a payment by a pay button the button''s words at that moment, copied, which are the words the payer''s wallet showed (/start-site-payment checks that); for a payment by the open Pay what the payer typed, or null when they typed nothing. 1 to 100 characters. The payer''s own words are handed to the business only once the payment is complete.';
+COMMENT ON COLUMN site_payments.quantity       IS 'How many: 1 to 99 for a payment by a pay button, and 1 for a payment by the open Pay (site_payments_open_pay_check).';
+COMMENT ON COLUMN site_payments.state          IS 'processing: the row is written and the validators have not said that the transfer is written. complete: three validators said that a plain transfer with this id, these two accounts and this amount is written on the chain, and that it was written after this row was, with ten minutes'' room for their clocks. A complete row never goes back. before: three validators said that such a transfer is written, and every one of them wrote it before this row was, by more than those ten minutes: the row is no payment. No list hands it out, nobody asks about it again, and it is never deleted.';
+COMMENT ON COLUMN site_payments.chain_position IS 'The position of the transfer''s link on the validators'' chain, as the three validators answered it; null unless the payment is complete.';
+COMMENT ON COLUMN site_payments.created_at     IS 'When the payment began: when its row was written. Set by default, never changed.';
+COMMENT ON COLUMN site_payments.checked_at     IS 'When the row was last taken for an ask of the validators, by this server''s clock or by its payer''s own question; null until it was. The clock takes a row that is processing once a minute in its first ten minutes, unless its payer asked in the last fifty seconds, once right after those minutes, and then once an hour. A payer''s question takes it once in three seconds at the most, in its first ten minutes alone.';
+COMMENT ON COLUMN site_payments.unanswered     IS 'True while the last ask that this server''s clock took the row for settled nothing: fewer than three validators answered, or the three did not agree. Such an ask does not count as the ask: the clock takes the row again fifty seconds after checked_at, at any age. The next taking of the row, by the clock or by its payer''s question, sets it back to false.';
+COMMENT ON COLUMN site_payments.completed_at   IS 'When the payment was marked complete, by this server''s clock: the moment this server learned that the transfer is written, which is later than the moment the validators wrote it. Null unless the payment is complete (site_payments_complete_check).';
