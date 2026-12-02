@@ -1,5 +1,8 @@
+import { countNewPosts } from '../anobox/anobox.service.js';
 import { findLiveRole } from '../appointments/appointments.queries.js';
 import { find as findChallenge, take as takeChallenge } from '../auth/challenges.queries.js';
+import { insertBusinessPod } from '../business/business-pods.queries.js';
+import { businessFactsOf, businessStatusOf, hasBusinessShape } from '../business/business.service.js';
 import { hasSignatureShape, verifySignatures } from '../auth/signed-request.js';
 import {
   decodeBase64Url,
@@ -24,6 +27,7 @@ import {
   countVouches,
   findByCredentialId,
   findById,
+  findByUsername,
   insertAnopod,
   profileOf,
   replaceEphemeralKeys,
@@ -36,7 +40,9 @@ import { findSelfie, insertSelfie } from './public-selfies.queries.js';
  * The anoPods feature: creating a pod, opening a session, the username
  * check, status, profile and setup. Each function runs its route's checks in
  * the spec's order (section 5) and returns ok(status, body) or
- * refuse(status, reason), so the handlers only log and answer.
+ * refuse(status, reason), so the handlers only log and answer. A business
+ * pod (spec section 39) is created here too, by /create-anopod with a
+ * `business` in its payload.
  */
 
 /** A username: 3 to 32 of a-z, 0-9 and underscore. The phone lowercases before signing. */
@@ -105,13 +111,27 @@ function hasEnvelopeShape(body) {
  * the credential id is no added passkey's and no recovery pod's), then the
  * three writes in one transaction: the pod, its selfie, and the challenge
  * consumed.
+ *
+ * With `business` in the payload (spec 39.3) the pod is a business pod. The
+ * payload then carries no firstName and no lastName: the business's name
+ * is written as the pod's first name, and its last name is empty. The
+ * passkey is verified under the business address's name (BUSINESS_RP_ID),
+ * the business's facts are checked where a personal anoPod's two names
+ * are, and the same transaction writes a fourth row, in business_pods, so
+ * a business pod never stands without it.
  */
 export async function createAnopod(body) {
-  // 1. Shape.
+  // 1. Shape. A personal anoPod names firstName and lastName; a business
+  //    pod names `business` and neither of the two.
   if (!hasEnvelopeShape(body)) return refuse(400, BAD_SHAPE);
   const { payload, signatures } = body;
-  for (const field of ['anopodId', 'challenge', 'firstName', 'lastName', 'username', 'ephemeralAuthKey', 'ephemeralAuthKeyPq']) {
+  const isBusiness = payload.business !== undefined;
+  const names = isBusiness ? [] : ['firstName', 'lastName'];
+  for (const field of ['anopodId', 'challenge', ...names, 'username', 'ephemeralAuthKey', 'ephemeralAuthKeyPq']) {
     if (typeof payload[field] !== 'string') return refuse(400, BAD_SHAPE);
+  }
+  if (isBusiness && (!hasBusinessShape(payload.business) || payload.firstName !== undefined || payload.lastName !== undefined)) {
+    return refuse(400, BAD_SHAPE);
   }
   if (!isObject(payload.selfie) || !isObject(payload.passkey)) return refuse(400, BAD_SHAPE);
 
@@ -134,18 +154,31 @@ export async function createAnopod(body) {
     return refuse(400, 'passkey without prf');
   }
 
-  // 5. The registration itself.
-  const registration = await verifyRegistration(payload.passkey, challenge);
+  // 5. The registration itself, under the name of the pod's kind.
+  const registration = await verifyRegistration(payload.passkey, challenge, isBusiness);
   if (!registration.ok || !credentialIdLength(registration.credentialId.length)) {
     console.log('passkey verification failed:', registration.reason ?? 'credential id length');
     return refuse(401, 'passkey verification failed');
   }
 
-  // 6. The profile.
-  const { username, firstName, lastName } = payload;
+  // 6. The profile. For a business pod the business's facts stand where
+  //    the two names are, and its name becomes the pod's first name.
+  const { username } = payload;
   if (!USERNAME_PATTERN.test(username)) return refuse(400, USERNAME_RULE);
-  if (!isName(firstName)) return refuse(400, 'invalid firstName');
-  if (!isName(lastName)) return refuse(400, 'invalid lastName');
+  let firstName;
+  let lastName;
+  let business = null;
+  if (isBusiness) {
+    const checked = businessFactsOf(payload.business);
+    if (checked.reason) return refuse(400, checked.reason);
+    business = checked.facts;
+    firstName = business.name;
+    lastName = '';
+  } else {
+    ({ firstName, lastName } = payload);
+    if (!isName(firstName)) return refuse(400, 'invalid firstName');
+    if (!isName(lastName)) return refuse(400, 'invalid lastName');
+  }
   const selfie = decodeImage(payload.selfie);
   if (selfie.reason) return refuse(400, `invalid selfie: ${selfie.reason}`);
   const selfieProblem = pictureProblem(selfie, SELFIE_MAX_SIDE);
@@ -178,6 +211,9 @@ export async function createAnopod(body) {
         ephemeralExpiresAt,
       });
       await insertSelfie(client, anopodId, selfie.contentType, selfie.bytes);
+      if (business !== null) {
+        await insertBusinessPod(client, { anopodId, kind: business.kind, country: business.country, registrationNumber: business.registrationNumber });
+      }
       return true;
     });
     if (!written) return refuse(401, 'unknown or expired challenge');
@@ -254,7 +290,7 @@ export async function unlock(body) {
   // 6. The assertion, against the stored passkey: the added row's for an
   //    added passkey, the anopods row's for the main one.
   const passkey = added ?? anopod;
-  const verified = await verifyAuthentication(assertion, challenge, passkey.passKeyCredentialId, passkey.passKeyPublicKey);
+  const verified = await verifyAuthentication(assertion, challenge, passkey.passKeyCredentialId, passkey.passKeyPublicKey, anopod.business);
   if (!verified.ok) {
     console.log('passkey verification failed:', verified.reason);
     return refuse(401, 'passkey verification failed');
@@ -300,14 +336,24 @@ export async function checkUsername(body) {
  * counts (wallet spec 4.3) are the caller's rows in each bucket; the
  * wallet's next-step rule reads them. role (spec section 16) is the pod's
  * live appointment, "moderator", "attestor", "validator", "masterPod" or
- * null; the wallet's Stake for list reads it.
+ * null; the wallet's Stake for list reads it. business (spec 39.6) is null
+ * for a personal anoPod; for a business pod it is the business's facts,
+ * where its vouching by the moderators stands and, since spec section 40,
+ * until when its license is paid. anoBoxNew (spec section 42) is how many
+ * posts arrived in the caller's anoBox since the caller last opened it,
+ * counted to 100 at the most: the number on the wallet's menu. A post
+ * that the caller moved or deleted counts as seen with every post before
+ * it, so the number is exactly how many posts of the anoBox have a
+ * running number above the caller's mark.
  */
 export async function status(anopod) {
-  const [vouchCount, seeds, buckets, role] = await Promise.all([
+  const [vouchCount, seeds, buckets, role, business, anoBoxNew] = await Promise.all([
     countVouches(anopod.anopodId),
     seedStatus(anopod.anopodId),
     countBucketRows(anopod.anopodId),
     findLiveRole(anopod.anopodId),
+    businessStatusOf(anopod),
+    countNewPosts(anopod),
   ]);
   return ok(200, {
     anopodId: toHex(anopod.anopodId),
@@ -320,7 +366,27 @@ export async function status(anopod) {
     bucketOneImages: buckets.bucketOneImages,
     bucketTwoImages: buckets.bucketTwoImages,
     bucketTwoInfos: buckets.bucketTwoInfos,
+    business,
+    anoBoxNew,
   });
+}
+
+/**
+ * POST /get-anopod-id (spec 39.7, level none). Body { username }: lowercased,
+ * checked against the rule, looked up. The id of the anoPod with that
+ * username. The locked-out page of the wallet's business address asks it:
+ * a business pod's public ledger id holds the id of the personal anoPod
+ * its request named, and a person who is locked out can type that
+ * anoPod's username and not its id. It tells nothing that
+ * /search-usernames does not tell every logged-in pod.
+ */
+export async function anopodIdOf(body) {
+  if (!isObject(body) || typeof body.username !== 'string') return refuse(400, BAD_SHAPE);
+  const username = body.username.toLowerCase();
+  if (!USERNAME_PATTERN.test(username)) return refuse(400, USERNAME_RULE);
+  const anopod = await findByUsername(username);
+  if (anopod === null) return refuse(404, 'username not found');
+  return ok(200, { username, anopodId: toHex(anopod.anopodId) });
 }
 
 /** POST /get-anopod-profile. Body { anopodId }. */

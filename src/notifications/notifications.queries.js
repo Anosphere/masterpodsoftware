@@ -8,13 +8,36 @@ import { randomId, toHex } from '../util/ids.js';
 
 /**
  * Writes one notification for `anopodId` on `client`, inside the
- * transaction of the event it reports: `kind` is one of the twenty-one kinds
+ * transaction of the event it reports: `kind` is one of the thirty-four kinds
  * of spec section 6, `referenceId` the thing it is about.
  */
 export async function notify(client, anopodId, kind, referenceId) {
   await client.query(
     `INSERT INTO notifications (notification_number, anopod_id, kind, reference_id)
      VALUES ($1, $2, $3, $4)`,
+    [randomId(), anopodId, kind, referenceId],
+  );
+}
+
+/**
+ * Writes one notification as notify does, unless `anopodId` has an unread
+ * one of the same kind about the same thing: then nothing is written
+ * (spec section 44). So a pod is told once that a post of its site has
+ * new comments, and again only after it has read that. The wallet marks
+ * a pod's notifications read when the pod opens its Notifications page.
+ * The caller's transaction holds what makes two such writes come one
+ * after the other, so that the second finds the first one's row: for a
+ * post's new comments the post's row of site_post_counts, and for a
+ * site's answers the writer's lock of the site's own pod, which writes
+ * every answer (feedback.queries.js). The test reads the notified pod's
+ * rows by its index and has none of its own.
+ */
+export async function notifyOnce(client, anopodId, kind, referenceId) {
+  await client.query(
+    `INSERT INTO notifications (notification_number, anopod_id, kind, reference_id)
+     SELECT $1::bytea, $2::bytea, $3::text, $4::bytea
+     WHERE NOT EXISTS (SELECT 1 FROM notifications n
+                        WHERE n.anopod_id = $2::bytea AND n.kind = $3::text AND n.reference_id = $4::bytea AND n.read_at IS NULL)`,
     [randomId(), anopodId, kind, referenceId],
   );
 }

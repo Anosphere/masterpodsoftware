@@ -9,6 +9,19 @@ import { isObject } from './is-object.js';
  * which. Since 2026-11-26 (spec section 37) a picture that a member sends
  * Joy travels in this form too. It is plaintext and is stored nowhere:
  * its type is the type of the bytes as they are handed on.
+ * Since 2026-11-28 (spec section 38), with the image scanner on, the
+ * picture that is uploaded for a public room is not the one that is
+ * stored: its type is the type of the bytes as they are sent, and on a
+ * pass the JPEG that the redraw server drew from them is stored.
+ * A picture of a site's post (spec section 41) is plaintext too and goes
+ * the same way: with the scanner on, the redrawn JPEG is stored. It is
+ * the second picture, after a sticker's, that does not leave this server
+ * inside JSON: GET /site-post-picture hands out its bytes.
+ * A picture of a personal site's post (spec section 43) arrives as
+ * plaintext and is checked the same way. What is stored is not that
+ * picture: it is the picture encrypted to the site's key
+ * (src/crypto/hybrid.js), under the type of the plain picture, and GET
+ * /site-post-picture hands those bytes out as bytes of no picture type.
  */
 
 /** The three content types a pod may upload. */
@@ -58,6 +71,13 @@ export function encodeImage(row) {
  * image is ciphertext, and nothing can be read in it. Since 2026-11-26
  * (spec section 37) also for a picture that a member sends Joy, which is
  * in the clear and is not stored. The reason is safe to send back.
+ * Since 2026-11-28 (spec section 38) the image scanner also asks it about
+ * the JPEG that the redraw server hands back, with the calling route's
+ * own most pixels a side, and does not send the reason back
+ * (src/pictures/scanner.js). Also for each picture of a site's post
+ * (spec section 41), which is stored in the clear, and of a personal
+ * site's post (spec section 43), which is asked about in the clear,
+ * before it is encrypted and stored.
  */
 export function pictureProblem({ contentType, bytes }, maxSide) {
   const size = imageSize(contentType, bytes);

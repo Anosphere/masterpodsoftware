@@ -4,6 +4,9 @@ import { env } from './config/env.js';
 import { startDaoClock, stopDaoClock } from './dao/dao-clock.js';
 import { closePool, query } from './db/pool.js';
 import { whoAnswersJoy } from './joy/joy.answer.js';
+import { whetherPicturesAreScanned } from './pictures/scanner.js';
+import { howPaymentsAreConfirmed } from './site-payments/confirm.client.js';
+import { startPaymentClock, stopPaymentClock } from './site-payments/payment-clock.js';
 
 // Verify the database connection before accepting traffic, so a bad
 // configuration fails loudly at boot instead of on the first request.
@@ -25,12 +28,27 @@ const server = app.listen(env.port, () => {
   // Who answers Joy, the wallet's AI, and with which model, or that she
   // is off (src/joy/joy.answer.js, spec section 36).
   console.log(whoAnswersJoy());
+  // Whether a public room's picture and the pictures of a site's post are
+  // drawn again and judged before they are stored, and where the two
+  // servers are called (src/pictures/scanner.js, spec sections 38 and 41).
+  console.log(whetherPicturesAreScanned());
+  // The two names a passkey is checked under (src/auth/webauthn.js, spec
+  // section 39): a personal anoPod's and a business pod's.
+  console.log(`passkeys: ${env.rpId} for a personal anoPod, ${env.businessRpId} for a business pod`);
   // And the DAO clock (src/dao/dao-clock.js): once now, then every minute,
   // the expiry, the flip and the close of the DAO proposals (spec 15.5).
   startDaoClock();
   // And the alert sender (src/alerts/alert-sender.js): once now, then every
   // minute, the security alerts' emails and notifications (spec 25.6).
   startAlertSender();
+  // How many validators say whether a payment on a business site is
+  // complete, and among how many they are picked
+  // (src/site-payments/confirm.client.js, spec section 45).
+  console.log(howPaymentsAreConfirmed());
+  // And the payment clock (src/site-payments/payment-clock.js): once now,
+  // then every minute, the payments on business sites that are not
+  // complete yet are asked of the validators (spec section 45).
+  startPaymentClock();
 });
 
 let shuttingDown = false;
@@ -41,6 +59,7 @@ async function shutdown(signal) {
   shuttingDown = true;
   stopDaoClock();
   stopAlertSender();
+  stopPaymentClock();
   console.log(`\n${signal} received, shutting down...`);
 
   // Safety net: never hang forever if a connection refuses to close.

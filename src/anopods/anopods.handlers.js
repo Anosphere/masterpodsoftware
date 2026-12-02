@@ -1,5 +1,5 @@
 import { answer } from '../util/result.js';
-import { checkUsername, completeSetup, createAnopod, profile, sessionKeys, status, unlock } from './anopods.service.js';
+import { anopodIdOf, checkUsername, completeSetup, createAnopod, profile, sessionKeys, status, unlock } from './anopods.service.js';
 
 /**
  * Route handlers for the anoPods feature. HTTP in and out only: read the
@@ -36,6 +36,11 @@ export async function getAnopodProfile(req, res) {
 /** POST /get-anopod-session-keys */
 export async function getAnopodSessionKeys(req, res) {
   answer(res, await sessionKeys(req.body));
+}
+
+/** POST /get-anopod-id */
+export async function getAnopodId(req, res) {
+  answer(res, await anopodIdOf(req.body));
 }
 
 /** POST /complete-setup */

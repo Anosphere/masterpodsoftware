@@ -11,6 +11,7 @@ import {
   listForCaseWithUsernames,
   signedOffBy,
 } from '../attesting/attestor-events.queries.js';
+import { findCaseFacts } from '../business/business-pods.queries.js';
 import { isUniqueViolation, withTransaction } from '../db/transaction.js';
 import { notify } from '../notifications/notifications.queries.js';
 import { findById as findRecoveryCase } from '../recovery/recovery-cases.queries.js';
@@ -321,19 +322,21 @@ export async function listBreakGlassCases(body) {
  * username and the time), the person's profile with its selfie, the moves,
  * and every attestor event with the acting pod's username and its details
  * complete (the stored attestations included, for the posting after the
- * decision).
+ * decision). And `business`, as /get-recovery-case answers it (spec
+ * 39.10): null for a personal anoPod, a business pod's facts for the page.
  */
 export async function getBreakGlassCase(body) {
   if (!isObject(body) || typeof body.caseId !== 'string') return refuse(400, BAD_SHAPE);
   const found = await findCaseByHex(body.caseId);
   if (found === null) return refuse(404, 'unknown case');
 
-  const [recoveryCase, recoveryEvents, profile, moves, events] = await Promise.all([
+  const [recoveryCase, recoveryEvents, profile, moves, events, business] = await Promise.all([
     findRecoveryCase(found.caseId),
     listRecoveryEvents(found.caseId),
     profileOf(found.anopodId),
     listMoves(found.caseId),
     listForCaseWithUsernames(found.caseId),
+    findCaseFacts(found.anopodId),
   ]);
   return ok(200, {
     case: {
@@ -348,6 +351,7 @@ export async function getBreakGlassCase(body) {
       updatedAt: found.updatedAt.toISOString(),
     },
     profile,
+    business,
     moves: moves.map(moveOf),
     events: attestorEvents(events),
   });

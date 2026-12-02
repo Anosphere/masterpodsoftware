@@ -2,6 +2,7 @@ import { findById as findAnopod } from '../anopods/anopods.queries.js';
 import { profileWithSelfie } from '../anopods/anopods.service.js';
 import { findAccount } from '../anos-accounts/anos-accounts.queries.js';
 import { isAttestorPod, listAttestorPods } from '../auth/require-attestor.js';
+import { findCaseFacts } from '../business/business-pods.queries.js';
 import { findChatPublicKeys } from '../chat/chat.queries.js';
 import { env } from '../config/env.js';
 import { decodeBytes } from '../crypto/bytes.js';
@@ -381,14 +382,20 @@ export async function listAttestorCases(body) {
  * POST /get-trade-case. Body { caseId }. One trade case for the attestors:
  * the row, the sender's profile with its selfie, every event with the acting
  * pod's username and its details complete (the stored attestations
- * included, for the posting after the decision).
+ * included, for the posting after the decision). And `business`, as
+ * /get-recovery-case answers it (spec 39.10): null when the sender is a
+ * personal anoPod, a business pod's facts for the page when it is one.
  */
 export async function getTradeCase(body) {
   if (!isObject(body) || typeof body.caseId !== 'string') return refuse(400, BAD_SHAPE);
   const trade = await findTradeByHex(body.caseId);
   if (trade === null) return refuse(404, 'unknown case');
 
-  const [profile, events] = await Promise.all([profileOf(trade.anopodId), listForCaseWithUsernames(trade.caseId)]);
+  const [profile, events, business] = await Promise.all([
+    profileOf(trade.anopodId),
+    listForCaseWithUsernames(trade.caseId),
+    findCaseFacts(trade.anopodId),
+  ]);
   return ok(200, {
     case: {
       caseId: toHex(trade.caseId),
@@ -402,6 +409,7 @@ export async function getTradeCase(body) {
       updatedAt: trade.updatedAt.toISOString(),
     },
     profile,
+    business,
     events: attestorEvents(events),
   });
 }

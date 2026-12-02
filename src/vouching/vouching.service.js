@@ -14,7 +14,9 @@ import { insertVouch } from './vouches.queries.js';
  * and the seed's inbox with approve and decline. A pod is vouched by one
  * super seed or by two seeds; a super seed's approval also makes the pod a
  * seed. Each function runs its route's checks in the spec's order (section
- * 5) and returns ok(status, body) or refuse(status, reason).
+ * 5) and returns ok(status, body) or refuse(status, reason). A business pod
+ * asks no seed: the moderators vouch for it (spec section 39,
+ * src/business/), and /send-vouch-request refuses it.
  */
 
 const BAD_SHAPE = 'bad request shape';
@@ -42,6 +44,7 @@ export async function searchUsernames(body) {
 /** POST /send-vouch-request. Body { anopodIdTo }. */
 export async function sendRequest(anopod, body) {
   if (!isObject(body) || typeof body.anopodIdTo !== 'string') return refuse(400, BAD_SHAPE);
+  if (anopod.business) return refuse(403, 'not for a business pod');
   if (anopod.vouched) return refuse(409, 'already vouched');
   const anopodIdTo = decodeId(body.anopodIdTo);
   if (anopodIdTo === null) return refuse(400, 'invalid anopodIdTo');
@@ -96,6 +99,9 @@ export async function approve(anopod, body) {
   if (!canVouch(status)) return refuse(403, 'user is not seed');
   const requester = request.anopodIdFrom;
   const requesterRow = await findById(requester);
+  // No seed vouches for a business pod (spec section 39). A request of one
+  // can only be a row that a server took before it ran this rule.
+  if (requesterRow?.business) return refuse(403, 'not for a business pod');
 
   let outcome;
   try {
