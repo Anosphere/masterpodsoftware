@@ -3,13 +3,16 @@ import { isSetName, isStickerNumber } from './sticker-rules.js';
 import { findStickerPicture, listStickerSets } from './stickers.queries.js';
 
 /**
- * The stickers of the wallet's chat (2026-11-23, spec section 28): two
- * reads. The stickers are the team's, free and the same for everybody,
- * so neither read looks at who asks. They come into the database by
- * scripts/stickers.js; no route writes them. A sticker that somebody
- * sends is an ordinary encrypted message, which this server cannot tell
- * from any other. Each function returns ok(status, body) or
- * refuse(status, reason).
+ * The stickers of the wallet: two reads. A sticker is sent in a chat, or
+ * as a comment under a post of a site. The stickers are the team's, free
+ * and the same for everybody, so neither read looks at who asks. They
+ * come into the database by scripts/stickers.js; no route writes them. A
+ * sticker that somebody sends in a chat is an ordinary encrypted message,
+ * which this server cannot tell from any other. A sticker that is a
+ * comment is that comment's whole text, the sticker's code
+ * (src/sites/feedback.service.js): in the clear on a business site, and
+ * ciphertext on a personal site. Each function returns ok(status, body)
+ * or refuse(status, reason).
  */
 
 /**

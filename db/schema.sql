@@ -10,8 +10,8 @@
 -- attestation, marketplace, wallet memory, case chat, seen position,
 -- first key blob, chat change, message edit, Joy search, Joy picture,
 -- notification number, Joy upload, business pods, business license,
--- business sites, anoBox, personal sites and likes and comments blocks at
--- the end.
+-- business sites, anoBox and personal sites blocks further down. The
+-- blocks after those alter no table.
 -- After changing this file, rebuild the local database from scratch with
 --
 --   npm run db:reset
@@ -1632,7 +1632,8 @@ COMMENT ON COLUMN chat_room_pictures.updated_at   IS 'When the picture was last 
 
 
 -- The stickers block (2026-11-23, spec section 28): three new tables.
--- sticker_sets is the sets of stickers of the wallet's chat, each with its
+-- sticker_sets is the sets of the wallet's stickers, which a person sends
+-- in a chat or as a comment under a post of a site, each with its
 -- place in the row of sets. stickers is one row per sticker: its set, its
 -- number, its place in the set and its picture. sticker_tags is the words
 -- that bring a sticker up while a person types. The stickers are the same
@@ -1652,7 +1653,7 @@ CREATE OR REPLACE TRIGGER sticker_sets_set_updated_at
   WHEN (OLD.* IS DISTINCT FROM NEW.*)
   EXECUTE FUNCTION set_updated_at();
 
-COMMENT ON TABLE  sticker_sets            IS 'The sets of stickers of the wallet''s chat (spec section 28), one row per set. Written by scripts/stickers.js, which adds a set and never moves or deletes one; read by /list-stickers.';
+COMMENT ON TABLE  sticker_sets            IS 'The sets of the wallet''s stickers, which a person sends in a chat or as a comment under a post of a site, one row per set. Written by scripts/stickers.js, which adds a set and never moves or deletes one; read by /list-stickers.';
 COMMENT ON COLUMN sticker_sets.set_name   IS 'The set''s name: small letters, digits and hyphens, at most 32 characters. It travels inside every message that carries one of the set''s stickers, so it is never changed.';
 COMMENT ON COLUMN sticker_sets.place      IS 'The set''s place in the row of sets: the sets are handed out by this number, the smallest first, and by name where two hold the same number. A new set gets the highest number plus one.';
 COMMENT ON COLUMN sticker_sets.created_at IS 'When the set was added. Set by default, never changed.';
@@ -1704,7 +1705,8 @@ COMMENT ON COLUMN sticker_tags.created_at IS 'When the row was inserted. Set by 
 -- its next value when a message is written in the room, and since spec
 -- section 31 when an edit or a delete of one is. chat_rooms.people_seq
 -- takes it when a member joins or leaves, an invite to the room is made or
--- answered, the room's picture is set or the room's listing is closed.
+-- answered, the room's picture is set, the room's listing is closed or a
+-- trade is recorded for the room.
 -- chat_room_invites.change_seq and chat_room_join_requests.change_seq take
 -- it when the invite or the request is written, and
 -- chat_room_members.seen_seq when that member's seen_position changes.
@@ -2286,8 +2288,8 @@ COMMENT ON COLUMN business_pods.paid_until IS 'The date the pod''s license is pa
 --
 -- Since spec section 43 the tables sites, site_posts, site_post_pictures
 -- and site_follows also hold the few lines, the posts, the pictures and
--- the follows of the personal sites (the personal sites block, at the end
--- of this file). A site's id there is then a personal anoPod's.
+-- the follows of the personal sites (the personal sites block, further
+-- down in this file). A site's id there is then a personal anoPod's.
 --
 -- The code of before this block names its columns and reads none of the
 -- new tables, so it runs on a database that has the block. The code of
@@ -3107,7 +3109,7 @@ COMMENT ON TABLE  site_payments                IS 'The payments on the business 
 COMMENT ON COLUMN site_payments.transaction_id IS 'The id of the payment''s transfer: the SHA-256 of the transfer''s payload, which the payer''s wallet works out when it builds the transfer. It names the link of the validators'' chain that the transfer becomes. One transfer is one payment (the primary key).';
 COMMENT ON COLUMN site_payments.seq            IS 'The payment''s running number: the next value of the counter site_payment_seq, taken by the column''s default when the row is written, and taken anew when the payment is marked complete. A business''s payments are handed out by it, the highest first: a payment that is processing stands where it began, and one that is complete where it was completed, so a payment that is completed late is the newest then. The write that completes a payment, the mark "before", the release of a claim and the delete of a row that is given up also know by it that the row is still the one that was taken for the ask.';
 COMMENT ON COLUMN site_payments.anopod_id_to   IS 'The business pod that is paid: business_pods.anopod_id.';
-COMMENT ON COLUMN site_payments.anopod_id      IS 'The pod that pays: the session that sent /start-site-payment, never a value of the request. Its name and its picture are read from its own rows whenever a payment is handed out.';
+COMMENT ON COLUMN site_payments.anopod_id      IS 'The pod that pays: the session that sent /start-site-payment, never a value of the request. Its name is read from its own row whenever a payment is handed out; its picture is not handed out with a payment.';
 COMMENT ON COLUMN site_payments.account_id     IS 'The anos account the payment leaves: a spending account of the paying pod (anos_accounts), as the request named it.';
 COMMENT ON COLUMN site_payments.account_id_to  IS 'The anos account the payment arrives in: the business''s row of site_pay_accounts at the moment the payment began.';
 COMMENT ON COLUMN site_payments.amount         IS 'The amount of the transfer, in millionths of an anos. For a payment by a pay button it is the button''s amount times the quantity, which /start-site-payment checks.';

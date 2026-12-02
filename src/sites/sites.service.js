@@ -17,7 +17,9 @@ import { countFollowers, deleteFollow, findSite, insertFollow, listFollowedSites
  *
  * Here: the list of sites, one site, the few lines a business writes about
  * itself, and following. The posts are in posts.service.js, the reports
- * and a moderator's take-down in reports.service.js. Each function runs
+ * and a moderator's take-down of a post in reports.service.js, the likes
+ * and the comments, with a moderator's take-down of a comment, in
+ * feedback.service.js. Each function runs
  * its route's checks in the spec's order and returns ok(status, body) or
  * refuse(status, reason).
  *

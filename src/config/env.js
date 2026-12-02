@@ -265,11 +265,17 @@ export const env = Object.freeze({
   maxImageBytes: optionalInteger('MAX_IMAGE_BYTES', 10_485_760),
   maxImagesPerRequest: optionalInteger('MAX_IMAGES_PER_REQUEST', 5),
 
-  // The validators asked for the DAO stake list (src/dao/validators.client.js,
-  // spec 15.6) and for what a business pod paid into the fund
-  // (src/license/fund-payments.client.js, spec section 40), a comma-separated
-  // list tried in order: the five local validators by default, the doormen's
-  // URLs on the servers (the wallet's list). A trailing slash is dropped.
+  // The validators that this server asks, a comma-separated list: the five
+  // local validators by default, the doormen's URLs on the servers (the
+  // wallet's list). A trailing slash is dropped. For the DAO stake list
+  // (src/dao/validators.client.js) the list is tried in order, and for
+  // what a business pod paid into the fund
+  // (src/license/fund-payments.client.js) its first three are. For
+  // whether the transfer of a payment on a business site is
+  // written (src/site-payments/confirm.client.js) three of the list are
+  // asked, picked by chance at each ask, and all three have to agree. So
+  // the list names three or more: with fewer, all of them are asked and
+  // all have to agree, and a line in the log at the start says so.
   validatorUrls: Object.freeze(
     optionalList('VALIDATOR_URLS', LOCAL_VALIDATOR_URLS).map((url) => url.replace(/\/+$/, '')),
   ),

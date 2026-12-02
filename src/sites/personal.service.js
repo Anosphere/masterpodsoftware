@@ -216,8 +216,10 @@ export async function reject(anopod, body) {
  * POST /list-site-followers (setup). Body { limit, offset }, both
  * optional. The pods that follow the caller's own personal site, the one
  * that began last first, 50 unless `limit` says another number from 1 to
- * 200. Only the owner of a personal site is handed its followers: a
- * business site says how many follow it and never who.
+ * 200. Only the owner of a personal site is handed this list: a
+ * business site says how many follow it and never who. A follower who
+ * writes a comment under a post of the site is named to the other
+ * followers by that comment (feedback.service.js).
  */
 export async function listFollowers(anopod, body) {
   if (!isObject(body)) return refuse(400, BAD_SHAPE);

@@ -27,9 +27,12 @@ export async function notify(client, anopodId, kind, referenceId) {
  * a pod's notifications read when the pod opens its Notifications page.
  * The caller's transaction holds what makes two such writes come one
  * after the other, so that the second finds the first one's row: for a
- * post's new comments the post's row of site_post_counts, and for a
+ * post's new comments the post's row of site_post_counts, for a
  * site's answers the writer's lock of the site's own pod, which writes
- * every answer (feedback.queries.js). The test reads the notified pod's
+ * every answer (feedback.queries.js), and for a payment on a business
+ * site the lock of the business that is paid, which every completion of
+ * a payment to it takes first (lockPod, site-payments.queries.js). The
+ * test reads the notified pod's
  * rows by its index and has none of its own.
  */
 export async function notifyOnce(client, anopodId, kind, referenceId) {
