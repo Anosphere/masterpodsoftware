@@ -18,8 +18,9 @@ import { BAD_SHAPE, hasSite, isSiteText } from './sites.service.js';
  * nothing is built here for that talk. One moderator closes a report, as
  * upheld or as dismissed. An upheld report starts the business's three
  * months again: a business that was "anoChecked" is "pending anoCheck"
- * once more. A moderator can also take a single post down. No route
- * closes a whole site or takes an approval away.
+ * once more. A moderator can also take a single post down, here, and a
+ * single comment, by a route of feedback.service.js. No route closes a
+ * whole site or takes an approval away.
  *
  * Each function runs its route's checks in the spec's order and returns
  * ok(status, body) or refuse(status, reason).

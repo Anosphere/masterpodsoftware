@@ -4,6 +4,7 @@ import { env } from './config/env.js';
 import { startDaoClock, stopDaoClock } from './dao/dao-clock.js';
 import { closePool, query } from './db/pool.js';
 import { whoAnswersJoy } from './joy/joy.answer.js';
+import { whetherKeepersAreOn } from './keepers/keepers.service.js';
 import { whetherPicturesAreScanned } from './pictures/scanner.js';
 import { howPaymentsAreConfirmed } from './site-payments/confirm.client.js';
 import { startPaymentClock, stopPaymentClock } from './site-payments/payment-clock.js';
@@ -32,6 +33,10 @@ const server = app.listen(env.port, () => {
   // drawn again and judged before they are stored, and where the two
   // servers are called (src/pictures/scanner.js, spec sections 38 and 41).
   console.log(whetherPicturesAreScanned());
+  // Whether keepers are on, the photos that an anoPod keeps, and why:
+  // with the two buckets set and the image scanner on they are
+  // (src/keepers/keepers.service.js).
+  console.log(whetherKeepersAreOn());
   // The two names a passkey is checked under (src/auth/webauthn.js, spec
   // section 39): a personal anoPod's and a business pod's.
   console.log(`passkeys: ${env.rpId} for a personal anoPod, ${env.businessRpId} for a business pod`);

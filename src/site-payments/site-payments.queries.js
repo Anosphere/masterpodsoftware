@@ -24,8 +24,9 @@ import { toHex } from '../util/ids.js';
  * waits, and the file waits for every writer: with a completion that
  * holds the row and waits for notifications, that is a ring of three. So
  * the statements that write rows they have not locked, the two claims,
- * the release of a claim and the delete of a row that is given up, skip
- * a row that is held (SKIP LOCKED) and never wait for one.
+ * the release of a claim, the mark of a row as no payment (markBefore)
+ * and the delete of a row that is given up, skip a row that is held
+ * (SKIP LOCKED) and never wait for one.
  * site_pay_accounts and
  * site_pay_buttons the file never locks against a writer: they have no
  * index of their own and no trigger.

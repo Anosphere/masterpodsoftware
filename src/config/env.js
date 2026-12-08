@@ -176,7 +176,9 @@ function optionalSize(name, fallback) {
  * is on when OPENAI_API_KEY is set, which is the pictures' key too, and
  * the model, how hard it thinks and the most tokens of a request are the
  * three settings that begin JOY_OPENAI_. The first four settings are
- * Anthropic's and are then not used. The fifth, JOY_DAILY_MESSAGES, is
+ * Anthropic's and are then not used for Joy; the first of them, the
+ * key, is also what a search of keepers is translated with, whoever
+ * answers Joy (src/keepers/). The fifth, JOY_DAILY_MESSAGES, is
  * for both, as her web search's and her pictures' numbers are. One of
  * them counts another thing with openai: JOY_MAX_SEARCHES is then the
  * most steps of OpenAI's search tool for one request (spec 36.5).
@@ -206,6 +208,80 @@ function readJoy() {
     openaiEffort: optionalChoice('JOY_OPENAI_EFFORT', ['low', 'medium', 'high'], 'medium'),
     openaiMaxTokens: optionalInteger('JOY_OPENAI_MAX_TOKENS', 16_000),
     dailyUploads: optionalCount('JOY_DAILY_UPLOADS', 50),
+  });
+}
+
+/** The seven settings of the keepers' two buckets, in the order in which a missing one is named. */
+const KEEPER_BUCKET_SETTINGS = Object.freeze([
+  'KEEPERS_R2_ENDPOINT',
+  'KEEPERS_R2_BUCKET',
+  'KEEPERS_R2_ACCESS_KEY_ID',
+  'KEEPERS_R2_SECRET_ACCESS_KEY',
+  'KEEPERS_GOOGLE_BUCKET',
+  'KEEPERS_GOOGLE_ACCESS_ID',
+  'KEEPERS_GOOGLE_SECRET',
+]);
+
+/**
+ * The settings of the keepers (src/keepers/): the photos that an anoPod
+ * keeps. Two numbers, each with a default: how many photos one upload
+ * takes, which the wallet holds and this server only hands out, and how
+ * many keepers an anoPod saves in any 24 hours, which this server holds.
+ *
+ * And the two buckets that every keeper's file is written to: one at
+ * Cloudflare (its address, the bucket's name, and this server's key for
+ * it, an id and a secret) and one at Google (the bucket's name and this
+ * server's key for it, an id and a secret; Google's address is a constant
+ * of src/keepers/keepers.buckets.js). The seven go together: with all of
+ * them the buckets are set, with none of them keepers are off, and with
+ * only some of them the boot stops and names the ones that are missing.
+ * An error names a variable and never its value.
+ *
+ * Cloudflare's address is https://, a host and maybe a port, with no
+ * path; a trailing slash is dropped. A bucket's name is 3 to 63 small
+ * letters, digits, dots, hyphens and underscores. An id and a secret are
+ * taken as they stand when they hold no space and no character outside
+ * the plain ones of a keyboard.
+ */
+function readKeepers() {
+  const perUpload = optionalInteger('KEEPERS_PER_UPLOAD', 4);
+  const perDay = optionalInteger('KEEPERS_PER_DAY', 40);
+  const values = Object.fromEntries(KEEPER_BUCKET_SETTINGS.map((name) => [name, optionalText(name)]));
+  const missing = KEEPER_BUCKET_SETTINGS.filter((name) => values[name] === null);
+  if (missing.length === KEEPER_BUCKET_SETTINGS.length) return Object.freeze({ perUpload, perDay, r2: null, google: null });
+  if (missing.length > 0) {
+    throw new Error(`${missing.join(', ')}: missing. The seven settings of the keepers' buckets go together: set all of them or none`);
+  }
+  const endpoint = values.KEEPERS_R2_ENDPOINT.replace(/\/+$/, '');
+  const wrongEndpoint = new Error('KEEPERS_R2_ENDPOINT must be https://, a host and maybe a port, with no path');
+  if (!/^https:\/\/[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$/.test(endpoint)) throw wrongEndpoint;
+  try {
+    if (new URL(endpoint).port === '0') throw wrongEndpoint;
+  } catch {
+    throw wrongEndpoint;
+  }
+  for (const name of ['KEEPERS_R2_BUCKET', 'KEEPERS_GOOGLE_BUCKET']) {
+    if (!/^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$/.test(values[name])) {
+      throw new Error(`${name} must be a bucket's name: 3 to 63 small letters, digits, dots, hyphens and underscores`);
+    }
+  }
+  for (const name of ['KEEPERS_R2_ACCESS_KEY_ID', 'KEEPERS_R2_SECRET_ACCESS_KEY', 'KEEPERS_GOOGLE_ACCESS_ID', 'KEEPERS_GOOGLE_SECRET']) {
+    if (!/^[\x21-\x7e]{1,512}$/.test(values[name])) throw new Error(`${name} must hold no space and only plain characters`);
+  }
+  return Object.freeze({
+    perUpload,
+    perDay,
+    r2: Object.freeze({
+      endpoint,
+      bucket: values.KEEPERS_R2_BUCKET,
+      accessKeyId: values.KEEPERS_R2_ACCESS_KEY_ID,
+      secretAccessKey: values.KEEPERS_R2_SECRET_ACCESS_KEY,
+    }),
+    google: Object.freeze({
+      bucket: values.KEEPERS_GOOGLE_BUCKET,
+      accessKeyId: values.KEEPERS_GOOGLE_ACCESS_ID,
+      secretAccessKey: values.KEEPERS_GOOGLE_SECRET,
+    }),
   });
 }
 
@@ -265,11 +341,17 @@ export const env = Object.freeze({
   maxImageBytes: optionalInteger('MAX_IMAGE_BYTES', 10_485_760),
   maxImagesPerRequest: optionalInteger('MAX_IMAGES_PER_REQUEST', 5),
 
-  // The validators asked for the DAO stake list (src/dao/validators.client.js,
-  // spec 15.6) and for what a business pod paid into the fund
-  // (src/license/fund-payments.client.js, spec section 40), a comma-separated
-  // list tried in order: the five local validators by default, the doormen's
-  // URLs on the servers (the wallet's list). A trailing slash is dropped.
+  // The validators that this server asks, a comma-separated list: the five
+  // local validators by default, the doormen's URLs on the servers (the
+  // wallet's list). A trailing slash is dropped. For the DAO stake list
+  // (src/dao/validators.client.js) the list is tried in order, and for
+  // what a business pod paid into the fund
+  // (src/license/fund-payments.client.js) its first three are. For
+  // whether the transfer of a payment on a business site is
+  // written (src/site-payments/confirm.client.js) three of the list are
+  // asked, picked by chance at each ask, and all three have to agree. So
+  // the list names three or more: with fewer, all of them are asked and
+  // all have to agree, and a line in the log at the start says so.
   validatorUrls: Object.freeze(
     optionalList('VALIDATOR_URLS', LOCAL_VALIDATOR_URLS).map((url) => url.replace(/\/+$/, '')),
   ),
@@ -326,4 +408,11 @@ export const env = Object.freeze({
   // a site's post (spec section 41) are drawn again and judged before they
   // are stored. Neither set: the scanner is off.
   scanner: readScanner(),
+
+  // The keepers (src/keepers/): how many photos one upload takes and how
+  // many keepers an anoPod saves in any 24 hours; and the two buckets that
+  // a keeper's file is written to, at Cloudflare and at Google, each with
+  // this server's key for it. All seven bucket settings set, and the image
+  // scanner on: keepers are on. None of the seven set: keepers are off.
+  keepers: readKeepers(),
 });

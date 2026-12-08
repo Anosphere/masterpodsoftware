@@ -282,7 +282,9 @@ async function takeAway(commentId, postId, personal, removedBy) {
 /**
  * POST /delete-site-comment (setup). Body { commentId }: a comment that
  * the caller wrote, or any comment on the caller's own site. The replies
- * under it go with it. Nobody is told. On a personal site the caller has
+ * under it go with it. Nobody is told. A business pod whose license is
+ * not paid can still delete a comment on its site: it takes something
+ * away and writes nothing new. On a personal site the caller has
  * to reach the post as for every other route here: a writer who no
  * longer follows the site gets 403 not a follower, and the comment stays
  * until the owner deletes it.

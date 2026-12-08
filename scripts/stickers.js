@@ -22,8 +22,9 @@ import {
 import { imageSize } from '../src/util/images.js';
 
 /**
- * Puts the stickers of the wallet's chat into the database (spec section
- * 28). The stickers come as a folder: all-sets.ts, one .ts file for each
+ * Puts the wallet's stickers into the database: the ones that a person
+ * sends in a chat or as a comment under a post of a site. The stickers
+ * come as a folder: all-sets.ts, one .ts file for each
  * set, and one folder of pictures for each set, named after the set, with
  * 01.webp, 02.webp and so on. It is run by hand, on a masterpod server:
  *
