@@ -10,8 +10,8 @@
 -- attestation, marketplace, wallet memory, case chat, seen position,
 -- first key blob, chat change, message edit, Joy search, Joy picture,
 -- notification number, Joy upload, business pods, business license,
--- business sites, anoBox and personal sites blocks further down. The
--- blocks after those alter no table.
+-- business sites, anoBox, personal sites and keepers blocks further down.
+-- The blocks between the last two of those alter no table.
 -- After changing this file, rebuild the local database from scratch with
 --
 --   npm run db:reset
@@ -2035,7 +2035,7 @@ COMMENT ON COLUMN notifications.seq IS 'The notification''s running number (spec
 
 CREATE TABLE IF NOT EXISTS joy_files (
   file_name  TEXT        PRIMARY KEY CHECK (file_name ~ '^[a-z0-9-]{1,32}$'),
-  content    TEXT        NOT NULL CHECK (octet_length(content) BETWEEN 1 AND 100000),
+  content    TEXT        NOT NULL CHECK (octet_length(content) BETWEEN 1 AND 150000),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -2048,7 +2048,7 @@ CREATE OR REPLACE TRIGGER joy_files_set_updated_at
 
 COMMENT ON TABLE  joy_files            IS 'The files that Joy reads with her tool read_file (spec section 35), one row for each file. In the clear, and the same for every member. Written by scripts/joy-files.js, which adds a file and replaces a file''s text and never takes a row out; read by the server, one row by its name, each time Joy calls the tool. No route reads or writes the table.';
 COMMENT ON COLUMN joy_files.file_name  IS 'The file''s name, which is the name that Joy calls the tool with: wallet or anosphere. Small letters, digits and hyphens, at most 32 characters. Which names there are is a list of the code (src/joy/joy.files.js).';
-COMMENT ON COLUMN joy_files.content    IS 'The whole file, as text: 1 to 100,000 bytes of UTF-8. It goes to the model as it stands here, whole.';
+COMMENT ON COLUMN joy_files.content    IS 'The whole file, as text: 1 to 150,000 bytes of UTF-8. It goes to the model as it stands here, whole.';
 COMMENT ON COLUMN joy_files.created_at IS 'When the file was first written. Set by default, never changed.';
 COMMENT ON COLUMN joy_files.updated_at IS 'When the file''s text last changed. Maintained by the joy_files_set_updated_at trigger. A write of the same text changes nothing.';
 
@@ -3215,3 +3215,110 @@ COMMENT ON TABLE  chat_trade_text_cut            IS 'Up to which message a marke
 COMMENT ON COLUMN chat_trade_text_cut.only_row   IS 'Always true, and the primary key: the table holds one row.';
 COMMENT ON COLUMN chat_trade_text_cut.position   IS 'The highest chat_room_messages.position when the row was written, 0 for a database that had no message then.';
 COMMENT ON COLUMN chat_trade_text_cut.created_at IS 'When the row was written. Set by default, never changed.';
+
+-- ---------------------------------------------------------------------------
+-- The keepers block: the photos that an anoPod keeps for a long time, in
+-- two new tables, and the check of joy_files.content widened. The design
+-- is in forclaude/keepers-plan-1.md.
+--
+-- A keeper is a photo that a member saves on their anoPod. The wallet
+-- sends it in three sizes. This server has each size drawn again by the
+-- redraw server and has the AI server's two models work on the middle
+-- size: Gemma 4 writes a few tags and a short text about it, and SigLIP 2
+-- makes the 1,152 numbers by which a search finds a picture. Then this
+-- server encrypts the three redrawn pictures to the anoPod's own public
+-- key and writes them as one file to two buckets, one at Cloudflare and
+-- one at Google. No picture is stored here: a row holds the file's name,
+-- and a size is read back from Cloudflare by its place in the file.
+--
+-- keepers is one row for each keeper: whose it is, the name of its file,
+-- how long each of the three encrypted sizes is, the day and time the
+-- photo was taken, the place when the photo's file named one, what the
+-- two models made of the photo, and when it was saved. Everything in a
+-- row is in the clear, and it is what a search works with: this server
+-- cannot open a photo that it has stored, so it reads the photo's row. A
+-- row is written once, by /add-keeper, after the file is in both buckets.
+-- No route changes or deletes one.
+--
+-- keeper_tags is one row for each tag that a member put on a keeper, as
+-- the member typed it, in the clear. A keeper has ten at the most. The rows are
+-- written with the keeper's row, in one transaction.
+--
+-- What these tables do not have, and why: no index by a statement of its
+-- own, no trigger and no updated_at. Each of those would make this file
+-- lock the table against writers at every update. The indexes are made
+-- with the tables, by the primary keys and by the UNIQUEs. A keeper's id
+-- stands last in each UNIQUE, so none of them refuses a row that the
+-- primary key takes. keepers (anopod_id, taken_at, keeper_id) is the
+-- order of a pod's list and the days of a search; keepers (anopod_id,
+-- created_at, keeper_id) is the count of a pod's last 24 hours;
+-- keeper_tags (anopod_id, tag, keeper_id) is a pod's tags, how often each
+-- is used, and the keepers that carry a tag.
+--
+-- The check of joy_files.content is widened from 100,000 to 150,000
+-- bytes, for Joy's wallet file; the CREATE TABLE above carries the same
+-- check for a fresh database. Idempotent: a drop-and-add of the check
+-- under its one name, as the challenges check above.
+--
+-- The code of before this block reads neither of the new tables and
+-- takes a file of Joy's of 100,000 bytes at the most, so it runs on a
+-- database that has the block. The code of this block reads keepers at
+-- every one of its five routes, so the block goes onto a database before
+-- that code runs. Stand-alone: no foreign keys. Idempotent: IF NOT EXISTS.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE joy_files DROP CONSTRAINT IF EXISTS joy_files_content_check;
+ALTER TABLE joy_files ADD CONSTRAINT joy_files_content_check
+  CHECK (octet_length(content) BETWEEN 1 AND 150000);
+
+CREATE TABLE IF NOT EXISTS keepers (
+  keeper_id       BYTEA            PRIMARY KEY CHECK (octet_length(keeper_id) = 32),
+  anopod_id       BYTEA            NOT NULL CHECK (octet_length(anopod_id) = 32),
+  file_name       TEXT             NOT NULL CHECK (file_name ~ '^[0-9a-f]{64}/[0-9a-f]{64}-[0-9a-f]{16}$'),
+  thumbnail_bytes INTEGER          NOT NULL CHECK (thumbnail_bytes > 1629),
+  medium_bytes    INTEGER          NOT NULL CHECK (medium_bytes > 1629),
+  original_bytes  INTEGER          NOT NULL CHECK (original_bytes > 1629),
+  taken_at        TIMESTAMP        NOT NULL,
+  taken_known     BOOLEAN          NOT NULL,
+  latitude        DOUBLE PRECISION CHECK (latitude BETWEEN -90 AND 90),
+  longitude       DOUBLE PRECISION CHECK (longitude BETWEEN -180 AND 180),
+  gemma_tags      TEXT[]           NOT NULL CHECK (cardinality(gemma_tags) BETWEEN 1 AND 12),
+  gemma_text      TEXT             NOT NULL CHECK (char_length(gemma_text) BETWEEN 1 AND 1000),
+  numbers         BYTEA            NOT NULL CHECK (octet_length(numbers) = 4608),
+  created_at      TIMESTAMPTZ      NOT NULL DEFAULT now(),
+  CONSTRAINT keepers_place_check
+    CHECK ((latitude IS NULL) = (longitude IS NULL)),
+  UNIQUE (anopod_id, taken_at, keeper_id),
+  UNIQUE (anopod_id, created_at, keeper_id)
+);
+
+COMMENT ON TABLE  keepers                 IS 'The keepers, one row per keeper: a photo that a member keeps on their anoPod. Written by /add-keeper, by the pod itself, after the photo''s three sizes were drawn again, encrypted to the pod''s own public key and written as one file to the bucket at Cloudflare and to the bucket at Google. The photo is not here: this server reads a size back from Cloudflare by the file''s name and the three lengths. Everything in a row is in the clear. /list-keepers, /get-keeper and /search-keepers hand a pod its own rows and nobody else''s; the place and the numbers are handed to nobody, and the model''s tags and text only to the AI server, which reads them at a search. No row is ever changed or deleted. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN keepers.keeper_id       IS 'The keeper''s id: 32 random bytes that the pod''s wallet makes before it sends the photo, so that a photo which is sent a second time is stored once. An id that another pod holds is refused.';
+COMMENT ON COLUMN keepers.anopod_id       IS 'The pod whose keeper it is: the session that sent /add-keeper, never a value of the request. A personal anoPod; a business pod has no keepers.';
+COMMENT ON COLUMN keepers.file_name       IS 'The name of the keeper''s file, the same in both buckets: the pod''s id, a slash, the keeper''s id, a hyphen and 8 random bytes that this server makes at each try, all in hex. The random bytes keep a second try from writing over a file at Google, where this server''s key can only add.';
+COMMENT ON COLUMN keepers.thumbnail_bytes IS 'How many bytes the encrypted thumbnail has. It lies first in the file. An encrypted size is 1,629 bytes longer than its picture: the fresh public key, the ML-KEM ciphertext, the iv and the tag.';
+COMMENT ON COLUMN keepers.medium_bytes    IS 'How many bytes the encrypted 720-pixel picture has. It lies second in the file, right after the thumbnail.';
+COMMENT ON COLUMN keepers.original_bytes  IS 'How many bytes the encrypted original has, the picture with its longer side at 4,096 pixels at the most. It lies last in the file.';
+COMMENT ON COLUMN keepers.taken_at        IS 'The day and time the photo was taken, as the camera wrote them, with no time zone: a photo taken at 23:30 on 13 April reads 13 April wherever it is looked at. When the photo''s file named no day (taken_known is false), the day and time of the phone at the upload. A pod''s keepers are handed out by it, the newest first, and a search that names a time reads the keepers of those days.';
+COMMENT ON COLUMN keepers.taken_known     IS 'Whether the photo''s file named the day and time: true, and taken_at is the camera''s; false, and taken_at is the phone''s own at the upload. As the wallet said it.';
+COMMENT ON COLUMN keepers.latitude        IS 'Where the photo was taken, as its file named it: degrees north of the equator, south below zero. Null when the file named no place; set and null together with longitude (keepers_place_check). Nothing reads it.';
+COMMENT ON COLUMN keepers.longitude       IS 'Degrees east of Greenwich, west below zero. Null when the file named no place.';
+COMMENT ON COLUMN keepers.gemma_tags      IS 'The tags that the AI server''s model, Gemma 4, wrote about the 720-pixel picture when the keeper was saved: 1 to 12 short words or phrases, in English. A search reads them.';
+COMMENT ON COLUMN keepers.gemma_text      IS 'The text that Gemma 4 wrote about the picture then: what the photo shows, with the writing in it that matters, 1 to 1,000 characters, in English. A search reads it.';
+COMMENT ON COLUMN keepers.numbers         IS 'The 1,152 numbers that the AI server''s second model, SigLIP 2, made of the 720-pixel picture: 4,608 bytes, each number 32 bits with the low byte first, brought to the length one. A picture is close to a search''s words when the sum of the 1,152 products of its numbers and theirs is large.';
+COMMENT ON COLUMN keepers.created_at      IS 'When the keeper was saved: when its row was written, by this server''s clock. Set by default, never changed. A pod saves KEEPERS_PER_DAY keepers in any 24 hours, counted from here.';
+
+CREATE TABLE IF NOT EXISTS keeper_tags (
+  keeper_id BYTEA    NOT NULL CHECK (octet_length(keeper_id) = 32),
+  anopod_id BYTEA    NOT NULL CHECK (octet_length(anopod_id) = 32),
+  position  SMALLINT NOT NULL CHECK (position BETWEEN 1 AND 10),
+  tag       TEXT     NOT NULL CHECK (char_length(tag) BETWEEN 1 AND 40),
+  PRIMARY KEY (keeper_id, position),
+  UNIQUE (anopod_id, tag, keeper_id)
+);
+
+COMMENT ON TABLE  keeper_tags           IS 'The tags that members put on their keepers, one row per keeper and tag, in the clear. Written by /add-keeper in the transaction that writes the keeper''s row. /list-keeper-tags hands a pod its own tags, the most used first; a keeper is handed out with its tags; and a search sends a pod''s tags to Anthropic with the sentence that is searched. No row is ever changed or deleted. It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN keeper_tags.keeper_id IS 'The keeper that carries the tag: keepers.keeper_id.';
+COMMENT ON COLUMN keeper_tags.anopod_id IS 'The pod whose keeper it is, as on the keeper''s own row: a pod''s tags are read by it.';
+COMMENT ON COLUMN keeper_tags.position  IS 'The tag''s place among its keeper''s tags, from 1, in the order the wallet sent them. A keeper has 10 at the most.';
+COMMENT ON COLUMN keeper_tags.tag       IS 'The tag as the member typed it: 1 to 40 characters, with no space around it. A keeper carries a tag once (the UNIQUE).';

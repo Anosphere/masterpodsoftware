@@ -13,6 +13,7 @@ import { env } from './config/env.js';
 import { daoRouter } from './dao/dao.router.js';
 import { healthRouter } from './health/health.router.js';
 import { joyRouter } from './joy/joy.router.js';
+import { keepersRouter } from './keepers/keepers.router.js';
 import { licenseRouter } from './license/license.router.js';
 import { sitePaymentsRouter } from './site-payments/site-payments.router.js';
 import { sitesRouter } from './sites/sites.router.js';
@@ -70,6 +71,7 @@ export function createApp() {
   app.use(anosAccountsRouter); // owns /create-anos-account, /mark-anos-account-submitted, /list-anos-accounts, /store-first-key-blob, /get-anos-account
   app.use(walletMemoryRouter); // owns the six wallet memory routes, /add-noted-transaction to /set-wallet-settings
   app.use(joyRouter); // owns Joy's three routes, /ask-joy, /get-joy-memory and /set-joy-memory
+  app.use(keepersRouter); // owns the five routes of the keepers, /list-keeper-tags, /add-keeper, /list-keepers, /get-keeper and /search-keepers
   app.use(recoveryRouter); // owns /open-recovery-case, /unlock-recovery-pod, /get-recovery-pod
   app.use(attestingRouter); // owns the fourteen attestor routes, /list-attestors to /dismiss-attestor-case, and the person's /list-my-cases, /get-my-case, /share-lookup-id, /add-dispute-evidence
   app.use(breakGlassRouter); // owns the nine break-glass routes: the person's /file-break-glass-moves and /list-my-break-glass-moves, and the attestors' /list-break-glass-cases to /dismiss-break-glass-case

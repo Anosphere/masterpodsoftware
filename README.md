@@ -33,6 +33,9 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | A message to Joy: the conversation, the opened memory file, a picture sent with it | they pass through in the clear and are stored nowhere | Anthropic or OpenAI, whichever answers; the description of a picture that Joy has made goes to OpenAI; OpenAI also gets a hash of the pod's id with each request |
 | Joy's two files and her shared memory | in the clear, the same for every member | the company that answers |
 | How many messages, tokens, web searches and pictures a pod used with Joy on a day | in the clear, with no text and no picture | nobody |
+| A keeper's photo, in its three sizes | they arrive in the clear, are drawn again, and are then encrypted by this server to the pod's own key; the encrypted file lies at Cloudflare and at Google, and this server keeps no photo | the redraw server and the AI server, which keep nothing; the two companies hold the file, which only the pod opens; the pod itself |
+| What a keeper's row holds: the member's tags, the day and time the photo was taken, the place, the model's tags and text about the photo, and SigLIP 2's numbers | in the clear | the day and the tags to the pod itself; the place, the model's words and the numbers to nobody; at a search the tags and the model's words go to the AI server |
+| A search of a pod's keepers: the sentence that was typed | it passes through in the clear and is stored nowhere | Anthropic, with the pod's own tags and the phone's date; the AI server gets the English words, or the sentence as it was typed |
 | A business pod's kind and country | in the clear | the pod itself, the moderators and the attestors on its cases; every pod that has finished its setup once the business has a site |
 | A business pod's registration number and the personal anoPod of the person behind it | in the clear | the pod itself; the moderators while a request or a report is open; the moderators and the attestors on a case of the pod |
 | Until when a business pod's license is paid | in the clear | the pod itself; whether it is paid now, to every reader of its site; anybody can work the date out from the answers to the validators' question |
@@ -343,6 +346,16 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/get-joy-memory` | setup | The caller's memory file for Joy, one blob of ciphertext, and when it was set. |
 | `/set-joy-memory` | setup | Stores the caller's memory file blob whole. |
 
+### keepers/
+
+| Route | Level | What it does |
+| --- | --- | --- |
+| `/list-keeper-tags` | setup | The caller's own tags for its keepers, the most used first, the two limits, and how many keepers it can still save now. |
+| `/add-keeper` | setup | Saves one photo as a keeper: its three sizes are drawn again, encrypted to the pod's own key and written to two buckets. |
+| `/list-keepers` | setup | The caller's keepers, the newest first by the day each photo was taken, 30 at a time, each with its encrypted thumbnail. |
+| `/get-keeper` | setup | One size of one of the caller's keepers, encrypted, as it lies in the keeper's file. |
+| `/search-keepers` | setup | A search of the caller's keepers by a typed sentence, which Anthropic translates; "Show more" reads the next rows. |
+
 ### recovery/
 
 | Route | Level | What it does |
@@ -464,6 +477,8 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `joy_memories` | one pod's memory file for Joy, as one blob of ciphertext. |
 | `joy_usage` | one pod's use of Joy on one day: messages, tokens, web searches and pictures, with no text and no picture. |
 | `joy_files` | one of the files that Joy reads with her tool: its name and its whole text, in the clear. |
+| `keepers` | one keeper, a photo that a pod keeps: the name of its encrypted file, the day and the place of the photo, and what the two models made of it. |
+| `keeper_tags` | one tag that a member put on one keeper, in the clear. |
 | `recovery_cases` | one recovery case: the lookup id, the pod that is recovered, the contact email and phone, and the status. |
 | `recovery_pods` | one case's recovery pod: the recovery passkey, its session, and the hybrid key that the bankers encrypt shares to. |
 | `recovery_shares` | one share that a keyholder posted to a case, as posted. |
@@ -543,7 +558,7 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `ALERT_PUSH_CONTACT` | none | The contact that the delivery services are given, such as `https://wallet.anocloud.com`. |
 | `ALERT_REMOVE_MINUTES` | `43200` | How long an email or a phone that was taken off still gets every alert: a month. |
 | `VALIDATOR_KEYS_FILE` | `network/validators.json` | The file with the validators' public keys, for their reports of waiting transfers. |
-| `ANTHROPIC_API_KEY` | none | Anthropic's key, for Joy's answers while `JOY_PROVIDER` is `anthropic`: Joy is then off without it. |
+| `ANTHROPIC_API_KEY` | none | Anthropic's key, for Joy's answers while `JOY_PROVIDER` is `anthropic`: Joy is then off without it. Without it a search of keepers is taken as typed. |
 | `JOY_MODEL` | `claude-haiku-5-5` | Anthropic's model that writes Joy's answers. |
 | `JOY_EFFORT` | `medium` | How hard Anthropic's model thinks before it answers: `low`, `medium` or `high`. |
 | `JOY_MAX_TOKENS` | `16000` | The most tokens that one request to Anthropic may write, the model's thinking among them. |
@@ -561,8 +576,17 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `JOY_OPENAI_EFFORT` | `medium` | How hard that model thinks before it answers: `low`, `medium` or `high`. |
 | `JOY_OPENAI_MAX_TOKENS` | `16000` | The most tokens that one request to OpenAI for an answer may write, the model's thinking among them. |
 | `JOY_DAILY_UPLOADS` | `50` | How many pictures one pod may send Joy in one day (UTC); `0` switches uploads off. |
-| `PICTURE_REDRAW_URL` | none: the image scanner is off | Where the redraw server is called; set together with `PICTURE_CHECK_URL` or not at all. |
-| `PICTURE_CHECK_URL` | none: the image scanner is off | Where the AI server is called, which judges a picture that the redraw server drew again. |
+| `PICTURE_REDRAW_URL` | none: the image scanner is off | Where the redraw server is called; set together with `PICTURE_CHECK_URL` or not at all. Keepers need the scanner on. |
+| `PICTURE_CHECK_URL` | none: the image scanner is off | Where the AI server is called, which judges a picture that the redraw server drew again, and works on keepers. |
+| `KEEPERS_PER_UPLOAD` | `4` | How many photos one upload of keepers takes; the wallet holds it. |
+| `KEEPERS_PER_DAY` | `40` | How many keepers one pod saves in any 24 hours. |
+| `KEEPERS_R2_ENDPOINT` | none: keepers are off | Cloudflare's address for the keepers' bucket, `https://` and a host; the seven settings of the two buckets are set together or not at all. |
+| `KEEPERS_R2_BUCKET` | none | The name of the keepers' bucket at Cloudflare. |
+| `KEEPERS_R2_ACCESS_KEY_ID` | none | The id of this server's key for that bucket, which reads and writes its files. |
+| `KEEPERS_R2_SECRET_ACCESS_KEY` | none | That key's secret. |
+| `KEEPERS_GOOGLE_BUCKET` | none | The name of the keepers' bucket at Google, which holds a second copy of every file. |
+| `KEEPERS_GOOGLE_ACCESS_ID` | none | The id of this server's key for that bucket, which can only add a file. |
+| `KEEPERS_GOOGLE_SECRET` | none | That key's secret. |
 
 ## Genesis and appointments
 
@@ -591,7 +615,7 @@ src/
   app.js           builds the Express app, sets the largest body and mounts the routers
   config/          the settings, read and checked once at the start
   db/              the shared connection pool, and the helper for a transaction
-  crypto/          bytes, canonical JSON, hashes and the two signatures; hybrid.js, this server's one encryption, to a personal site's key
+  crypto/          bytes, canonical JSON, hashes and the two signatures; this server's two encryptions: hybrid.js, to a personal site's key, and anopod-key.js, to a pod's own key
   util/            ids, the checks of an image, and the shape of an answer and of a refusal
   middleware/      the answer to an unknown path, and the handler of an error
   health/          the health check
@@ -613,6 +637,7 @@ src/
   anos-accounts/   the anos accounts that a pod made, and the validators' read of one
   wallet-memory/   what a wallet remembers for its pod: its notes on transactions and its settings
   joy/             Joy, the wallet's AI: her routes, the calls to Anthropic and to OpenAI, her memory, her pictures and her files
+  keepers/         keepers, the photos that a pod keeps: saving, the list, the search, and the calls to the two servers, Anthropic and the two buckets
   recovery/        the recovery of a locked-out person: the case, its recovery pod, the moderators' part, the shares and the finish
   attesting/       the attestors' cases on assisted trades and on disputed escrows, and the person's part in them
   break-glass/     the break-glass moves of a recovery, and the attestors' sign-offs on them

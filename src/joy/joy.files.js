@@ -24,7 +24,7 @@ import { findFile } from './joy.queries.js';
 export const FILE_NAMES = Object.freeze(['wallet', 'anosphere']);
 
 /** The largest file, in bytes of UTF-8. The check of joy_files.content in db/schema.sql says the same. */
-export const FILE_MAX_BYTES = 100_000;
+export const FILE_MAX_BYTES = 150_000;
 
 /**
  * Joy's tool for her files, as Anthropic's API takes it. Its input is
