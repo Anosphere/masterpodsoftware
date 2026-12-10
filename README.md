@@ -40,6 +40,12 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | What an entry of a tool says | it arrives in the clear, in a press that carries the tool's key; this server encrypts it with that key and writes ciphertext, which it cannot open without the key | the pod itself: this server opens it during a press that carries the key |
 | A tool's key | it arrives in a signed press, is used in memory for that press and is written nowhere | nobody |
 | Which tool and which pod an entry belongs to, when it was saved and when it ends | in the clear | nobody |
+| The photo of a tool's entry, in its two or three sizes | they arrive in the clear in a press, are drawn again, and are then encrypted by this server to the pod's own key; the encrypted file lies at Cloudflare and at Google, and this server keeps no photo | the redraw server and the AI server, which keep nothing; the two companies hold the file, which only the pod's wallet can open; the pod itself |
+| The day and the place of a tool's photo, the model's tags and text about it, and SigLIP 2's numbers | ciphertext under the tool's key, in the entry's row | at a search by a sentence, the model's words and the entry's tags and choices go to the AI server; nothing else to anybody |
+| A search of a tool's photos by a sentence | it passes through in the clear and is stored nowhere | Anthropic, with the phone's date and nothing that the tool saved; the AI server gets the English words, or the sentence as it was typed |
+| The keys of the sizes of a tool's photo, at "Make it a keeper" | they arrive in a signed press, open that photo's sizes in memory and are written nowhere | nobody |
+| A keeper that was made from a tool's photo | as every keeper: the photo encrypted to the pod's own key, and its row in the clear, with the day, the place, the model's words and the numbers | as every keeper |
+| Which pod saved a photo into a tool, and when; which file belongs to which entry, and how long its sizes are | in the clear | nobody |
 | A business pod's kind and country | in the clear | the pod itself, the moderators and the attestors on its cases; every pod that has finished its setup once the business has a site |
 | A business pod's registration number and the personal anoPod of the person behind it | in the clear | the pod itself; the moderators while a request or a report is open; the moderators and the attestors on a case of the pod |
 | Until when a business pod's license is paid | in the clear | the pod itself; whether it is paid now, to every reader of its site; anybody can work the date out from the answers to the validators' question |
@@ -366,7 +372,10 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | --- | --- | --- |
 | `/list-anotools` | setup | The caller's anoTools in the order in which they were made, each with its id, title, icon and colour. |
 | `/get-anotool` | setup | One anoTool of the caller's, whole: its title, icon and colour, its two settings, its fields, its buttons and its page. |
-| `/press-anotool-button` | setup | One press of a button of the caller's tool, with the tool's key: the button's anoSkill saves, finds, changes or deletes entries. |
+| `/press-anotool-button` | setup | One press of a button of the caller's tool, with the tool's key: its anoSkill saves, finds, changes or deletes entries, or makes a photo a keeper. |
+| `/get-anotool-photos` | setup | One size of the photos of up to 30 entries of the caller's tool, each encrypted, as it lies in the photo's file. |
+| `/get-anotool-photo-heads` | setup | The first 1,601 bytes of each size of the photos of up to 30 entries: the wallet works a size's key out from them. |
+| `/delete-anotool` | setup | Deletes one anoTool of the caller's, with its buttons; its entries end at once, and the timer deletes them. |
 
 ### recovery/
 
@@ -494,6 +503,8 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `anotools` | one anoTool, a small app of a member's own: its title, icon and colour, its page as HTML and CSS, its fields and its two settings. |
 | `anotool_buttons` | one button of a tool: the name that it carries in the page, the anoSkill that it calls and that anoSkill's settings. |
 | `anotool_entries` | one entry that a tool saved: what it says as ciphertext under the tool's key, and whose it is, when it was saved and when it ends. |
+| `anotool_photo_saves` | one photo that a pod saved into a tool in the last 24 hours: the day's count of photos is read from these rows. |
+| `anotool_timer` | the table's one row: up to when the timer of the anoTools has looked for entries that come within 30 days of their end. |
 | `recovery_cases` | one recovery case: the lookup id, the pod that is recovered, the contact email and phone, and the status. |
 | `recovery_pods` | one case's recovery pod: the recovery passkey, its session, and the hybrid key that the bankers encrypt shares to. |
 | `recovery_shares` | one share that a keyholder posted to a case, as posted. |
@@ -603,6 +614,14 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `KEEPERS_GOOGLE_ACCESS_ID` | none | The id of this server's key for that bucket, which can only add a file. |
 | `KEEPERS_GOOGLE_SECRET` | none | That key's secret. |
 | `ANOTOOLS_ENTRIES_PER_TOOL` | `10000` | How many entries one anoTool holds at the most. |
+| `ANOTOOLS_PHOTOS_PER_DAY` | `100` | How many photos one pod saves into its anoTools in any 24 hours. |
+| `ANOTOOLS_R2_ENDPOINT` | none: a tool's photos are off | Cloudflare's address for the bucket of the tools' photos, `https://` and a host; its seven settings are set together or not at all. |
+| `ANOTOOLS_R2_BUCKET` | none | The name of the bucket of the tools' photos at Cloudflare. |
+| `ANOTOOLS_R2_ACCESS_KEY_ID` | none | The id of this server's key for that bucket, which reads, writes and deletes its files. |
+| `ANOTOOLS_R2_SECRET_ACCESS_KEY` | none | That key's secret. |
+| `ANOTOOLS_GOOGLE_BUCKET` | none | The name of the bucket of the tools' photos at Google, which holds a second copy of every file. |
+| `ANOTOOLS_GOOGLE_ACCESS_ID` | none | The id of this server's key for that bucket, which can add a file and delete one. |
+| `ANOTOOLS_GOOGLE_SECRET` | none | That key's secret. |
 
 ## Genesis and appointments
 
@@ -627,7 +646,7 @@ inserts the `appointments` row with `appointed_by = 'operator'`, or ends the pod
 
 ```
 src/
-  server.js        starts the server and its three timers, and shuts down cleanly
+  server.js        starts the server and its four timers, and shuts down cleanly
   app.js           builds the Express app, sets the largest body and mounts the routers
   config/          the settings, read and checked once at the start
   db/              the shared connection pool, and the helper for a transaction
@@ -654,7 +673,7 @@ src/
   wallet-memory/   what a wallet remembers for its pod: its notes on transactions and its settings
   joy/             Joy, the wallet's AI: her routes, the calls to Anthropic and to OpenAI, her memory, her pictures and her files
   keepers/         keepers, the photos that a pod keeps: saving, the list, the search, and the calls to the two servers, Anthropic and the two buckets
-  anotools/        anoTools, the small apps of a member's own: the list, one tool, a press of a button, and the three anoSkills that save, find and change entries
+  anotools/        anoTools, the small apps of a member's own: the list, one tool, a press of a button, the four anoSkills, a tool's photos in their two buckets, the search by a sentence, the delete of a tool, and the timer
   recovery/        the recovery of a locked-out person: the case, its recovery pod, the moderators' part, the shares and the finish
   attesting/       the attestors' cases on assisted trades and on disputed escrows, and the person's part in them
   break-glass/     the break-glass moves of a recovery, and the attestors' sign-offs on them
@@ -673,7 +692,7 @@ docs/              old papers, frozen: see the last part
 
 Each feature folder has its router (the paths and their levels), its handlers (HTTP in and out only), its service (the checks, in order, which answer `ok(status, body)` or `refuse(status, reason)`) and its queries (the SQL). Every write of more than one row is one transaction through `src/db/transaction.js`.
 
-Three timers run in the process, each once at the start and then every minute: the DAO clock (`src/dao/dao-clock.js`), the alert sender (`src/alerts/alert-sender.js`) and the payment clock (`src/site-payments/payment-clock.js`). Three files call the validators: `src/dao/validators.client.js` for the DAO stakes, `src/license/fund-payments.client.js` for what an account paid into the fund, and `src/site-payments/confirm.client.js` for whether a transfer is written.
+Four timers run in the process, each once at the start and then every minute: the DAO clock (`src/dao/dao-clock.js`), the alert sender (`src/alerts/alert-sender.js`), the payment clock (`src/site-payments/payment-clock.js`) and the timer of the anoTools (`src/anotools/anotools.timer.js`). Three files call the validators: `src/dao/validators.client.js` for the DAO stakes, `src/license/fund-payments.client.js` for what an account paid into the fund, and `src/site-payments/confirm.client.js` for whether a transfer is written.
 
 ## Not built, by decision
 

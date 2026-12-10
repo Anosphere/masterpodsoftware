@@ -1,7 +1,7 @@
 import { withTransaction } from '../db/transaction.js';
 import { decodeId, toHex } from '../util/ids.js';
 import { ok, refuse } from '../util/result.js';
-import { deleteEntries, lockEntries, updateContents } from './anotools.queries.js';
+import { endEntries, lockEntries, updateContents } from './anotools.queries.js';
 import { WRONG_KEY, checkValues, openContent, sealContent, tooLong, valuesIn } from './anotools.values.js';
 
 /**
@@ -33,16 +33,23 @@ function decodeIds(sent) {
  *             field another value and never empties one. A row that
  *             deletes takes no values.
  *
- * A row whose `delete` is true: 200 { deleted }, how many rows were
- * deleted. An id that names no entry of this tool is passed over, so a
- * delete that is sent a second time answers 0.
+ * A row whose `delete` is true: 200 { deleted }, how many entries were
+ * deleted. A delete gives each entry its end at this moment: from then
+ * on the entry has ended, and no read of the tool finds it. Its row and
+ * the file of its photo are deleted by the timer (anotools.timer.js),
+ * within about a minute. An id that names no entry of this tool, or an
+ * entry that has ended already, is passed over, so a delete that is
+ * sent a second time answers 0.
  *
  * Any other row: 200 { changed }, how many entries were changed. Each
  * entry is read and opened, the new values are put in the place of the
  * old ones, and it is encrypted again and written, all in one
- * transaction: when one of the ids names no entry of this tool, or one
- * entry does not open or would be too long, nothing is changed. The
- * moment of an entry's save and its end stay as they are.
+ * transaction: when one of the ids names no entry of this tool that has
+ * not ended, or one entry does not open or would be too long, nothing
+ * is changed. The moment of an entry's save and its end stay as they
+ * are, and so do its photo and the photo's facts, which lie beside the
+ * values in what the entry says: no press puts another photo into an
+ * entry.
  *
  * The refusals, in the order of the checks:
  *
@@ -53,7 +60,7 @@ function decodeIds(sent) {
  *   400 entry too long          the new values alone are over 8,000
  *                               bytes as JSON
  *   404 entry not found         one of the ids names no entry of this
- *                               tool
+ *                               tool that has not ended
  *   409 wrong tool key          an entry does not open with the key
  *   400 entry too long          an entry's values would be over 8,000
  *                               bytes with the new ones in them, which
@@ -63,7 +70,7 @@ function decodeIds(sent) {
 export async function changeEntries({ tool, settings, key, body }) {
   const entryIds = decodeIds(body.entryIds);
   if (entryIds === null) return refuse(400, 'invalid entryIds');
-  if (settings.delete === true) return ok(200, { deleted: await deleteEntries(tool.toolId, entryIds) });
+  if (settings.delete === true) return ok(200, { deleted: await endEntries(tool.toolId, entryIds) });
 
   const checked = checkValues(tool.fields, body.values);
   if (checked.reason !== undefined) return refuse(400, checked.reason);

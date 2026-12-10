@@ -1,22 +1,29 @@
 import { decodeBytes } from '../crypto/bytes.js';
 import { TOOL_KEY_BYTES } from '../crypto/tool-key.js';
+import { withTransaction } from '../db/transaction.js';
+// The keepers' own clock of a request, used as it is.
+import { startClock } from '../keepers/keepers.service.js';
 import { decodeId, toHex } from '../util/ids.js';
 import { ok, refuse } from '../util/result.js';
 import { changeEntries } from './anotools.change.js';
 import { findEntriesOf } from './anotools.find.js';
-import { findButton, findTool, findToolForPress, listButtons, listTools } from './anotools.queries.js';
+import { makeKeeper } from './anotools.keeper.js';
+import { BUSINESS, UNAVAILABLE } from './anotools.photos.js';
+import { deleteToolRows, findButton, findTool, findToolForPress, listButtons, listTools, lockTool } from './anotools.queries.js';
 import { saveEntry } from './anotools.save.js';
 
 /**
  * anoTools: the small apps that a member has in their anoPod. A tool is
  * one page of HTML and CSS with no script, and its buttons. The wallet
  * shows the page and makes the buttons work, each button calls one
- * anoSkill, and this server does the anoSkill's work. Three routes: the
- * list of a pod's tools, one tool whole, and one press of a button.
+ * anoSkill, and this server does the anoSkill's work. Six routes. Four
+ * are here: the list of a pod's tools, one tool whole, one press of a
+ * button, and the delete of a tool. The two that hand a pod's wallet
+ * the photos of a tool are in anotools.photos.js.
  *
  * A tool lies in two tables, in the clear: its row of anotools, and one
  * row of anotool_buttons for each of its buttons, which names the
- * button's anoSkill. No route writes a tool.
+ * button's anoSkill. No route writes a tool. One route deletes one.
  *
  * What a tool saved lies in anotool_entries, one row an entry, and what
  * an entry says is encrypted with the tool's key
@@ -29,31 +36,46 @@ import { saveEntry } from './anotools.save.js';
  * this program's to write over; Node.js gives that memory up with the
  * request.
  *
- * Three anoSkills are run, each in a file of its own: save_entry
- * (anotools.save.js), find_entries (anotools.find.js) and change_entries
- * (anotools.change.js). All three read or write what the tool saved, so
- * every press of them carries the key. The kinds of value and how an
- * entry lies in its row are in anotools.values.js.
+ * An entry can hold one photo. Its file lies in two buckets of the
+ * tools' own, encrypted to the pod's own public key, so this server
+ * cannot open it (anotools.photos.js, anotools.buckets.js). An entry
+ * that was deleted, whose tool was deleted or whose year is over has
+ * ended: no route finds it from that moment, and the timer deletes its
+ * row and its photo's file (anotools.timer.js).
  *
- * All three routes are for a personal anoPod with a finished setup. Each
+ * Four anoSkills are run, each in a file of its own: save_entry
+ * (anotools.save.js), find_entries (anotools.find.js, and for a search
+ * by a sentence anotools.search.js), change_entries
+ * (anotools.change.js) and make_keeper (anotools.keeper.js). All four
+ * read or write what the tool saved, so every press of them carries the
+ * key. The kinds of value and how an entry lies in its row are in
+ * anotools.values.js.
+ *
+ * All six routes are for a personal anoPod with a finished setup. Each
  * function runs its route's checks in their order and returns
  * ok(status, body) or refuse(status, reason). The log gets a refusal's
  * reason, which can name a field of the tool or a filter box, and never
- * a value, a title or a key.
+ * a value, a title, a key or a file's name.
  */
-
-/** What a business pod is answered, and what a route answers when the database gave no answer. */
-const BUSINESS = 'not for a business pod';
-const UNAVAILABLE = 'anotools unavailable';
 
 /** The name that a button carries in a tool's page: 1 to 20 small letters, digits or underscores, the first a letter. */
 const BUTTON_NAME = /^[a-z][a-z0-9_]{0,19}$/;
+
+/**
+ * How long a press may take, in milliseconds. The doormen in front of
+ * this server wait 30 seconds for its answer, so a press gets 25,
+ * counted from the moment this server has it. An anoSkill that calls
+ * another server or a bucket gives each call its own limit or what is
+ * left of these, whichever is less.
+ */
+const PRESS_MS = 25_000;
 
 /** The anoSkills that a press runs, by their names in code. A button's row can name others, which this server does not run. */
 const SKILLS = new Map([
   ['save_entry', saveEntry],
   ['find_entries', findEntriesOf],
   ['change_entries', changeEntries],
+  ['make_keeper', makeKeeper],
 ]);
 
 /**
@@ -165,8 +187,8 @@ export async function get(anopod, body) {
  * The button's row names the anoSkill, and the anoSkill's own function
  * says what else the body holds and what is answered: saveEntry
  * (anotools.save.js), findEntriesOf (anotools.find.js), changeEntries
- * (anotools.change.js). The refusals before the anoSkill runs, in the
- * order of the checks:
+ * (anotools.change.js), makeKeeper (anotools.keeper.js). The refusals
+ * before the anoSkill runs, in the order of the checks:
  *
  *   403 not for a business pod
  *   400 invalid toolId
@@ -181,6 +203,7 @@ export async function get(anopod, body) {
  * answered or thrown.
  */
 export async function press(anopod, body) {
+  const left = startClock(PRESS_MS);
   if (anopod.business) return refuse(403, BUSINESS);
   const toolId = decodeId(body.toolId);
   if (toolId === null) return refuse(400, 'invalid toolId');
@@ -188,14 +211,43 @@ export async function press(anopod, body) {
   const tool = await findToolForPress(anopod.anopodId, toolId);
   if (tool === null) return refuse(404, 'tool not found');
   const button = await findButton(toolId, body.button);
-  if (button === null) return refuse(404, 'button not found');
+  // A tool that was deleted since the line above found it has no button's
+  // row any more: then it is the tool that is not there, not the button.
+  if (button === null) return refuse(404, (await findToolForPress(anopod.anopodId, toolId)) === null ? 'tool not found' : 'button not found');
   const run = SKILLS.get(button.skill);
   if (run === undefined) return refuse(400, 'anoskill not built');
   const key = decodeBytes(body.toolKey, [TOOL_KEY_BYTES]);
   if (key === null) return refuse(400, 'invalid toolKey');
   try {
-    return await run({ anopod, tool, settings: button.settings, key, body });
+    return await run({ anopod, tool, settings: button.settings, key, body, left });
   } finally {
     key.fill(0);
   }
+}
+
+/**
+ * POST /delete-anotool (setup). Body { toolId }: a tool of the caller's
+ * own. 200 { toolId } when the tool is deleted. In one transaction, with
+ * the tool's row locked: every entry of the tool that has not ended
+ * gets its end at this moment, and the rows of the tool's buttons and
+ * the tool's own row are deleted. From then on the id names no tool, so
+ * every later request for it is answered 404 tool not found, and no
+ * read finds an entry of it. The entries' rows and the files of their
+ * photos are deleted by the timer (anotools.timer.js). A keeper that
+ * was made from a photo of the tool stays.
+ *
+ * The refusals, in the order of the checks: 403 not for a business pod;
+ * 400 invalid toolId; 404 tool not found for an id that names no tool
+ * of this pod.
+ */
+export async function deleteTool(anopod, body) {
+  if (anopod.business) return refuse(403, BUSINESS);
+  const toolId = decodeId(body.toolId);
+  if (toolId === null) return refuse(400, 'invalid toolId');
+  if ((await findToolForPress(anopod.anopodId, toolId)) === null) return refuse(404, 'tool not found');
+  return withTransaction(async (client) => {
+    if (!(await lockTool(client, toolId))) return refuse(404, 'tool not found');
+    await deleteToolRows(client, toolId);
+    return ok(200, { toolId: toHex(toolId) });
+  });
 }

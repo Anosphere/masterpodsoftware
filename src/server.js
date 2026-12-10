@@ -1,4 +1,6 @@
 import { startAlertSender, stopAlertSender } from './alerts/alert-sender.js';
+import { whetherPhotosAreOn } from './anotools/anotools.photos.js';
+import { startAnotoolsTimer, stopAnotoolsTimer } from './anotools/anotools.timer.js';
 import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { startDaoClock, stopDaoClock } from './dao/dao-clock.js';
@@ -37,6 +39,10 @@ const server = app.listen(env.port, () => {
   // with the two buckets set and the image scanner on they are
   // (src/keepers/keepers.service.js).
   console.log(whetherKeepersAreOn());
+  // Whether the photos of the anoTools are on, and why not: with the
+  // tools' two buckets set and the image scanner on they are
+  // (src/anotools/anotools.photos.js).
+  console.log(whetherPhotosAreOn());
   // The two names a passkey is checked under (src/auth/webauthn.js, spec
   // section 39): a personal anoPod's and a business pod's.
   console.log(`passkeys: ${env.rpId} for a personal anoPod, ${env.businessRpId} for a business pod`);
@@ -54,6 +60,11 @@ const server = app.listen(env.port, () => {
   // then every minute, the payments on business sites that are not
   // complete yet are asked of the validators (spec section 45).
   startPaymentClock();
+  // And the timer of the anoTools (src/anotools/anotools.timer.js): once
+  // now, then every minute, the entries of tools that have ended are
+  // deleted with the files of their photos, and a pod is told when the
+  // first entries of one of its tools come within 30 days of their end.
+  startAnotoolsTimer();
 });
 
 let shuttingDown = false;
@@ -65,6 +76,7 @@ async function shutdown(signal) {
   stopDaoClock();
   stopAlertSender();
   stopPaymentClock();
+  stopAnotoolsTimer();
   console.log(`\n${signal} received, shutting down...`);
 
   // Safety net: never hang forever if a connection refuses to close.

@@ -1,13 +1,28 @@
 import { pool } from '../db/pool.js';
+import { randomId } from '../util/ids.js';
 
 /**
- * SQL for the three tables of the anoTools: anotools, one row per tool;
- * anotool_buttons, one row per button of a tool; and anotool_entries,
- * one row per entry that a tool saved. Ids and an entry's content are
- * Buffers of raw bytes, matching the BYTEA columns.
+ * SQL for the five tables of the anoTools: anotools, one row per tool;
+ * anotool_buttons, one row per button of a tool; anotool_entries, one
+ * row per entry that a tool saved; anotool_photo_saves, one row per
+ * photo that a pod saved into a tool in the last 24 hours; and
+ * anotool_timer, the one row of the timer. Ids, an entry's content and
+ * the encrypted numbers of its photo are Buffers of raw bytes, matching
+ * the BYTEA columns.
  *
- * Nothing here writes a tool or a button: no route does. Every read of a
+ * Nothing here writes a tool or a button: no route does. One statement
+ * deletes a tool, with its buttons (deleteToolRows). Every read of a
  * tool leaves out a tool whose row has deleted_at set.
+ *
+ * An entry has ended when the moment in its ends_at has passed. A
+ * member's delete and the delete of a tool set that moment to now, and
+ * an entry of a tool that keeps one year got it when it was saved. Every
+ * read of a tool's entries leaves an ended entry out (LIVE, below): the
+ * read of a tool's entries, of a page by its ids, the lock of the
+ * entries of a change, the count, and the reads for an entry's photo.
+ * Only the look for who holds an id (findEntryHolder) sees an ended
+ * entry, because its row still holds the id. The rows of ended entries
+ * are deleted by the timer (takeEnded, deleteEntryRows).
  *
  * An entry's moment of the save, saved_at, has six digits after the
  * second, and a JavaScript date has three. So where entries are read in
@@ -21,6 +36,48 @@ import { pool } from '../db/pool.js';
 
 /** An entry's moment of the save as whole microseconds since 1970. */
 const SAVED_US = `(extract(epoch FROM saved_at) * 1000000)::bigint`;
+
+/** True for an entry that has not ended, by the database's clock. */
+const LIVE = `(ends_at IS NULL OR ends_at > now())`;
+
+/** The kind of the notification that tells a pod that entries of one of its tools come within 30 days of their end. */
+const ENDING_KIND = 'anotoolEntriesEnding';
+
+/** What a transaction of inTransaction does when its client loses its connection: nothing. The statement that was running fails by itself. */
+function connectionLost() {}
+
+/**
+ * One transaction on a client that listens for the loss of its
+ * connection: BEGIN, `fn(client)`, COMMIT; ROLLBACK when fn throws; and
+ * the client always goes back to the pool. Returns what fn returns. It
+ * is withTransaction of src/db/transaction.js with that one thing more.
+ * The pool takes its own listener off a client that it hands out, and
+ * Node ends the whole process when a connection is lost that nobody
+ * listens to. Four transactions of the anoTools go through here,
+ * because each can be the first statement that meets a database which
+ * went away seconds before: the timer's two (anotools.timer.js), and
+ * the row of a save with a photo and the row of "Make it a keeper",
+ * which are written after the seconds of the slow work. With the
+ * listener, a connection that is lost there is that tick's or that
+ * press's failure, one line in the log, and the process lives.
+ */
+export async function inTransaction(fn) {
+  const client = await pool.connect();
+  client.on('error', connectionLost);
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    // On a lost connection the ROLLBACK fails too, and the database ends the transaction by itself.
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.removeListener('error', connectionLost);
+    client.release();
+  }
+}
 
 /** The pod's tools in the order in which they were made, the oldest first: each { toolId, title, icon, colour }. */
 export async function listTools(anopodId, db = pool) {
@@ -60,12 +117,13 @@ export async function findTool(anopodId, toolId, db = pool) {
 }
 
 /**
- * What a press needs of one tool of the pod: { toolId, fields, keeps };
- * or null when the pod has no such tool. The tool's page is not read.
+ * What a press needs of one tool of the pod: { toolId, fields, keeps,
+ * fullPhoto }; or null when the pod has no such tool. The tool's page
+ * is not read.
  */
 export async function findToolForPress(anopodId, toolId, db = pool) {
-  const { rows } = await db.query('SELECT tool_id, fields, keeps FROM anotools WHERE tool_id = $2 AND anopod_id = $1 AND deleted_at IS NULL', [anopodId, toolId]);
-  return rows.length === 0 ? null : { toolId: rows[0].tool_id, fields: rows[0].fields, keeps: rows[0].keeps };
+  const { rows } = await db.query('SELECT tool_id, fields, keeps, full_photo FROM anotools WHERE tool_id = $2 AND anopod_id = $1 AND deleted_at IS NULL', [anopodId, toolId]);
+  return rows.length === 0 ? null : { toolId: rows[0].tool_id, fields: rows[0].fields, keeps: rows[0].keeps, fullPhoto: rows[0].full_photo };
 }
 
 /** The rows of a tool's buttons in their order: each { name, skill, settings }, `settings` as the object that the row holds. */
@@ -80,53 +138,87 @@ export async function findButton(toolId, name, db = pool) {
   return rows.length === 0 ? null : { name: rows[0].name, skill: rows[0].skill, settings: rows[0].settings };
 }
 
-/** Locks the tool's row on `client` until the transaction ends: two entries of one tool are written one after the other, so the count of the tool's entries holds for saves that come at the same moment. */
+/**
+ * Locks the tool's row on `client` until the transaction ends, and says
+ * whether the row is there: false for a tool that was deleted since the
+ * request found it. Two entries of one tool are written one after the
+ * other at this lock, so the count of the tool's entries holds for saves
+ * that come at the same moment; and a save and the delete of its tool
+ * come one after the other, so no entry is written into a tool that is
+ * gone.
+ */
 export async function lockTool(client, toolId) {
-  await client.query('SELECT 1 FROM anotools WHERE tool_id = $1 FOR UPDATE', [toolId]);
+  const { rows } = await client.query('SELECT 1 FROM anotools WHERE tool_id = $1 FOR UPDATE', [toolId]);
+  return rows.length === 1;
 }
 
-/** Which tool holds the entry `entryId`, whichever tool and pod it is: { toolId, savedAt }, the moment of its save as a Date; or null when no tool holds an entry with that id. */
+/**
+ * Deletes a tool on `client`, whose transaction holds the tool's row
+ * (lockTool): every entry of the tool that has not ended gets its end
+ * now, and the rows of the tool's buttons and the tool's own row are
+ * deleted. From then on the tool's id names no tool, and no read finds
+ * an entry of it. The entries' rows and the files of their photos are
+ * deleted by the timer. Returns how many entries were ended.
+ */
+export async function deleteToolRows(client, toolId) {
+  const { rowCount } = await client.query(`UPDATE anotool_entries SET ends_at = now() WHERE tool_id = $1 AND ${LIVE}`, [toolId]);
+  await client.query('DELETE FROM anotool_buttons WHERE tool_id = $1', [toolId]);
+  await client.query('DELETE FROM anotools WHERE tool_id = $1', [toolId]);
+  return rowCount;
+}
+
+/**
+ * Which tool holds the entry `entryId`, whichever tool and pod it is, and
+ * whether the entry has ended or not: { toolId, savedAt, fileName }, the
+ * moment of its save as a Date and the name of its photo's file, null
+ * for an entry without a photo; or null when no tool holds an entry with
+ * that id.
+ */
 export async function findEntryHolder(entryId, db = pool) {
-  const { rows } = await db.query('SELECT tool_id, saved_at FROM anotool_entries WHERE entry_id = $1', [entryId]);
-  return rows.length === 0 ? null : { toolId: rows[0].tool_id, savedAt: rows[0].saved_at };
+  const { rows } = await db.query('SELECT tool_id, saved_at, file_name FROM anotool_entries WHERE entry_id = $1', [entryId]);
+  return rows.length === 0 ? null : { toolId: rows[0].tool_id, savedAt: rows[0].saved_at, fileName: rows[0].file_name };
 }
 
-/** How many entries the tool has. */
+/** How many entries the tool has that have not ended. */
 export async function countEntries(toolId, db = pool) {
-  const { rows } = await db.query('SELECT count(*)::int AS entries FROM anotool_entries WHERE tool_id = $1', [toolId]);
+  const { rows } = await db.query(`SELECT count(*)::int AS entries FROM anotool_entries WHERE tool_id = $1 AND ${LIVE}`, [toolId]);
   return rows[0].entries;
 }
 
 /**
  * Writes an entry on `client`: { entryId, toolId, anopodId, content,
- * endsAfterOneYear }. The moment of the save is the database's clock at
- * the start of the transaction. The entry ends one year after it when
- * `endsAfterOneYear` is true, and never otherwise. Returns the moment of
- * the save, a Date. An id that is there already throws a unique
- * violation (db/transaction.js isUniqueViolation).
+ * endsAfterOneYear, numbers, fileName, sizeBytes }. The last three are
+ * of the entry's photo, each null for an entry without one: SigLIP 2's
+ * numbers, encrypted with the tool's key; the name of the photo's file;
+ * and the lengths of the encrypted sizes, in the order in which they lie
+ * in the file. The moment of the save is the database's clock at the
+ * start of the transaction. The entry ends one year after it when
+ * `endsAfterOneYear` is true, and has no end otherwise. Returns the
+ * moment of the save, a Date. An id that is there already throws a
+ * unique violation (db/transaction.js isUniqueViolation).
  */
 export async function insertEntry(client, entry) {
   const { rows } = await client.query(
-    `INSERT INTO anotool_entries (entry_id, tool_id, anopod_id, content, saved_at, ends_at)
-     VALUES ($1, $2, $3, $4, now(), CASE WHEN $5::boolean THEN now() + interval '1 year' END)
+    `INSERT INTO anotool_entries (entry_id, tool_id, anopod_id, content, numbers, file_name, size_bytes, saved_at, ends_at)
+     VALUES ($1, $2, $3, $4, $6, $7, $8::integer[], now(), CASE WHEN $5::boolean THEN now() + interval '1 year' END)
      RETURNING saved_at`,
-    [entry.entryId, entry.toolId, entry.anopodId, entry.content, entry.endsAfterOneYear],
+    [entry.entryId, entry.toolId, entry.anopodId, entry.content, entry.endsAfterOneYear, entry.numbers ?? null, entry.fileName ?? null, entry.sizeBytes ?? null],
   );
   return rows[0].saved_at;
 }
 
 /**
- * One page of a tool's entries in the order in which they were saved, the
- * oldest first: at most `limit` rows, each { entryId, savedUs, content }.
- * `after` is { savedUs, entryId } of the last row of the page before, or
- * null for the first page. A row's content is up to some 8,000 bytes, so
- * a caller reads a tool's entries a page at a time and keeps of each row
- * only what it worked out.
+ * One page of a tool's entries that have not ended, in the order in
+ * which they were saved, the oldest first: at most `limit` rows, each
+ * { entryId, savedUs, content }. `after` is { savedUs, entryId } of the
+ * last row of the page before, or null for the first page. A row's
+ * content is up to some 10,000 bytes, so a caller reads a tool's entries
+ * a page at a time and keeps of each row only what it worked out.
  */
 export async function readEntries(toolId, after, limit, db = pool) {
   const { rows } = await db.query(
     `SELECT entry_id, ${SAVED_US} AS saved_us, content FROM anotool_entries
-     WHERE tool_id = $1
+     WHERE tool_id = $1 AND ${LIVE}
        AND (saved_at, entry_id) > ('epoch'::timestamptz + $2::bigint * interval '1 microsecond', $3::bytea)
      ORDER BY saved_at, entry_id
      LIMIT $4`,
@@ -136,24 +228,72 @@ export async function readEntries(toolId, after, limit, db = pool) {
   return rows.map((row) => ({ entryId: row.entry_id, savedUs: BigInt(row.saved_us), content: row.content }));
 }
 
-/** The entries `entryIds` of the tool, in no order: each { entryId, savedAt, content }, the moment of the save as a Date. An id that names no entry of the tool brings no row. */
+/**
+ * As readEntries, but only the entries that have a photo, each with the
+ * encrypted numbers of its photo beside its content: { entryId, savedUs,
+ * content, numbers }. A search by a sentence reads a tool this way.
+ */
+export async function readPhotoEntries(toolId, after, limit, db = pool) {
+  const { rows } = await db.query(
+    `SELECT entry_id, ${SAVED_US} AS saved_us, content, numbers FROM anotool_entries
+     WHERE tool_id = $1 AND ${LIVE} AND numbers IS NOT NULL
+       AND (saved_at, entry_id) > ('epoch'::timestamptz + $2::bigint * interval '1 microsecond', $3::bytea)
+     ORDER BY saved_at, entry_id
+     LIMIT $4`,
+    [toolId, after === null ? '0' : after.savedUs.toString(), after === null ? Buffer.alloc(0) : after.entryId, limit],
+  );
+  return rows.map((row) => ({ entryId: row.entry_id, savedUs: BigInt(row.saved_us), content: row.content, numbers: row.numbers }));
+}
+
+/** The entries `entryIds` of the tool that have not ended, in no order: each { entryId, savedAt, content, hasPhoto }, the moment of the save as a Date, and whether the entry has a photo. An id that names no such entry brings no row. */
 export async function findEntries(toolId, entryIds, db = pool) {
   if (entryIds.length === 0) return [];
-  const { rows } = await db.query('SELECT entry_id, saved_at, content FROM anotool_entries WHERE tool_id = $1 AND entry_id = ANY($2::bytea[])', [toolId, entryIds]);
-  return rows.map((row) => ({ entryId: row.entry_id, savedAt: row.saved_at, content: row.content }));
+  const { rows } = await db.query(
+    `SELECT entry_id, saved_at, content, file_name IS NOT NULL AS has_photo FROM anotool_entries
+     WHERE tool_id = $1 AND entry_id = ANY($2::bytea[]) AND ${LIVE}`,
+    [toolId, entryIds],
+  );
+  return rows.map((row) => ({ entryId: row.entry_id, savedAt: row.saved_at, content: row.content, hasPhoto: row.has_photo }));
 }
 
 /**
- * The entries `entryIds` of the tool, locked on `client` until the
- * transaction ends: each { entryId, content }. They are locked in the
- * order of their ids, so that two changes of the same entries never wait
- * for each other in a ring. An id that names no entry of the tool brings
- * no row.
+ * One entry of the tool that has not ended, with what its row holds of
+ * its photo: { entryId, content, numbers, fileName, sizeBytes }, the
+ * last three null for an entry without a photo; or null when the tool
+ * has no such entry.
+ */
+export async function findEntry(toolId, entryId, db = pool) {
+  const { rows } = await db.query(`SELECT entry_id, content, numbers, file_name, size_bytes FROM anotool_entries WHERE tool_id = $1 AND entry_id = $2 AND ${LIVE}`, [toolId, entryId]);
+  return rows.length === 0 ? null : { entryId: rows[0].entry_id, content: rows[0].content, numbers: rows[0].numbers, fileName: rows[0].file_name, sizeBytes: rows[0].size_bytes };
+}
+
+/**
+ * Where the photos of the entries `entryIds` of the tool lie: for each
+ * of them that has not ended and has a photo, { entryId, fileName,
+ * sizeBytes }, the name of the photo's file and the lengths of its
+ * sizes, in no order. An entry that is not there, has ended or has no
+ * photo brings no row. Nothing of a row is opened for it.
+ */
+export async function findEntryFiles(toolId, entryIds, db = pool) {
+  const { rows } = await db.query(
+    `SELECT entry_id, file_name, size_bytes FROM anotool_entries
+     WHERE tool_id = $1 AND entry_id = ANY($2::bytea[]) AND ${LIVE} AND file_name IS NOT NULL`,
+    [toolId, entryIds],
+  );
+  return rows.map((row) => ({ entryId: row.entry_id, fileName: row.file_name, sizeBytes: row.size_bytes }));
+}
+
+/**
+ * The entries `entryIds` of the tool that have not ended, locked on
+ * `client` until the transaction ends: each { entryId, content }. They
+ * are locked in the order of their ids, so that two changes of the same
+ * entries never wait for each other in a ring. An id that names no such
+ * entry brings no row.
  */
 export async function lockEntries(client, toolId, entryIds) {
   const { rows } = await client.query(
     `SELECT entry_id, content FROM anotool_entries
-     WHERE tool_id = $1 AND entry_id = ANY($2::bytea[])
+     WHERE tool_id = $1 AND entry_id = ANY($2::bytea[]) AND ${LIVE}
      ORDER BY entry_id
      FOR UPDATE`,
     [toolId, entryIds],
@@ -171,8 +311,129 @@ export async function updateContents(client, entryIds, contents) {
   );
 }
 
-/** Deletes the rows of those of `entryIds` that are entries of the tool. Returns how many were deleted. */
-export async function deleteEntries(toolId, entryIds, db = pool) {
-  const { rowCount } = await db.query('DELETE FROM anotool_entries WHERE tool_id = $1 AND entry_id = ANY($2::bytea[])', [toolId, entryIds]);
+/**
+ * A member's delete: those of `entryIds` that are entries of the tool
+ * and have not ended get their end now. From then on no read finds
+ * them; their rows and the files of their photos are deleted by the
+ * timer. Returns how many entries were ended.
+ */
+export async function endEntries(toolId, entryIds, db = pool) {
+  const { rowCount } = await db.query(`UPDATE anotool_entries SET ends_at = now() WHERE tool_id = $1 AND entry_id = ANY($2::bytea[]) AND ${LIVE}`, [toolId, entryIds]);
   return rowCount;
+}
+
+/**
+ * The photos that the pod saved into its tools in the last 24 hours, by
+ * the database's clock: { saved, nextAt }. `saved` is how many there
+ * are. `nextAt` is the moment at which the pod can save one more than it
+ * can now, a Date: the moment at which the oldest of them turns 24 hours
+ * old, or, when the pod has more than `perDay` of them, the moment at
+ * which they are fewer than `perDay` again. Null when the pod saved none
+ * in the last 24 hours. The count comes from anotool_photo_saves and not
+ * from the entries' rows, so a photo still counts after its entry is
+ * deleted.
+ */
+export async function photosOfLastDay(anopodId, perDay, db = pool) {
+  const { rows } = await db.query(
+    `WITH recent AS (
+       SELECT saved_at FROM anotool_photo_saves
+       WHERE anopod_id = $1 AND saved_at > now() - interval '24 hours'
+     )
+     SELECT (SELECT count(*)::int FROM recent) AS saved,
+            (SELECT saved_at + interval '24 hours' FROM recent
+             ORDER BY saved_at
+             OFFSET greatest((SELECT count(*) FROM recent) - $2::int, 0) LIMIT 1) AS next_at`,
+    [anopodId, perDay],
+  );
+  return { saved: rows[0].saved, nextAt: rows[0].next_at };
+}
+
+/** Writes on `client` that the pod saved a photo into a tool, with the entry `entryId`: one row of anotool_photo_saves, its moment the database's clock at the start of the transaction, which is the moment of the entry's save. */
+export async function insertPhotoSave(client, anopodId, entryId) {
+  await client.query('INSERT INTO anotool_photo_saves (anopod_id, saved_at, entry_id) VALUES ($1, now(), $2)', [anopodId, entryId]);
+}
+
+/** Deletes the rows of anotool_photo_saves that are older than 24 hours: no count reads them any more. Returns how many were deleted. */
+export async function deleteOldPhotoSaves(db = pool) {
+  const { rowCount } = await db.query(`DELETE FROM anotool_photo_saves WHERE saved_at < now() - interval '24 hours'`);
+  return rowCount;
+}
+
+/**
+ * Takes up to `limit` ended entries on `client`, the longest ended
+ * first, and holds their rows until the transaction ends: each
+ * { entryId, fileName }, the name of its photo's file or null. A row
+ * that another transaction holds is passed over and never waited for,
+ * so three masterpods that run the timer at the same moment each take
+ * other entries. With `withFiles` false only the ended entries that
+ * have no photo are taken.
+ */
+export async function takeEnded(client, limit, withFiles) {
+  const { rows } = await client.query(
+    `SELECT entry_id, file_name FROM anotool_entries
+     WHERE ends_at <= now() AND ($2::boolean OR file_name IS NULL)
+     ORDER BY ends_at, entry_id
+     LIMIT $1
+     FOR UPDATE SKIP LOCKED`,
+    [limit, withFiles],
+  );
+  return rows.map((row) => ({ entryId: row.entry_id, fileName: row.file_name }));
+}
+
+/** Deletes the rows of the entries `entryIds` on `client`. Returns how many were deleted. */
+export async function deleteEntryRows(client, entryIds) {
+  if (entryIds.length === 0) return 0;
+  const { rowCount } = await client.query('DELETE FROM anotool_entries WHERE entry_id = ANY($1::bytea[])', [entryIds]);
+  return rowCount;
+}
+
+/**
+ * Takes the timer's one row on `client` and holds it until the
+ * transaction ends: the moment up to which the timer has looked for
+ * entries that come within 30 days of their end, a Date. Null when
+ * another transaction holds the row: that masterpod is looking.
+ */
+export async function lockTimer(client) {
+  const { rows } = await client.query('SELECT told_until FROM anotool_timer FOR UPDATE SKIP LOCKED');
+  return rows.length === 0 ? null : rows[0].told_until;
+}
+
+/**
+ * The tools of which an entry has come within 30 days of its end since
+ * `toldUntil`: the entries whose end lies after `toldUntil` plus 30 days
+ * and no later than now plus 30 days. Each tool once, with its pod:
+ * { anopodId, toolId }. An entry that was deleted has its end in the
+ * past and is none of them, and an entry with no end is none of them.
+ */
+export async function toolsNearTheirEnd(client, toldUntil) {
+  const { rows } = await client.query(
+    `SELECT DISTINCT anopod_id, tool_id FROM anotool_entries
+     WHERE ends_at > $1::timestamptz + interval '30 days' AND ends_at <= now() + interval '30 days'`,
+    [toldUntil],
+  );
+  return rows.map((row) => ({ anopodId: row.anopod_id, toolId: row.tool_id }));
+}
+
+/**
+ * Writes on `client` the notification that tells a pod that entries of
+ * its tool `toolId` come within 30 days of their end, unless the pod has
+ * such a notification about that tool already, read or unread: a pod is
+ * told once for a tool. Returns true when one was written. The caller's
+ * transaction holds the timer's row, so two such writes come one after
+ * the other.
+ */
+export async function notifyEntriesEnding(client, anopodId, toolId) {
+  const { rowCount } = await client.query(
+    `INSERT INTO notifications (notification_number, anopod_id, kind, reference_id)
+     SELECT $1::bytea, $2::bytea, $3::text, $4::bytea
+     WHERE NOT EXISTS (SELECT 1 FROM notifications n
+                        WHERE n.anopod_id = $2::bytea AND n.kind = $3::text AND n.reference_id = $4::bytea)`,
+    [randomId(), anopodId, ENDING_KIND, toolId],
+  );
+  return rowCount === 1;
+}
+
+/** Sets the timer's one row on `client` to now, the database's clock at the start of the transaction: the timer has looked up to this moment. */
+export async function setTimer(client) {
+  await client.query('UPDATE anotool_timer SET told_until = now()');
 }

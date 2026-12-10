@@ -379,7 +379,8 @@ CREATE TABLE IF NOT EXISTS notifications (
                         'sitePostTakenDown', 'anoCheckRestarted',
                         'siteFollowRequest', 'siteFollowApproved', 'siteFollowRejected',
                         'sitePostCommented', 'siteCommentAnswered',
-                        'sitePaymentReceived')),
+                        'sitePaymentReceived',
+                        'anotoolEntriesEnding')),
   reference_id        BYTEA       NOT NULL CHECK (octet_length(reference_id) = 32),
   read_at             TIMESTAMPTZ,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -396,8 +397,8 @@ CREATE OR REPLACE TRIGGER notifications_set_updated_at
 COMMENT ON TABLE  notifications                     IS 'One row per event a pod should hear about, written inside the transaction of the event it reports. Read, never deleted.';
 COMMENT ON COLUMN notifications.notification_number IS 'Random id, 32 raw bytes.';
 COMMENT ON COLUMN notifications.anopod_id           IS 'The pod notified.';
-COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected, or, for the comments of a site''s post (spec section 44), sitePostCommented or siteCommentAnswered, or, for a payment on a business site (spec section 45), sitePaymentReceived.';
-COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected), or, for the comments of a site''s post (spec section 44), the post_id of the site_posts row that has new comments (sitePostCommented), or the id of the pod whose site answered a comment (siteCommentAnswered), or, for a payment on a business site (spec section 45), the business pod''s own anopod_id (sitePaymentReceived).';
+COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected, or, for the comments of a site''s post (spec section 44), sitePostCommented or siteCommentAnswered, or, for a payment on a business site (spec section 45), sitePaymentReceived, or, for the entries of an anoTool that come within 30 days of their end, anotoolEntriesEnding.';
+COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected), or, for the comments of a site''s post (spec section 44), the post_id of the site_posts row that has new comments (sitePostCommented), or the id of the pod whose site answered a comment (siteCommentAnswered), or, for a payment on a business site (spec section 45), the business pod''s own anopod_id (sitePaymentReceived), or, for the entries of an anoTool that come within 30 days of their end, the tool_id of the anotools row (anotoolEntriesEnding).';
 COMMENT ON COLUMN notifications.read_at             IS 'When the phone marked it read; null while unread.';
 COMMENT ON COLUMN notifications.created_at          IS 'When the row was inserted. Set by default, never changed.';
 COMMENT ON COLUMN notifications.updated_at          IS 'When the row last changed. Maintained by the notifications_set_updated_at trigger.';
@@ -1073,7 +1074,8 @@ COMMENT ON COLUMN attestor_events.created_at IS 'When the row was inserted: the 
 -- anoCheckRestarted (spec section 41), and to siteFollowRequest,
 -- siteFollowApproved and siteFollowRejected (spec section 43), and to
 -- sitePostCommented and siteCommentAnswered (spec section 44), and to
--- sitePaymentReceived (spec section 45).
+-- sitePaymentReceived (spec section 45), and to anotoolEntriesEnding,
+-- which the timer of the anoTools writes.
 -- Idempotent: a
 -- drop-and-add of the check under its one name, as the challenges check
 -- above.
@@ -1093,7 +1095,8 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check
                   'sitePostTakenDown', 'anoCheckRestarted',
                   'siteFollowRequest', 'siteFollowApproved', 'siteFollowRejected',
                   'sitePostCommented', 'siteCommentAnswered',
-                  'sitePaymentReceived'));
+                  'sitePaymentReceived',
+                  'anotoolEntriesEnding'));
 
 
 -- The marketplace block (2026-11-06): chat_rooms.listing_id, the listing a
@@ -3292,7 +3295,7 @@ CREATE TABLE IF NOT EXISTS keepers (
   UNIQUE (anopod_id, created_at, keeper_id)
 );
 
-COMMENT ON TABLE  keepers                 IS 'The keepers, one row per keeper: a photo that a member keeps on their anoPod. Written by /add-keeper, by the pod itself, after the photo''s three sizes were drawn again, encrypted to the pod''s own public key and written as one file to the bucket at Cloudflare and to the bucket at Google. The photo is not here: this server reads a size back from Cloudflare by the file''s name and the three lengths. Everything in a row is in the clear. /list-keepers, /get-keeper and /search-keepers hand a pod its own rows and nobody else''s; the place and the numbers are handed to nobody, and the model''s tags and text only to the AI server, which reads them at a search. No row is ever changed or deleted. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  keepers                 IS 'The keepers, one row per keeper: a photo that a member keeps on their anoPod. Written by /add-keeper, by the pod itself, after the photo''s three sizes were drawn again, encrypted to the pod''s own public key and written as one file to the bucket at Cloudflare and to the bucket at Google; and by a press of an anoTool''s button of the anoSkill make_keeper (/press-anotool-button), which makes a keeper of a photo that the tool saved: the photo''s sizes, opened with keys that the pod''s wallet handed over, are encrypted again and written to the same two buckets, and such a keeper has no tags of the member''s. The photo is not here: this server reads a size back from Cloudflare by the file''s name and the three lengths. Everything in a row is in the clear. /list-keepers, /get-keeper and /search-keepers hand a pod its own rows and nobody else''s; the place and the numbers are handed to nobody, and the model''s tags and text only to the AI server, which reads them at a search. No row is ever changed or deleted. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN keepers.keeper_id       IS 'The keeper''s id: 32 random bytes that the pod''s wallet makes before it sends the photo, so that a photo which is sent a second time is stored once. An id that another pod holds is refused.';
 COMMENT ON COLUMN keepers.anopod_id       IS 'The pod whose keeper it is: the session that sent /add-keeper, never a value of the request. A personal anoPod; a business pod has no keepers.';
 COMMENT ON COLUMN keepers.file_name       IS 'The name of the keeper''s file, the same in both buckets: the pod''s id, a slash, the keeper''s id, a hyphen and 8 random bytes that this server makes at each try, all in hex. The random bytes keep a second try from writing over a file at Google, where this server''s key can only add.';
@@ -3350,12 +3353,16 @@ COMMENT ON COLUMN keeper_tags.tag       IS 'The tag as the member typed it: 1 to
 -- it are whose entry it is, when it was saved and when it ends.
 --
 -- No route writes a tool: anotools and anotool_buttons are read by this
--- server and written by nothing in it. Five columns are written by
--- nothing either and are null in every row: anotools.deleted_at and
--- anotools.shop_tool_id, and the three columns of an entry's photo,
--- anotool_entries.numbers, file_name and size_bytes. They are in the
--- tables from the start, so that a table which holds rows is not altered
--- on the day code begins to write them.
+-- server, and nothing in it writes a row of either. One route deletes a
+-- tool, /delete-anotool: it deletes the tool's row and the rows of its
+-- buttons. Two columns are written by nothing and are null in every
+-- row: anotools.deleted_at and anotools.shop_tool_id. The three columns
+-- of an entry's photo, anotool_entries.numbers, file_name and
+-- size_bytes, are written by a save that carries a photo and are null in
+-- an entry without one. All five are in the tables from the start, so
+-- that a table which holds rows is not altered on the day code begins to
+-- write them. The block of the anoTools' photos, further down, says
+-- what is done with a photo and who deletes an entry's row.
 --
 -- What these tables do not have, and why: no index by a statement of its
 -- own, no trigger and no updated_at. Each of those would make this file
@@ -3372,7 +3379,7 @@ COMMENT ON COLUMN keeper_tags.tag       IS 'The tag as the member typed it: 1 to
 --
 -- The code of before this block reads none of the three tables, so it
 -- runs on a database that has the block. The code of this block reads
--- anotools at every one of its three routes, so the block goes onto a
+-- anotools at every one of its six routes, so the block goes onto a
 -- database before that code runs. Stand-alone: no foreign keys.
 -- Idempotent: IF NOT EXISTS.
 -- ---------------------------------------------------------------------------
@@ -3394,7 +3401,7 @@ CREATE TABLE IF NOT EXISTS anotools (
   UNIQUE (anopod_id, created_at, tool_id)
 );
 
-COMMENT ON TABLE  anotools              IS 'The anoTools, one row per tool: a small app of a member''s own, which is one page of HTML and CSS with no script, and its buttons. Everything in a row is in the clear. No route writes a row. /list-anotools and /get-anotool hand a pod its own tools and nobody else''s, and /press-anotool-button does the work of one button of one. A tool whose deleted_at is set is handed out by none of the three. No row is changed or deleted. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anotools              IS 'The anoTools, one row per tool: a small app of a member''s own, which is one page of HTML and CSS with no script, and its buttons. Everything in a row is in the clear. No route writes a row. /list-anotools and /get-anotool hand a pod its own tools and nobody else''s, /press-anotool-button does the work of one button of one, and /delete-anotool deletes the row of one, with the rows of its buttons. A tool whose deleted_at is set is handed out by no route. No row is changed. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anotools.tool_id      IS 'The tool''s id: 32 random bytes. The tool''s key, with which its entries are encrypted, belongs to this id: the pod''s wallet works the key out for this one tool, and this server is handed it with a request and keeps it nowhere.';
 COMMENT ON COLUMN anotools.anopod_id    IS 'The pod whose tool it is. A personal anoPod; a business pod is handed no tool.';
 COMMENT ON COLUMN anotools.title        IS 'The tool''s name, as its owner reads it: 1 to 40 characters.';
@@ -3404,9 +3411,9 @@ COMMENT ON COLUMN anotools.html         IS 'The tool''s page as HTML, 1 to 20,00
 COMMENT ON COLUMN anotools.css          IS 'The look of the tool''s page as CSS, at most 20,000 bytes; it can be empty. Handed out with the page.';
 COMMENT ON COLUMN anotools.fields       IS 'What one entry of the tool holds: a JSON list of fields, each { name, label, kind, choices }. name is what a value is kept under, label is what the member reads, kind is text, number, day, choice or tags, and choices is the list of a choice field''s choices, empty for every other kind. A press that saves or changes an entry is held against the fields, and a filter, an order, a sum and a count go by them.';
 COMMENT ON COLUMN anotools.keeps        IS 'How long the tool keeps what it saved: one_year or no_end. An entry of a tool that keeps one year gets its ends_at one year after it is saved; an entry of a tool with no end gets none.';
-COMMENT ON COLUMN anotools.full_photo   IS 'Whether the tool keeps each photo at full size too. This server hands it out and does not read it.';
+COMMENT ON COLUMN anotools.full_photo   IS 'Whether the tool keeps each photo at full size too. A save that carries a photo takes three sizes for a tool that has this set, the small picture, the 720-pixel picture and the full photo at 4,096 pixels at the most, and the first two alone for any other tool. Handed out with the tool.';
 COMMENT ON COLUMN anotools.created_at   IS 'When the row was written, by this server''s clock. Set by default, never changed. A pod''s tools are handed out in this order, the oldest first.';
-COMMENT ON COLUMN anotools.deleted_at   IS 'When the tool''s owner deleted the tool; null for a tool that stands. Nothing writes it: no route deletes a tool. A tool that has it set is handed out by no route, and no button of it can be pressed.';
+COMMENT ON COLUMN anotools.deleted_at   IS 'When the tool''s owner deleted the tool; null for a tool that stands. Nothing writes it: /delete-anotool deletes a tool''s row at once and sets no moment. A tool that has it set is handed out by no route, and no button of it can be pressed.';
 COMMENT ON COLUMN anotools.shop_tool_id IS 'The tool of the anoShop that this tool was added from, by that tool''s id; null for every other tool. Nothing writes it and nothing reads it: this server has no anoShop.';
 
 CREATE TABLE IF NOT EXISTS anotool_buttons (
@@ -3419,7 +3426,7 @@ CREATE TABLE IF NOT EXISTS anotool_buttons (
   UNIQUE (tool_id, name)
 );
 
-COMMENT ON TABLE  anotool_buttons          IS 'The buttons of the anoTools, one row per button of a tool: which anoSkill the button calls, and with which settings. In the clear. No route writes a row. /get-anotool hands a pod the rows of its own tool, and /press-anotool-button reads the one row that a press names. No row is changed or deleted. It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anotool_buttons          IS 'The buttons of the anoTools, one row per button of a tool: which anoSkill the button calls, and with which settings. In the clear. No route writes a row. /get-anotool hands a pod the rows of its own tool, /press-anotool-button reads the one row that a press names, and /delete-anotool deletes the rows of a tool with the tool''s own row. No row is changed. It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anotool_buttons.tool_id  IS 'The tool whose button it is: anotools.tool_id.';
 COMMENT ON COLUMN anotool_buttons.position IS 'The row''s place among its tool''s rows, from 1. A tool has 20 at the most, and they are handed out in this order.';
 COMMENT ON COLUMN anotool_buttons.name     IS 'The name that the button carries in the tool''s page: 1 to 20 small letters, digits or underscores, the first a letter. A press names its button by it, and a tool has no two rows of one name (the UNIQUE).';
@@ -3440,13 +3447,106 @@ CREATE TABLE IF NOT EXISTS anotool_entries (
   UNIQUE (ends_at, entry_id)
 );
 
-COMMENT ON TABLE  anotool_entries            IS 'The entries of the anoTools, one row per entry: one thing that a tool saved at one press of a button. What the entry says is ciphertext under the tool''s key, which this server is handed with a press and writes nowhere, so it opens a row only during a press that carries the key. Whose entry it is, when it was saved and when it ends are in the clear. Written by /press-anotool-button, by the tool''s own pod: a button of the anoSkill save_entry writes a row, one of change_entries writes a row''s content anew or deletes rows, and one of find_entries reads the tool''s rows and opens them in memory. An entry is handed to nobody but its own pod, in the answer to a press. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anotool_entries            IS 'The entries of the anoTools, one row per entry: one thing that a tool saved at one press of a button. What the entry says is ciphertext under the tool''s key, which this server is handed with a press and writes nowhere, so it opens a row only during a press that carries the key. Whose entry it is, when it was saved and when it ends are in the clear. Written by /press-anotool-button, by the tool''s own pod: a button of the anoSkill save_entry writes a row, one of change_entries writes a row''s content anew or, for a delete, sets a row''s ends_at to that moment, one of find_entries reads the tool''s rows and opens them in memory, and one of make_keeper reads one row. A row whose ends_at has passed has ended: no route reads it, and the timer of the anoTools deletes it, after the file of its photo (src/anotools/anotools.timer.js). An entry is handed to nobody but its own pod, in the answer to a press. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anotool_entries.entry_id   IS 'The entry''s id: 32 random bytes that the pod''s wallet makes before it sends the press, so that an entry which is sent a second time is saved once. An id that another tool holds is refused.';
 COMMENT ON COLUMN anotool_entries.tool_id    IS 'The tool that saved the entry: anotools.tool_id. It is bound into the encryption of content, so a row that is moved to another tool does not open.';
 COMMENT ON COLUMN anotool_entries.anopod_id  IS 'The pod whose entry it is: the session that sent the press, never a value of the request. It is the pod of the entry''s tool.';
-COMMENT ON COLUMN anotool_entries.content    IS 'What the entry says: the JSON text { "values": { ... } }, the entry''s values by the names of the tool''s fields, encrypted with the tool''s key by AES-256-GCM. The bytes are a random iv of 12 bytes, the ciphertext and the tag of 16 bytes. Authenticated with them are the label masterpod/tool-entry/v1, a slash, the word content, the tool''s id and the entry''s id. The values are at most 8,000 bytes as JSON.';
-COMMENT ON COLUMN anotool_entries.numbers    IS 'The numbers that the model SigLIP 2 makes of an entry''s photo, encrypted with the tool''s key as content is, with the word numbers in the place of the word content. Null in every row: no route takes a photo into an entry, and nothing writes or reads this column.';
-COMMENT ON COLUMN anotool_entries.file_name  IS 'The name of the file of an entry''s photo. Null in every row: nothing writes or reads this column.';
-COMMENT ON COLUMN anotool_entries.size_bytes IS 'The lengths in bytes of the sizes of an entry''s photo. Null in every row: nothing writes or reads this column.';
+COMMENT ON COLUMN anotool_entries.content    IS 'What the entry says: the JSON text { "values": { ... } }, the entry''s values by the names of the tool''s fields, and for an entry with a photo { "values": { ... }, "photo": { ... } }, with the photo''s facts beside the values: the day and time it was taken, whether its file named them, the place, and the tags and the text that the AI server''s model wrote about it. Encrypted with the tool''s key by AES-256-GCM. The bytes are a random iv of 12 bytes, the ciphertext and the tag of 16 bytes. Authenticated with them are the label masterpod/tool-entry/v1, a slash, the word content, the tool''s id and the entry''s id. The values are at most 8,000 bytes as JSON.';
+COMMENT ON COLUMN anotool_entries.numbers    IS 'The 1,152 numbers that the model SigLIP 2 made of an entry''s photo, 4,608 bytes, encrypted with the tool''s key as content is, with the word numbers in the place of the word content. Written by a save that carries a photo, and opened during a press that searches the tool by a sentence or that makes the photo a keeper. Null for an entry without a photo.';
+COMMENT ON COLUMN anotool_entries.file_name  IS 'The name of the file of an entry''s photo, the same in the tools'' two buckets: the pod''s id, a slash, the tool''s id, a slash, the entry''s id, a hyphen and 8 random bytes that this server makes at each try, all in hex. The random bytes keep a second try from writing over or deleting the file of the first. In the clear. Written by a save that carries a photo; null for an entry without one.';
+COMMENT ON COLUMN anotool_entries.size_bytes IS 'The lengths in bytes of the encrypted sizes of an entry''s photo, in the order in which they lie in the file: the small picture, the 720-pixel picture and, in a tool that keeps the full photo, the full photo. An encrypted size is 1,629 bytes longer than its picture. In the clear: a size is read back from Cloudflare by them. Written by a save that carries a photo; null for an entry without one.';
 COMMENT ON COLUMN anotool_entries.saved_at   IS 'The moment of the save: when the row was written, by this server''s clock. Set by default and never changed, also when the entry''s values are changed. A tool''s entries are read in this order, and a filter by the day of the save goes by it.';
-COMMENT ON COLUMN anotool_entries.ends_at    IS 'The moment at which the entry ends: one year after saved_at for an entry of a tool that keeps one year (anotools.keeps), null for an entry of a tool with no end. Set when the row is written, never changed. Nothing reads it, and nothing deletes an entry at it.';
+COMMENT ON COLUMN anotool_entries.ends_at    IS 'The moment at which the entry ends: one year after saved_at for an entry of a tool that keeps one year (anotools.keeps), null for an entry of a tool with no end. A member''s delete and the delete of the entry''s tool set it to the moment of the delete. An entry whose ends_at has passed has ended: every read of a tool leaves it out, and the timer of the anoTools deletes its row, after the file of its photo.';
+
+-- ---------------------------------------------------------------------------
+-- The block of the anoTools' photos: the photo of an entry, the entries
+-- that have ended and the timer that deletes them, in two new tables. It
+-- alters no table by a statement of its own. The design is in
+-- forclaude/anotools-plan-2.md.
+--
+-- An entry of an anoTool can hold one photo. The wallet sends it with
+-- the press that saves the entry, in two or three sizes. This server has
+-- each size drawn again by the redraw server and has the AI server's two
+-- models work on the middle size, as for a keeper. Then it encrypts each
+-- redrawn size to the anoPod's own public key and writes them as one
+-- file to two buckets of the tools' own, one at Cloudflare and one at
+-- Google. No picture is stored here. The entry's row, which the
+-- anoTools block made with the columns for it, holds the file's name and
+-- the lengths of the sizes in the clear, and, encrypted with the tool's
+-- key, the photo's day and place, the model's words and SigLIP 2's
+-- numbers.
+--
+-- An entry has ended when the moment in its ends_at has passed. Three
+-- things make that so: a member's delete and /delete-anotool, which set
+-- the moment to now, and the year of a tool that keeps one year. From
+-- that moment no route reads the entry. Its row is deleted by the timer
+-- of the anoTools (src/anotools/anotools.timer.js), which runs once a
+-- minute on every masterpod: it takes ended entries, deletes the file of
+-- each at Cloudflare and then at Google, and then the row.
+--
+-- anotool_photo_saves is one row for each photo that a pod saved into a
+-- tool, written in the transaction that writes the entry's row. An
+-- anoPod saves ANOTOOLS_PHOTOS_PER_DAY photos into its tools in any 24
+-- hours, counted from these rows. The count cannot come from the
+-- entries' own rows: a deleted entry's row is gone within a minute, and
+-- a pod would get its photos back by deleting. The timer deletes a row
+-- here when it is older than 24 hours.
+--
+-- anotool_timer is one row, written once, by this block's first run on a
+-- database: the moment up to which the timer has looked for entries that
+-- come within 30 days of their end. A tick of the timer takes the row,
+-- writes one notification of the kind anotoolEntriesEnding for each tool
+-- of which an entry came within 30 days of its end since that moment,
+-- unless the tool's pod has one about that tool already, and sets the
+-- row to now. A masterpod that finds the row held by another does
+-- nothing, so three masterpods that tick at the same moment write a
+-- notification once. The INSERT below finds the row there at every later
+-- run and writes nothing.
+--
+-- The notifications check is widened by that one kind, in the one
+-- drop-and-add above and in the CREATE TABLE.
+--
+-- What these tables do not have, and why: no index by a statement of its
+-- own, no trigger and no updated_at. Each of those would make this file
+-- lock the table against writers at every update. The indexes are made
+-- with the tables, by the primary keys and by the UNIQUE.
+-- anotool_photo_saves (anopod_id, saved_at, entry_id) is the count of a
+-- pod's last 24 hours; anotool_photo_saves (saved_at, entry_id) is the
+-- rows that are older than 24 hours.
+--
+-- The code of before this block reads neither of the two tables, so it
+-- runs on a database that has the block. The code of this block reads
+-- anotool_timer at every tick of its timer and anotool_photo_saves at
+-- every save that carries a photo, so the block goes onto a database
+-- before that code runs. Stand-alone: no foreign keys. Idempotent: IF
+-- NOT EXISTS, and one INSERT that writes nothing the second time.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS anotool_photo_saves (
+  anopod_id BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  saved_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  entry_id  BYTEA       NOT NULL CHECK (octet_length(entry_id) = 32),
+  PRIMARY KEY (anopod_id, saved_at, entry_id),
+  UNIQUE (saved_at, entry_id)
+);
+
+COMMENT ON TABLE  anotool_photo_saves           IS 'The photos that pods saved into their anoTools in the last 24 hours, one row per photo. Written by /press-anotool-button, by a save that carries a photo, in the transaction that writes the entry''s row. A pod saves ANOTOOLS_PHOTOS_PER_DAY photos into its tools in any 24 hours, counted from these rows and not from the entries'' own, so that a photo still counts after its entry is deleted. In the clear; handed to nobody. No row is changed. The timer of the anoTools deletes a row when it is older than 24 hours. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anotool_photo_saves.anopod_id IS 'The pod that saved the photo: the session that sent the press, never a value of the request.';
+COMMENT ON COLUMN anotool_photo_saves.saved_at  IS 'When the photo was saved: the moment of its entry''s save, by this server''s clock. Set when the row is written, never changed. The 24 hours are counted from it.';
+COMMENT ON COLUMN anotool_photo_saves.entry_id  IS 'The entry that the photo was saved with: anotool_entries.entry_id. The entry''s row can be gone while this row is still there.';
+
+CREATE TABLE IF NOT EXISTS anotool_timer (
+  only_row   BOOLEAN     PRIMARY KEY DEFAULT true CHECK (only_row),
+  told_until TIMESTAMPTZ NOT NULL
+);
+
+-- Written once. With the row there, the SELECT hands out no row, and
+-- nothing is written.
+INSERT INTO anotool_timer (told_until)
+SELECT now()
+ WHERE NOT EXISTS (SELECT 1 FROM anotool_timer)
+ON CONFLICT (only_row) DO NOTHING;
+
+COMMENT ON TABLE  anotool_timer            IS 'The timer of the anoTools: one row, written once, by the first run of db/schema.sql that has this table. The timer takes the row at each tick, with a lock that waits for nobody, so of the masterpods that tick at the same moment one looks for the tools whose entries come within 30 days of their end and writes their notifications. Handed to nobody.';
+COMMENT ON COLUMN anotool_timer.only_row   IS 'Always true, and the primary key: the table holds one row.';
+COMMENT ON COLUMN anotool_timer.told_until IS 'The moment up to which the timer has looked for entries that come within 30 days of their end: the moment of the first run of db/schema.sql that has this table, and then of the last tick that looked. A tick tells the entries whose ends_at lies after this moment plus 30 days and no later than its own moment plus 30 days.';

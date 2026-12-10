@@ -11,13 +11,15 @@ const MAX_LIMIT = 500;
 const MAX_MARK = 500;
 
 /**
- * The thirty-four kinds of a notification: the names in the check on
+ * The thirty-five kinds of a notification: the names in the check on
  * notifications.kind (db/schema.sql; spec section 6). `kinds` of
  * /list-notifications takes these names and no other. Three are a
  * business pod's (spec section 39), four are the business sites' (spec
  * section 41), three are the personal sites' (spec section 43), two are
- * those of the comments under a site's post (spec section 44), and the
- * last one is that of a payment on a business site (spec section 45).
+ * those of the comments under a site's post (spec section 44), one is
+ * that of a payment on a business site (spec section 45), and the last
+ * one is that of the entries of an anoTool that come within 30 days of
+ * their end (src/anotools/anotools.timer.js).
  */
 const KINDS = [
   'vouchRequest', 'vouchApproved', 'vouchDeclined', 'vouched',
@@ -33,6 +35,7 @@ const KINDS = [
   'siteFollowRequest', 'siteFollowApproved', 'siteFollowRejected',
   'sitePostCommented', 'siteCommentAnswered',
   'sitePaymentReceived',
+  'anotoolEntriesEnding',
 ];
 
 /** True when a body names a field: the value is there and not null. */
@@ -45,7 +48,7 @@ function isNumberFrom(value, min) {
   return Number.isSafeInteger(value) && value >= min;
 }
 
-/** True for the `kinds` of /list-notifications: a list of 1 to 34 of the kinds, each of them once. */
+/** True for the `kinds` of /list-notifications: a list of 1 to 35 of the kinds, each of them once. */
 function areKinds(value) {
   return (
     Array.isArray(value) &&

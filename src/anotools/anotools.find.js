@@ -2,22 +2,25 @@ import { toHex } from '../util/ids.js';
 import { isObject } from '../util/is-object.js';
 import { ok, refuse } from '../util/result.js';
 import { findEntries, readEntries } from './anotools.queries.js';
+import { isSentence, searchBySentence } from './anotools.search.js';
 import { TEXT_MAX_CHARS, WRONG_KEY, decimalsOf, fold, handedOut, isDay, isNumber, isTag, isText, millionths, numberText, openContent, valueOf, valuesIn } from './anotools.values.js';
 
 /**
  * "Find entries", the anoSkill find_entries: a filter over one tool's
- * entries, an order, a count, sums, and one page of 30.
+ * entries, an order, a count, sums, and one page of 30. And, when the
+ * filter holds a sentence, the search of the tool's photos by that
+ * sentence, which is in anotools.search.js.
  *
  * What an entry says is ciphertext in its row, so the database can
- * neither filter nor sort. This server reads all rows of the tool, a
- * thousand at a time, opens each with the tool's key that the press
- * carried, and does the work in its own memory. Of an entry that passes
- * the filter it keeps only its id, the moment of its save, the value
- * that the list is put in order by, and what the sums and the counts
- * need. Then it puts the found entries in order, reads the 30 of the
- * page again by their ids, and answers with those. It does so at every
- * press, also for the next 30 of the same list: nothing of a press stays
- * in this server.
+ * neither filter nor sort. This server reads all rows of the tool that
+ * have not ended, a thousand at a time, opens each with the tool's key
+ * that the press carried, and does the work in its own memory. Of an
+ * entry that passes the filter it keeps only its id, the moment of its
+ * save, the value that the list is put in order by, and what the sums
+ * and the counts need. Then it puts the found entries in order, reads
+ * the 30 of the page again by their ids, and answers with those. It
+ * does so at every press, also for the next 30 of the same list: nothing
+ * of a press stays in this server.
  */
 
 /** How many entries one answer holds. */
@@ -28,6 +31,9 @@ const ROWS_AT_A_TIME = 1000;
 
 /** The name of a filter box: a field's name, which has 20 characters at the most, with _min or _max after it or without. */
 const BOX = /^[a-z][a-z0-9_]{0,23}$/;
+
+/** The filter box that holds a sentence to search the tool's photos by. No field of a tool has this name. */
+const SENTENCE = 'sentence';
 
 /** A moment on the wire, as JavaScript writes one: YYYY-MM-DDTHH:MM:SS.sssZ. */
 const MOMENT = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/;
@@ -198,9 +204,9 @@ function kindsOf(field, value) {
 
 /**
  * A press of a button of the anoSkill find_entries. `press` is { tool,
- * settings, key, body }: the tool, the ten settings of the button's row,
- * the tool's key, and the press's body, of which this anoSkill takes
- * { filter, offset, kinds }:
+ * settings, key, body, left }: the tool, the ten settings of the
+ * button's row, the tool's key, the press's body, and the press's
+ * clock. Of the body this anoSkill takes { filter, offset, kinds }:
  *
  *   filter  the boxes of the list's filter form that the member filled
  *           in, each a text by the box's name; an empty object for no
@@ -211,13 +217,14 @@ function kindsOf(field, value) {
  *           counts, each once; an empty list for none
  *
  * 200 { entries, found, sums, kinds, more }: `entries` is the page, at
- * most 30, each { entryId, savedAt, values }; `found` is how many
- * entries passed the filter in all; `sums` holds for every field of the
- * kind number the sum over all found entries, a number as text with as
- * many digits after the point as the found entry with the most; `kinds`
- * holds for each named field how many different values the found
- * entries have; `more` says whether entries are left after this page.
- * The refusals, in the order of the checks:
+ * most 30, each { entryId, savedAt, values, photo }, `photo` saying
+ * whether the entry has a photo; `found` is how many entries passed the
+ * filter in all; `sums` holds for every field of the kind number the sum
+ * over all found entries, a number as text with as many digits after
+ * the point as the found entry with the most; `kinds` holds for each
+ * named field how many different values the found entries have; `more`
+ * says whether entries are left after this page. The refusals, in the
+ * order of the checks:
  *
  *   400 invalid filter         no object, or a box whose name has not the
  *                              form of one or whose value is no text
@@ -228,22 +235,40 @@ function kindsOf(field, value) {
  *   409 wrong tool key         an entry of the tool does not open with
  *                              the key
  *
+ * A filter whose box `sentence` holds more than spaces makes the press
+ * a search by a sentence: the tool's photos are searched by what they
+ * show. Such a press carries `today` or `search` beside the filter, and
+ * its `offset` and `kinds` are not read. The filter's other boxes are
+ * held against the tool's fields as above and narrow the search; a
+ * sentence of more than 1,000 characters is 400 invalid filter:
+ * sentence. Then searchBySentence (anotools.search.js) does the search
+ * and says what is answered. The order of the button's row is not used
+ * by it.
+ *
  * A sum is exact: amounts are added as whole millionths, never as
  * floating numbers. An entry that another press deleted between the two
  * reads is left out of the page.
  */
-export async function findEntriesOf({ tool, settings, key, body }) {
+export async function findEntriesOf({ tool, settings, key, body, left }) {
   const { filter, offset, kinds } = body;
   if (!isObject(filter) || !Object.entries(filter).every(([name, text]) => BOX.test(name) && typeof text === 'string')) return refuse(400, 'invalid filter');
-  if (!Number.isSafeInteger(offset) || offset < 0) return refuse(400, 'invalid offset');
+  const bySentence = Object.hasOwn(filter, SENTENCE) && filter[SENTENCE].trim() !== '';
   const fieldByName = new Map(tool.fields.map((field) => [field.name, field]));
-  if (!Array.isArray(kinds) || !kinds.every((name) => typeof name === 'string' && fieldByName.has(name)) || new Set(kinds).size !== kinds.length) return refuse(400, 'invalid kinds');
+  if (!bySentence) {
+    if (!Number.isSafeInteger(offset) || offset < 0) return refuse(400, 'invalid offset');
+    if (!Array.isArray(kinds) || !kinds.every((name) => typeof name === 'string' && fieldByName.has(name)) || new Set(kinds).size !== kinds.length) return refuse(400, 'invalid kinds');
+  }
   const tests = [];
   for (const [name, text] of Object.entries(filter)) {
+    if (bySentence && name === SENTENCE) {
+      if (!isSentence(text.trim())) return refuse(400, `invalid filter: ${name}`);
+      continue;
+    }
     const test = testOf(fieldByName, name, text);
     if (test === null) return refuse(400, `invalid filter: ${name}`);
     tests.push(test);
   }
+  if (bySentence) return searchBySentence({ tool, key, body, sentence: filter[SENTENCE].trim(), tests, left });
   const order = orderOf(tool.fields, settings);
   const sums = tool.fields.filter((field) => field.kind === 'number').map((field) => ({ field, total: 0n, decimals: 0 }));
   const counts = kinds.map((name) => ({ field: fieldByName.get(name), seen: new Set() }));
@@ -284,7 +309,7 @@ export async function findEntriesOf({ tool, settings, key, body }) {
     if (row === undefined) continue;
     const said = openContent(key, tool.toolId, row.entryId, row.content);
     if (said === null) return refuse(409, WRONG_KEY);
-    entries.push({ entryId: toHex(row.entryId), savedAt: row.savedAt.toISOString(), values: handedOut(tool.fields, valuesIn(said)) });
+    entries.push({ entryId: toHex(row.entryId), savedAt: row.savedAt.toISOString(), values: handedOut(tool.fields, valuesIn(said)), photo: row.hasPhoto });
   }
   return ok(200, {
     entries,

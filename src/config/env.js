@@ -285,6 +285,84 @@ function readKeepers() {
   });
 }
 
+/** The seven settings of the two buckets of the anoTools' photos, in the order in which a missing one is named. */
+const ANOTOOL_BUCKET_SETTINGS = Object.freeze([
+  'ANOTOOLS_R2_ENDPOINT',
+  'ANOTOOLS_R2_BUCKET',
+  'ANOTOOLS_R2_ACCESS_KEY_ID',
+  'ANOTOOLS_R2_SECRET_ACCESS_KEY',
+  'ANOTOOLS_GOOGLE_BUCKET',
+  'ANOTOOLS_GOOGLE_ACCESS_ID',
+  'ANOTOOLS_GOOGLE_SECRET',
+]);
+
+/**
+ * The settings of the anoTools (src/anotools/): the small apps that a
+ * member has in their anoPod. Two numbers, each with a default: how many
+ * entries one tool holds at the most, and how many photos an anoPod
+ * saves into its tools in any 24 hours.
+ *
+ * And the two buckets that the file of a tool's photo is written to: one
+ * at Cloudflare (its address, the bucket's name, and this server's key
+ * for it, an id and a secret) and one at Google (the bucket's name and
+ * this server's key for it, an id and a secret; Google's address is a
+ * constant of src/anotools/anotools.buckets.js). They are buckets of
+ * their own, not the keepers', and Cloudflare's address is a setting of
+ * its own too, so that no setting of the keepers has a second job. The
+ * seven go together: with all of them the buckets are set, with none of
+ * them a tool's photos are off, and with only some of them the boot
+ * stops and names the ones that are missing. An error names a variable
+ * and never its value.
+ *
+ * The forms are those of the keepers' seven: Cloudflare's address is
+ * https://, a host and maybe a port, with no path, and a trailing slash
+ * is dropped; a bucket's name is 3 to 63 small letters, digits, dots,
+ * hyphens and underscores; an id and a secret are taken as they stand
+ * when they hold no space and no character outside the plain ones of a
+ * keyboard.
+ */
+function readAnotools() {
+  const entriesPerTool = optionalInteger('ANOTOOLS_ENTRIES_PER_TOOL', 10_000);
+  const photosPerDay = optionalInteger('ANOTOOLS_PHOTOS_PER_DAY', 100);
+  const values = Object.fromEntries(ANOTOOL_BUCKET_SETTINGS.map((name) => [name, optionalText(name)]));
+  const missing = ANOTOOL_BUCKET_SETTINGS.filter((name) => values[name] === null);
+  if (missing.length === ANOTOOL_BUCKET_SETTINGS.length) return Object.freeze({ entriesPerTool, photosPerDay, r2: null, google: null });
+  if (missing.length > 0) {
+    throw new Error(`${missing.join(', ')}: missing. The seven settings of the buckets of the anoTools' photos go together: set all of them or none`);
+  }
+  const endpoint = values.ANOTOOLS_R2_ENDPOINT.replace(/\/+$/, '');
+  const wrongEndpoint = new Error('ANOTOOLS_R2_ENDPOINT must be https://, a host and maybe a port, with no path');
+  if (!/^https:\/\/[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$/.test(endpoint)) throw wrongEndpoint;
+  try {
+    if (new URL(endpoint).port === '0') throw wrongEndpoint;
+  } catch {
+    throw wrongEndpoint;
+  }
+  for (const name of ['ANOTOOLS_R2_BUCKET', 'ANOTOOLS_GOOGLE_BUCKET']) {
+    if (!/^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$/.test(values[name])) {
+      throw new Error(`${name} must be a bucket's name: 3 to 63 small letters, digits, dots, hyphens and underscores`);
+    }
+  }
+  for (const name of ['ANOTOOLS_R2_ACCESS_KEY_ID', 'ANOTOOLS_R2_SECRET_ACCESS_KEY', 'ANOTOOLS_GOOGLE_ACCESS_ID', 'ANOTOOLS_GOOGLE_SECRET']) {
+    if (!/^[\x21-\x7e]{1,512}$/.test(values[name])) throw new Error(`${name} must hold no space and only plain characters`);
+  }
+  return Object.freeze({
+    entriesPerTool,
+    photosPerDay,
+    r2: Object.freeze({
+      endpoint,
+      bucket: values.ANOTOOLS_R2_BUCKET,
+      accessKeyId: values.ANOTOOLS_R2_ACCESS_KEY_ID,
+      secretAccessKey: values.ANOTOOLS_R2_SECRET_ACCESS_KEY,
+    }),
+    google: Object.freeze({
+      bucket: values.ANOTOOLS_GOOGLE_BUCKET,
+      accessKeyId: values.ANOTOOLS_GOOGLE_ACCESS_ID,
+      secretAccessKey: values.ANOTOOLS_GOOGLE_SECRET,
+    }),
+  });
+}
+
 export const env = Object.freeze({
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT) || 3100,
@@ -417,8 +495,11 @@ export const env = Object.freeze({
   keepers: readKeepers(),
 
   // The anoTools (src/anotools/): how many entries one tool holds at the
-  // most. A save into a tool that has that many is refused.
-  anotools: Object.freeze({
-    entriesPerTool: optionalInteger('ANOTOOLS_ENTRIES_PER_TOOL', 10_000),
-  }),
+  // most, and how many photos an anoPod saves into its tools in any 24
+  // hours: a save past either is refused. And the two buckets that the
+  // file of a tool's photo is written to, at Cloudflare and at Google,
+  // each with this server's key for it. All seven bucket settings set,
+  // and the image scanner on: a tool's photos are on. None of the seven
+  // set: they are off, and everything else of the anoTools works.
+  anotools: readAnotools(),
 });
