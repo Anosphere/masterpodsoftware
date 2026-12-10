@@ -3322,3 +3322,131 @@ COMMENT ON COLUMN keeper_tags.keeper_id IS 'The keeper that carries the tag: kee
 COMMENT ON COLUMN keeper_tags.anopod_id IS 'The pod whose keeper it is, as on the keeper''s own row: a pod''s tags are read by it.';
 COMMENT ON COLUMN keeper_tags.position  IS 'The tag''s place among its keeper''s tags, from 1, in the order the wallet sent them. A keeper has 10 at the most.';
 COMMENT ON COLUMN keeper_tags.tag       IS 'The tag as the member typed it: 1 to 40 characters, with no space around it. A keeper carries a tag once (the UNIQUE).';
+
+-- ---------------------------------------------------------------------------
+-- The anoTools block: the small apps that a member has in their anoPod, in
+-- three new tables. It alters no table. The design is in
+-- forclaude/anotools-plan-1.md.
+--
+-- An anoTool, or a tool, is one page of HTML and CSS with no script, and
+-- its buttons. Each button calls one anoSkill, such as "Save an entry",
+-- and this server does that work. An entry is one thing that a tool saved
+-- at one press of a button: one expense, one book, one card.
+--
+-- anotools is one row for each tool: whose it is, its title, icon and
+-- colour, its page as two texts, the fields that one entry of it holds,
+-- and its two settings. Everything in a row is in the clear.
+--
+-- anotool_buttons is one row for each button of a tool: the name that the
+-- button carries in the page, the anoSkill that it calls, and that
+-- anoSkill's settings. In the clear too.
+--
+-- anotool_entries is one row for each entry. What the entry says is
+-- encrypted with the tool's key: 32 bytes that the pod's wallet works out
+-- for that one tool, and that arrive in every signed request which reads
+-- or writes an entry. This server encrypts and opens with that key while
+-- the request runs and writes the key nowhere (src/crypto/tool-key.js),
+-- so what an entry says cannot be read from the database. Readable beside
+-- it are whose entry it is, when it was saved and when it ends.
+--
+-- No route writes a tool: anotools and anotool_buttons are read by this
+-- server and written by nothing in it. Five columns are written by
+-- nothing either and are null in every row: anotools.deleted_at and
+-- anotools.shop_tool_id, and the three columns of an entry's photo,
+-- anotool_entries.numbers, file_name and size_bytes. They are in the
+-- tables from the start, so that a table which holds rows is not altered
+-- on the day code begins to write them.
+--
+-- What these tables do not have, and why: no index by a statement of its
+-- own, no trigger and no updated_at. Each of those would make this file
+-- lock the table against writers at every update. The indexes are made
+-- with the tables, by the primary keys and by the UNIQUEs. An id stands
+-- last in three of the UNIQUEs, so none of those refuses a row that the
+-- primary key takes. anotools (anopod_id, created_at, tool_id) is a pod's
+-- tools in the order in which they were made; anotool_buttons (tool_id,
+-- name) is the button that a press names, and no tool has two buttons of
+-- one name; anotool_entries (tool_id, saved_at, entry_id) is a tool's
+-- entries in the order in which they were saved, which is how a search of
+-- a tool reads them and how they are counted; anotool_entries (ends_at,
+-- entry_id) is the entries by the moment at which they end.
+--
+-- The code of before this block reads none of the three tables, so it
+-- runs on a database that has the block. The code of this block reads
+-- anotools at every one of its three routes, so the block goes onto a
+-- database before that code runs. Stand-alone: no foreign keys.
+-- Idempotent: IF NOT EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS anotools (
+  tool_id      BYTEA       PRIMARY KEY CHECK (octet_length(tool_id) = 32),
+  anopod_id    BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  title        TEXT        NOT NULL CHECK (char_length(title) BETWEEN 1 AND 40),
+  icon         TEXT        NOT NULL CHECK (icon ~ '^[a-z][a-z0-9_]{0,39}$'),
+  colour       TEXT        NOT NULL CHECK (colour ~ '^[a-z]{1,20}$'),
+  html         TEXT        NOT NULL CHECK (octet_length(html) BETWEEN 1 AND 20000),
+  css          TEXT        NOT NULL CHECK (octet_length(css) <= 20000),
+  fields       JSONB       NOT NULL CHECK (jsonb_typeof(fields) = 'array'),
+  keeps        TEXT        NOT NULL CHECK (keeps IN ('one_year', 'no_end')),
+  full_photo   BOOLEAN     NOT NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  deleted_at   TIMESTAMPTZ,
+  shop_tool_id BYTEA       CHECK (octet_length(shop_tool_id) = 32),
+  UNIQUE (anopod_id, created_at, tool_id)
+);
+
+COMMENT ON TABLE  anotools              IS 'The anoTools, one row per tool: a small app of a member''s own, which is one page of HTML and CSS with no script, and its buttons. Everything in a row is in the clear. No route writes a row. /list-anotools and /get-anotool hand a pod its own tools and nobody else''s, and /press-anotool-button does the work of one button of one. A tool whose deleted_at is set is handed out by none of the three. No row is changed or deleted. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anotools.tool_id      IS 'The tool''s id: 32 random bytes. The tool''s key, with which its entries are encrypted, belongs to this id: the pod''s wallet works the key out for this one tool, and this server is handed it with a request and keeps it nowhere.';
+COMMENT ON COLUMN anotools.anopod_id    IS 'The pod whose tool it is. A personal anoPod; a business pod is handed no tool.';
+COMMENT ON COLUMN anotools.title        IS 'The tool''s name, as its owner reads it: 1 to 40 characters.';
+COMMENT ON COLUMN anotools.icon         IS 'The name of one of the wallet''s own icons, such as savings: small letters, digits and underscores. This server hands it out and does not read it.';
+COMMENT ON COLUMN anotools.colour       IS 'The colour of the square behind the tool''s icon, by its name, such as purple. This server hands it out and does not read it.';
+COMMENT ON COLUMN anotools.html         IS 'The tool''s page as HTML, 1 to 20,000 bytes. This server hands it to the tool''s own pod as it lies here and reads nothing in it.';
+COMMENT ON COLUMN anotools.css          IS 'The look of the tool''s page as CSS, at most 20,000 bytes; it can be empty. Handed out with the page.';
+COMMENT ON COLUMN anotools.fields       IS 'What one entry of the tool holds: a JSON list of fields, each { name, label, kind, choices }. name is what a value is kept under, label is what the member reads, kind is text, number, day, choice or tags, and choices is the list of a choice field''s choices, empty for every other kind. A press that saves or changes an entry is held against the fields, and a filter, an order, a sum and a count go by them.';
+COMMENT ON COLUMN anotools.keeps        IS 'How long the tool keeps what it saved: one_year or no_end. An entry of a tool that keeps one year gets its ends_at one year after it is saved; an entry of a tool with no end gets none.';
+COMMENT ON COLUMN anotools.full_photo   IS 'Whether the tool keeps each photo at full size too. This server hands it out and does not read it.';
+COMMENT ON COLUMN anotools.created_at   IS 'When the row was written, by this server''s clock. Set by default, never changed. A pod''s tools are handed out in this order, the oldest first.';
+COMMENT ON COLUMN anotools.deleted_at   IS 'When the tool''s owner deleted the tool; null for a tool that stands. Nothing writes it: no route deletes a tool. A tool that has it set is handed out by no route, and no button of it can be pressed.';
+COMMENT ON COLUMN anotools.shop_tool_id IS 'The tool of the anoShop that this tool was added from, by that tool''s id; null for every other tool. Nothing writes it and nothing reads it: this server has no anoShop.';
+
+CREATE TABLE IF NOT EXISTS anotool_buttons (
+  tool_id  BYTEA    NOT NULL CHECK (octet_length(tool_id) = 32),
+  position SMALLINT NOT NULL CHECK (position BETWEEN 1 AND 20),
+  name     TEXT     NOT NULL CHECK (name ~ '^[a-z][a-z0-9_]{0,19}$'),
+  skill    TEXT     NOT NULL CHECK (skill ~ '^[a-z][a-z0-9_]{0,39}$'),
+  settings JSONB    NOT NULL CHECK (jsonb_typeof(settings) = 'object'),
+  PRIMARY KEY (tool_id, position),
+  UNIQUE (tool_id, name)
+);
+
+COMMENT ON TABLE  anotool_buttons          IS 'The buttons of the anoTools, one row per button of a tool: which anoSkill the button calls, and with which settings. In the clear. No route writes a row. /get-anotool hands a pod the rows of its own tool, and /press-anotool-button reads the one row that a press names. No row is changed or deleted. It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anotool_buttons.tool_id  IS 'The tool whose button it is: anotools.tool_id.';
+COMMENT ON COLUMN anotool_buttons.position IS 'The row''s place among its tool''s rows, from 1. A tool has 20 at the most, and they are handed out in this order.';
+COMMENT ON COLUMN anotool_buttons.name     IS 'The name that the button carries in the tool''s page: 1 to 20 small letters, digits or underscores, the first a letter. A press names its button by it, and a tool has no two rows of one name (the UNIQUE).';
+COMMENT ON COLUMN anotool_buttons.skill    IS 'The anoSkill that the button calls, by its name in code, such as save_entry. /press-anotool-button runs save_entry, find_entries and change_entries, and answers 400 anoskill not built for a row of any other name.';
+COMMENT ON COLUMN anotool_buttons.settings IS 'The anoSkill''s settings for this button, a JSON object with ten keys: form, list, instruction, fills, answer, web_search, with_photo, sort_by, newest_first and delete. A key that the anoSkill does not use is null, an empty list or false. This server reads three of them: of a row that finds entries, sort_by (the field, or day for the moment of the save, that the found entries are put in order by) and newest_first (true turns the order round); of a row that changes entries, delete (true: the press deletes them). It hands all ten out with the tool.';
+
+CREATE TABLE IF NOT EXISTS anotool_entries (
+  entry_id   BYTEA       PRIMARY KEY CHECK (octet_length(entry_id) = 32),
+  tool_id    BYTEA       NOT NULL CHECK (octet_length(tool_id) = 32),
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  content    BYTEA       NOT NULL CHECK (octet_length(content) > 28),
+  numbers    BYTEA       CHECK (octet_length(numbers) > 28),
+  file_name  TEXT,
+  size_bytes INTEGER[],
+  saved_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ends_at    TIMESTAMPTZ,
+  UNIQUE (tool_id, saved_at, entry_id),
+  UNIQUE (ends_at, entry_id)
+);
+
+COMMENT ON TABLE  anotool_entries            IS 'The entries of the anoTools, one row per entry: one thing that a tool saved at one press of a button. What the entry says is ciphertext under the tool''s key, which this server is handed with a press and writes nowhere, so it opens a row only during a press that carries the key. Whose entry it is, when it was saved and when it ends are in the clear. Written by /press-anotool-button, by the tool''s own pod: a button of the anoSkill save_entry writes a row, one of change_entries writes a row''s content anew or deletes rows, and one of find_entries reads the tool''s rows and opens them in memory. An entry is handed to nobody but its own pod, in the answer to a press. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anotool_entries.entry_id   IS 'The entry''s id: 32 random bytes that the pod''s wallet makes before it sends the press, so that an entry which is sent a second time is saved once. An id that another tool holds is refused.';
+COMMENT ON COLUMN anotool_entries.tool_id    IS 'The tool that saved the entry: anotools.tool_id. It is bound into the encryption of content, so a row that is moved to another tool does not open.';
+COMMENT ON COLUMN anotool_entries.anopod_id  IS 'The pod whose entry it is: the session that sent the press, never a value of the request. It is the pod of the entry''s tool.';
+COMMENT ON COLUMN anotool_entries.content    IS 'What the entry says: the JSON text { "values": { ... } }, the entry''s values by the names of the tool''s fields, encrypted with the tool''s key by AES-256-GCM. The bytes are a random iv of 12 bytes, the ciphertext and the tag of 16 bytes. Authenticated with them are the label masterpod/tool-entry/v1, a slash, the word content, the tool''s id and the entry''s id. The values are at most 8,000 bytes as JSON.';
+COMMENT ON COLUMN anotool_entries.numbers    IS 'The numbers that the model SigLIP 2 makes of an entry''s photo, encrypted with the tool''s key as content is, with the word numbers in the place of the word content. Null in every row: no route takes a photo into an entry, and nothing writes or reads this column.';
+COMMENT ON COLUMN anotool_entries.file_name  IS 'The name of the file of an entry''s photo. Null in every row: nothing writes or reads this column.';
+COMMENT ON COLUMN anotool_entries.size_bytes IS 'The lengths in bytes of the sizes of an entry''s photo. Null in every row: nothing writes or reads this column.';
+COMMENT ON COLUMN anotool_entries.saved_at   IS 'The moment of the save: when the row was written, by this server''s clock. Set by default and never changed, also when the entry''s values are changed. A tool''s entries are read in this order, and a filter by the day of the save goes by it.';
+COMMENT ON COLUMN anotool_entries.ends_at    IS 'The moment at which the entry ends: one year after saved_at for an entry of a tool that keeps one year (anotools.keeps), null for an entry of a tool with no end. Set when the row is written, never changed. Nothing reads it, and nothing deletes an entry at it.';

@@ -4,6 +4,7 @@ import { alertsRouter } from './alerts/alerts.router.js';
 import { anoboxRouter } from './anobox/anobox.router.js';
 import { anopodsRouter } from './anopods/anopods.router.js';
 import { anosAccountsRouter } from './anos-accounts/anos-accounts.router.js';
+import { anotoolsRouter } from './anotools/anotools.router.js';
 import { attestingRouter } from './attesting/attesting.router.js';
 import { authRouter } from './auth/auth.router.js';
 import { breakGlassRouter } from './break-glass/break-glass.router.js';
@@ -72,6 +73,7 @@ export function createApp() {
   app.use(walletMemoryRouter); // owns the six wallet memory routes, /add-noted-transaction to /set-wallet-settings
   app.use(joyRouter); // owns Joy's three routes, /ask-joy, /get-joy-memory and /set-joy-memory
   app.use(keepersRouter); // owns the five routes of the keepers, /list-keeper-tags, /add-keeper, /list-keepers, /get-keeper and /search-keepers
+  app.use(anotoolsRouter); // owns the three routes of the anoTools, /list-anotools, /get-anotool and /press-anotool-button
   app.use(recoveryRouter); // owns /open-recovery-case, /unlock-recovery-pod, /get-recovery-pod
   app.use(attestingRouter); // owns the fourteen attestor routes, /list-attestors to /dismiss-attestor-case, and the person's /list-my-cases, /get-my-case, /share-lookup-id, /add-dispute-evidence
   app.use(breakGlassRouter); // owns the nine break-glass routes: the person's /file-break-glass-moves and /list-my-break-glass-moves, and the attestors' /list-break-glass-cases to /dismiss-break-glass-case

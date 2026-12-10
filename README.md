@@ -36,6 +36,10 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | A keeper's photo, in its three sizes | they arrive in the clear, are drawn again, and are then encrypted by this server to the pod's own key; the encrypted file lies at Cloudflare and at Google, and this server keeps no photo | the redraw server and the AI server, which keep nothing; the two companies hold the file, which only the pod opens; the pod itself |
 | What a keeper's row holds: the member's tags, the day and time the photo was taken, the place, the model's tags and text about the photo, and SigLIP 2's numbers | in the clear | the day and the tags to the pod itself; the place, the model's words and the numbers to nobody; at a search the tags and the model's words go to the AI server |
 | A search of a pod's keepers: the sentence that was typed | it passes through in the clear and is stored nowhere | Anthropic, with the pod's own tags and the phone's date; the AI server gets the English words, or the sentence as it was typed |
+| An anoTool, a small app of a member's own: its title, icon, page, fields and buttons with their instructions | in the clear | the pod itself |
+| What an entry of a tool says | it arrives in the clear, in a press that carries the tool's key; this server encrypts it with that key and writes ciphertext, which it cannot open without the key | the pod itself: this server opens it during a press that carries the key |
+| A tool's key | it arrives in a signed press, is used in memory for that press and is written nowhere | nobody |
+| Which tool and which pod an entry belongs to, when it was saved and when it ends | in the clear | nobody |
 | A business pod's kind and country | in the clear | the pod itself, the moderators and the attestors on its cases; every pod that has finished its setup once the business has a site |
 | A business pod's registration number and the personal anoPod of the person behind it | in the clear | the pod itself; the moderators while a request or a report is open; the moderators and the attestors on a case of the pod |
 | Until when a business pod's license is paid | in the clear | the pod itself; whether it is paid now, to every reader of its site; anybody can work the date out from the answers to the validators' question |
@@ -356,6 +360,14 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/get-keeper` | setup | One size of one of the caller's keepers, encrypted, as it lies in the keeper's file. |
 | `/search-keepers` | setup | A search of the caller's keepers by a typed sentence, which Anthropic translates; "Show more" reads the next rows. |
 
+### anotools/
+
+| Route | Level | What it does |
+| --- | --- | --- |
+| `/list-anotools` | setup | The caller's anoTools in the order in which they were made, each with its id, title, icon and colour. |
+| `/get-anotool` | setup | One anoTool of the caller's, whole: its title, icon and colour, its two settings, its fields, its buttons and its page. |
+| `/press-anotool-button` | setup | One press of a button of the caller's tool, with the tool's key: the button's anoSkill saves, finds, changes or deletes entries. |
+
 ### recovery/
 
 | Route | Level | What it does |
@@ -479,6 +491,9 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `joy_files` | one of the files that Joy reads with her tool: its name and its whole text, in the clear. |
 | `keepers` | one keeper, a photo that a pod keeps: the name of its encrypted file, the day and the place of the photo, and what the two models made of it. |
 | `keeper_tags` | one tag that a member put on one keeper, in the clear. |
+| `anotools` | one anoTool, a small app of a member's own: its title, icon and colour, its page as HTML and CSS, its fields and its two settings. |
+| `anotool_buttons` | one button of a tool: the name that it carries in the page, the anoSkill that it calls and that anoSkill's settings. |
+| `anotool_entries` | one entry that a tool saved: what it says as ciphertext under the tool's key, and whose it is, when it was saved and when it ends. |
 | `recovery_cases` | one recovery case: the lookup id, the pod that is recovered, the contact email and phone, and the status. |
 | `recovery_pods` | one case's recovery pod: the recovery passkey, its session, and the hybrid key that the bankers encrypt shares to. |
 | `recovery_shares` | one share that a keyholder posted to a case, as posted. |
@@ -587,6 +602,7 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `KEEPERS_GOOGLE_BUCKET` | none | The name of the keepers' bucket at Google, which holds a second copy of every file. |
 | `KEEPERS_GOOGLE_ACCESS_ID` | none | The id of this server's key for that bucket, which can only add a file. |
 | `KEEPERS_GOOGLE_SECRET` | none | That key's secret. |
+| `ANOTOOLS_ENTRIES_PER_TOOL` | `10000` | How many entries one anoTool holds at the most. |
 
 ## Genesis and appointments
 
@@ -638,6 +654,7 @@ src/
   wallet-memory/   what a wallet remembers for its pod: its notes on transactions and its settings
   joy/             Joy, the wallet's AI: her routes, the calls to Anthropic and to OpenAI, her memory, her pictures and her files
   keepers/         keepers, the photos that a pod keeps: saving, the list, the search, and the calls to the two servers, Anthropic and the two buckets
+  anotools/        anoTools, the small apps of a member's own: the list, one tool, a press of a button, and the three anoSkills that save, find and change entries
   recovery/        the recovery of a locked-out person: the case, its recovery pod, the moderators' part, the shares and the finish
   attesting/       the attestors' cases on assisted trades and on disputed escrows, and the person's part in them
   break-glass/     the break-glass moves of a recovery, and the attestors' sign-offs on them

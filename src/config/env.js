@@ -415,4 +415,10 @@ export const env = Object.freeze({
   // this server's key for it. All seven bucket settings set, and the image
   // scanner on: keepers are on. None of the seven set: keepers are off.
   keepers: readKeepers(),
+
+  // The anoTools (src/anotools/): how many entries one tool holds at the
+  // most. A save into a tool that has that many is refused.
+  anotools: Object.freeze({
+    entriesPerTool: optionalInteger('ANOTOOLS_ENTRIES_PER_TOOL', 10_000),
+  }),
 });
