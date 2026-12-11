@@ -305,9 +305,10 @@ const ANOTOOL_BUCKET_SETTINGS = Object.freeze([
 
 /**
  * The settings of the anoTools (src/anotools/): the small apps that a
- * member has in their anoPod. Two numbers, each with a default: how many
- * entries one tool holds at the most, and how many photos an anoPod
- * saves into its tools in any 24 hours.
+ * member has in their anoPod. Three numbers, each with a default: how
+ * many entries one tool holds at the most, how many documents one tool
+ * holds at the most, and how many photos an anoPod saves into its tools
+ * in any 24 hours. A picture of a tool's own counts among those photos.
  *
  * And the two buckets that the file of a tool's photo is written to: one
  * at Cloudflare (its address, the bucket's name, and this server's key
@@ -341,6 +342,7 @@ const ANOTOOL_BUCKET_SETTINGS = Object.freeze([
  */
 function readAnotools() {
   const entriesPerTool = optionalInteger('ANOTOOLS_ENTRIES_PER_TOOL', 10_000);
+  const documentsPerTool = optionalInteger('ANOTOOLS_DOCUMENTS_PER_TOOL', 200);
   const photosPerDay = optionalInteger('ANOTOOLS_PHOTOS_PER_DAY', 100);
   const asking = {
     smallQuestionsPerDay: optionalCount('ANOTOOLS_SMALL_QUESTIONS_PER_DAY', 200),
@@ -349,7 +351,7 @@ function readAnotools() {
   };
   const values = Object.fromEntries(ANOTOOL_BUCKET_SETTINGS.map((name) => [name, optionalText(name)]));
   const missing = ANOTOOL_BUCKET_SETTINGS.filter((name) => values[name] === null);
-  if (missing.length === ANOTOOL_BUCKET_SETTINGS.length) return Object.freeze({ entriesPerTool, photosPerDay, ...asking, r2: null, google: null });
+  if (missing.length === ANOTOOL_BUCKET_SETTINGS.length) return Object.freeze({ entriesPerTool, documentsPerTool, photosPerDay, ...asking, r2: null, google: null });
   if (missing.length > 0) {
     throw new Error(`${missing.join(', ')}: missing. The seven settings of the buckets of the anoTools' photos go together: set all of them or none`);
   }
@@ -371,6 +373,7 @@ function readAnotools() {
   }
   return Object.freeze({
     entriesPerTool,
+    documentsPerTool,
     photosPerDay,
     ...asking,
     r2: Object.freeze({
@@ -521,16 +524,20 @@ export const env = Object.freeze({
   // scanner on: keepers are on. None of the seven set: keepers are off.
   keepers: readKeepers(),
 
-  // The anoTools (src/anotools/): how many entries one tool holds at the
-  // most, and how many photos an anoPod saves into its tools in any 24
-  // hours: a save past either is refused. And the two buckets that the
-  // file of a tool's photo is written to, at Cloudflare and at Google,
-  // each with this server's key for it. All seven bucket settings set,
-  // and the image scanner on: a tool's photos are on. None of the seven
-  // set: they are off, and everything else of the anoTools works. And
-  // for a button that asks a model: how many questions an anoPod's tools
-  // ask the small model and the large model on one day (UTC), where 0
-  // switches that model off for tools, and OpenAI's model that is the
-  // large one.
+  // The anoTools (src/anotools/): how many entries and how many
+  // documents one tool holds at the most, and how many photos an anoPod
+  // saves into its tools in any 24 hours: a save past one of them is
+  // refused. And the two buckets that the file of a tool's photo, and of
+  // a picture of a tool's own, is written to, at Cloudflare and at
+  // Google, each with this server's key for it. All seven bucket
+  // settings set, and the image scanner on: a tool's photos are on. None
+  // of the seven set: they are off, and with them a picture of a tool's
+  // own and the Word file of a document that has a photo; everything
+  // else of the anoTools works. And for a button that asks a model: how
+  // many questions an anoPod's tools ask the small model and the large
+  // model on one day (UTC), where 0 switches that model off for tools,
+  // and OpenAI's model that is the large one. A document's Word file and
+  // the check of a new layout are made by the AI server, at the image
+  // scanner's address for it, and have no setting of their own.
   anotools: readAnotools(),
 });

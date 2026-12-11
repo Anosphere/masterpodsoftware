@@ -1,6 +1,18 @@
 import { CLOUDFLARE_MS, GOOGLE_MS, deleteFile } from './anotools.buckets.js';
 import { photosAreOn } from './anotools.photos.js';
-import { deleteEntryRows, deleteOldPhotoSaves, inTransaction, lockTimer, notifyEntriesEnding, setTimer, takeEnded, toolsNearTheirEnd } from './anotools.queries.js';
+import {
+  deleteEndedDocuments,
+  deleteEntryRows,
+  deleteOldPhotoSaves,
+  deletePictureRows,
+  inTransaction,
+  lockTimer,
+  notifyEntriesEnding,
+  setTimer,
+  takeEnded,
+  takeEndedPictures,
+  toolsNearTheirEnd,
+} from './anotools.queries.js';
 
 /**
  * The timer of the anoTools, in the shape of
@@ -16,7 +28,9 @@ import { deleteEntryRows, deleteOldPhotoSaves, inTransaction, lockTimer, notifyE
  * finds the entry, so it is gone for the member at once. Its row, and
  * the file of its photo in the two buckets, are still there, and no
  * record may hang on whose page is open. So once a minute this server
- * takes the ended entries and deletes them. A tick does three things.
+ * takes the ended entries and deletes them. It deletes the documents
+ * that have ended and the ended pictures of the tools' own the same
+ * way. A tick does five things.
  *
  * 1. The ended entries, in rounds. A round takes up to ROUND_SIZE of
  * them, the longest ended first, in one transaction that holds their
@@ -35,7 +49,20 @@ import { deleteEntryRows, deleteOldPhotoSaves, inTransaction, lockTimer, notifyE
  * last. While a tool's photos are off, only the ended entries that have
  * no photo are taken.
  *
- * 2. The notification. A pod is told once for a tool, when the tool's
+ * 2. The ended documents. A document of a tool that keeps one year ends
+ * one year after it was made, and from that moment no read finds it.
+ * Its row is deleted here, with one statement for all of them. A
+ * document has no file. A member's delete and the delete of a tool
+ * delete a document's row at once, so they leave nothing for the timer.
+ *
+ * 3. The ended pictures of the tools' own, in rounds, as the ended
+ * entries that have a photo: a picture has ended when another upload
+ * took its place under the same name or its tool was deleted. A round
+ * takes up to ROUND_SIZE of them, deletes each one's file at Cloudflare
+ * and then at Google, and then the rows of the ones whose file is gone.
+ * While a tool's photos are off, no picture is taken.
+ *
+ * 4. The notification. A pod is told once for a tool, when the tool's
  * first entries come within 30 days of their end: one notification of
  * the kind anotoolEntriesEnding, about that tool. The table
  * anotool_timer has one row with one moment, up to which the timer has
@@ -46,14 +73,15 @@ import { deleteEntryRows, deleteOldPhotoSaves, inTransaction, lockTimer, notifyE
  * for each tool among them the notification for the tool's pod, unless
  * that pod has one about that tool already, read or unread, and sets
  * the row to now. An entry that was deleted is never told: its end
- * lies in the past. An entry with no end is never told.
+ * lies in the past. An entry with no end is never told. No
+ * notification is written for a document.
  *
- * 3. The day's count. The rows of anotool_photo_saves that are older
+ * 5. The day's count. The rows of anotool_photo_saves that are older
  * than 24 hours are deleted: no count reads them any more.
  *
  * Three masterpods run the timer at once on prod1, prod2 and prod3. One
  * tick at a time in a process: a tick that comes while one is under way
- * does nothing. Each of the three things is tried by itself: one that
+ * does nothing. Each of the five things is tried by itself: one that
  * throws logs the error and the others run, and so does the next tick.
  *
  * The log gets one line for a tick that deleted or told something, with
@@ -65,14 +93,14 @@ import { deleteEntryRows, deleteOldPhotoSaves, inTransaction, lockTimer, notifyE
 /** How often the timer ticks, in milliseconds. */
 const TIMER_EVERY_MS = 60_000;
 
-/** How many rounds one tick makes at most, and how many ended entries one round takes. */
+/** How many rounds one tick makes at most, of the ended entries and of the ended pictures each, and how many of them one round takes. */
 const ROUNDS = 10;
 const ROUND_SIZE = 50;
 
 let timer = null;
 let ticking = false;
 
-/** Deletes one ended entry's file, at Cloudflare and then at Google: true when it is gone at both, or the entry has none. */
+/** Deletes one ended entry's file, or one ended picture's, at Cloudflare and then at Google: true when it is gone at both, or the entry has none. */
 async function fileGone(entry) {
   if (entry.fileName === null) return true;
   if (!(await deleteFile('cloudflare', entry.fileName, CLOUDFLARE_MS))) return false;
@@ -81,12 +109,13 @@ async function fileGone(entry) {
 
 /**
  * One round of the ended entries: { taken, deleted }, how many entries
- * it took and how many of their rows it deleted. Its transaction, and
- * the one of the notification below, is one whose client listens for
- * the loss of its connection (inTransaction, anotools.queries.js): a
- * tick's first statement to the database is a BEGIN, also in the minute
- * after the database went away, and a round holds its rows while the
- * two buckets are asked, for seconds.
+ * it took and how many of their rows it deleted. Its transaction, the
+ * one of a round of the ended pictures and the one of the notification
+ * below are each one whose client listens for the loss of its
+ * connection (inTransaction, anotools.queries.js): a tick's first
+ * statement to the database is a BEGIN, also in the minute after the
+ * database went away, and a round holds its rows while the two buckets
+ * are asked, for seconds.
  */
 async function round(withFiles) {
   return inTransaction(async (client) => {
@@ -109,7 +138,29 @@ async function deleteEnded() {
   return deleted;
 }
 
-/** 2. The notification. Returns how many were written; 0 also when another masterpod held the timer's row. */
+/** One round of the ended pictures of the tools' own: { taken, deleted }, how many pictures it took and how many of their rows it deleted. A picture whose file could not be deleted keeps its row and is taken again by a later tick. */
+async function pictureRound() {
+  return inTransaction(async (client) => {
+    const pictures = await takeEndedPictures(client, ROUND_SIZE);
+    const gone = await Promise.all(pictures.map(fileGone));
+    const deleted = await deletePictureRows(client, pictures.filter((_, index) => gone[index]).map((picture) => picture.pictureId));
+    return { taken: pictures.length, deleted };
+  });
+}
+
+/** 3. The ended pictures of the tools' own: the rounds. Returns how many rows were deleted; 0 while a tool's photos are off. */
+async function deleteEndedPictures() {
+  if (!photosAreOn()) return 0;
+  let deleted = 0;
+  for (let n = 0; n < ROUNDS; n += 1) {
+    const one = await pictureRound();
+    deleted += one.deleted;
+    if (one.taken < ROUND_SIZE || one.deleted < one.taken) break;
+  }
+  return deleted;
+}
+
+/** 4. The notification. Returns how many were written; 0 also when another masterpod held the timer's row. */
 async function tell() {
   return inTransaction(async (client) => {
     const toldUntil = await lockTimer(client);
@@ -123,7 +174,7 @@ async function tell() {
   });
 }
 
-/** One of a tick's three things: what it returns, or 0 after one line in the log when it throws. The line holds PostgreSQL's code for the error, or the error's name, and never its words. */
+/** One of a tick's five things: what it returns, or 0 after one line in the log when it throws. The line holds PostgreSQL's code for the error, or the error's name, and never its words. */
 async function attempt(which, run) {
   try {
     return await run();
@@ -134,22 +185,25 @@ async function attempt(which, run) {
 }
 
 /**
- * One tick: the ended entries, the notification, the day's count.
- * Returns { deleted, told, swept }: how many entries' rows were deleted,
- * how many notifications were written, and how many rows of the day's
- * count were deleted; all 0 for a tick that came while one was under
- * way. Never throws.
+ * One tick: the ended entries, the ended documents, the ended pictures,
+ * the notification, the day's count. Returns { deleted, documents,
+ * pictures, told, swept }: how many entries' rows, documents' rows and
+ * pictures' rows were deleted, how many notifications were written, and
+ * how many rows of the day's count were deleted; all 0 for a tick that
+ * came while one was under way. Never throws.
  */
 export async function tick() {
-  const done = { deleted: 0, told: 0, swept: 0 };
+  const done = { deleted: 0, documents: 0, pictures: 0, told: 0, swept: 0 };
   if (ticking) return done;
   ticking = true;
   try {
     done.deleted = await attempt('the ended entries', deleteEnded);
+    done.documents = await attempt('the ended documents', deleteEndedDocuments);
+    done.pictures = await attempt('the ended pictures', deleteEndedPictures);
     done.told = await attempt('the notification', tell);
     done.swept = await attempt("the day's count", deleteOldPhotoSaves);
-    if (done.deleted > 0 || done.told > 0) {
-      console.log(`anotools timer: ${done.deleted} ended entries deleted, ${done.told} notifications written, ${done.swept} rows of the day's count deleted`);
+    if (done.deleted > 0 || done.documents > 0 || done.pictures > 0 || done.told > 0) {
+      console.log(`anotools timer: ${done.deleted} ended entries deleted, ${done.documents} ended documents deleted, ${done.pictures} ended pictures deleted, ${done.told} notifications written, ${done.swept} rows of the day's count deleted`);
     }
   } finally {
     ticking = false;

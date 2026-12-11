@@ -53,11 +53,21 @@ import { findEntryFiles, findToolForPress } from './anotools.queries.js';
  * with it, by the timer (anotools.timer.js), and no press puts another
  * photo into an entry.
  *
+ * A picture of a tool's own, such as a logo (anotools.pictures.js), goes
+ * the same way in its two sizes, without the AI server: what the two
+ * share is here. The check of one size (decodePicture), the redraw of
+ * the sizes (redrawSizes), and their encryption and the two writes
+ * (writeSizes), which take the picture's id in the place of the entry's
+ * id.
+ *
  * A tool's photos are on when the seven settings of the tools' two
  * buckets are there and the image scanner is on, whose two settings name
  * the redraw server and the AI server. While they are off, a save that
  * carries a photo, "Make it a keeper" and the two routes here answer
- * `503 photos are off`, and everything else of the anoTools works.
+ * `503 photos are off`, and so do "Save a picture", the route that
+ * hands a tool's pictures out and the download of a document that has
+ * a photo or a picture to read (anotools.pictures.js,
+ * anotools.documents.js); everything else of the anoTools works.
  */
 
 /** What a route of the anoTools answers a business pod, and what it answers when a server, a bucket or the database gave no answer that can be used, in time. */
@@ -73,7 +83,9 @@ export const BUSY = 'anotools busy';
  * it goes in front of the authenticated data of each size, which is this
  * label, the entry's id and the size's number, one byte. A wallet builds
  * the same bytes to open a size, so a size that is handed out as another
- * entry's, as another size or as a keeper's does not open.
+ * entry's, as another size or as a keeper's does not open. A picture of
+ * a tool's own is encrypted under the same label, with its own id in
+ * the place of the entry's id.
  */
 const PHOTO_LABEL = 'masterpod/tool-photo/v1';
 const PHOTO_LABEL_BYTES = Buffer.from(PHOTO_LABEL, 'utf8');
@@ -96,8 +108,8 @@ const ENTRIES_MAX = 30;
  * words and numbers at the AI server, up to 30 small pictures or the
  * heads of some photos read from Cloudflare at the same moment, and one
  * 720-pixel picture or one whole file read from there. A press that
- * asks a model has the press's clock for its checks alone: its answer
- * is a stream, which has no limit on its whole.
+ * asks a model, or that has a layout made, has the press's clock for its
+ * checks alone: its answer is a stream, which has no limit on its whole.
  */
 const REDRAW_MS = 5_000;
 const DESCRIBE_MS = 10_000;
@@ -127,7 +139,7 @@ export function sizesOf(tool) {
   return tool.fullPhoto ? SIZES : SIZES.slice(0, 2);
 }
 
-/** The authenticated data of one size of an entry's photo: the label, the entry's id and the size's number, one byte. */
+/** The authenticated data of one size of an entry's photo: the label, the entry's id and the size's number, one byte. For a picture of a tool's own, the picture's id stands in the place of the entry's. */
 export function photoAad(entryId, number) {
   return Buffer.concat([PHOTO_LABEL_BYTES, entryId, Buffer.from([number])]);
 }
@@ -148,7 +160,7 @@ export function openNumbers(key, toolId, entryId, sealed) {
 }
 
 /** One size of a photo out of its field: the JPEG's bytes, or null when the field is not base64 of a JPEG within that size's bytes and pixels. */
-function decodePicture(value, size) {
+export function decodePicture(value, size) {
   const bytes = decodeBase64(value, size.maxBytes);
   return bytes !== null && pictureProblem({ contentType: 'image/jpeg', bytes }, size.maxSide) === null ? bytes : null;
 }
@@ -251,13 +263,10 @@ export function dropFile(fileName, atGoogle) {
 export async function storePhoto({ anopod, tool, entryId, photo, left }) {
   const sizes = sizesOf(tool);
 
-  // The redraw server. A size that it could not open refuses the photo
-  // by that size's name, whatever became of the other calls.
-  const drawn = await Promise.all(sizes.map((size, index) => redrawPicture(photo.pictures[index], size.maxSide, size.maxBytes, left(REDRAW_MS))));
-  const unread = drawn.findIndex((one) => one.notAPicture);
-  if (unread !== -1) return { refusal: refuse(400, `invalid ${sizes[unread].name}`) };
-  if (drawn.some((one) => one.failed)) return { refusal: refuse(503, UNAVAILABLE) };
-  const redrawn = drawn.map((one) => one.bytes);
+  // The redraw server.
+  const drawn = await redrawSizes(photo.pictures, sizes, left);
+  if (drawn.refusal) return { refusal: drawn.refusal };
+  const { redrawn } = drawn;
 
   // The AI server: the model's tags and text and SigLIP 2's numbers, of the redrawn 720-pixel picture.
   const describeMs = left(DESCRIBE_MS);
@@ -266,17 +275,53 @@ export async function storePhoto({ anopod, tool, entryId, photo, left }) {
   if (described.busy) return { refusal: refuse(503, BUSY) };
   if (described.failed) return { refusal: refuse(503, UNAVAILABLE) };
 
-  // The lock of each size, and the one file.
+  // The lock of each size and the one file, to Cloudflare and then to Google.
+  const fileName = `${toHex(anopod.anopodId)}/${toHex(tool.toolId)}/${toHex(entryId)}-${randomBytes(8).toString('hex')}`;
+  const written = await writeSizes({ anopod, fileName, id: entryId, redrawn, sizes, left });
+  if (written.refusal) return { refusal: written.refusal };
+  return { fileName, sizeBytes: written.sizeBytes, numbers: described.numbers, gemmaTags: described.tags, gemmaText: described.text };
+}
+
+/**
+ * Has the redraw server draw the sizes of one photo, or of one picture
+ * of a tool's own, again: the sizes at the same moment, one call each.
+ * `pictures` are the JPEGs as they came, in the order of `sizes`, and
+ * `left` is the press's clock. Returns { redrawn }, the fresh JPEGs in
+ * that order, or { refusal }: 400 invalid thumbnail | medium | original
+ * for a size that the redraw server could not open, whatever became of
+ * the other calls; 503 anotools unavailable when the redraw server gave
+ * no answer that can be used, in time.
+ */
+export async function redrawSizes(pictures, sizes, left) {
+  const drawn = await Promise.all(sizes.map((size, index) => redrawPicture(pictures[index], size.maxSide, size.maxBytes, left(REDRAW_MS))));
+  const unread = drawn.findIndex((one) => one.notAPicture);
+  if (unread !== -1) return { refusal: refuse(400, `invalid ${sizes[unread].name}`) };
+  if (drawn.some((one) => one.failed)) return { refusal: refuse(503, UNAVAILABLE) };
+  return { redrawn: drawn.map((one) => one.bytes) };
+}
+
+/**
+ * Encrypts the redrawn sizes of one photo, or of one picture of a
+ * tool's own, each to the pod's own public key, joins them into one
+ * file, the small picture first, and writes that file under `fileName`
+ * to the tools' bucket at Cloudflare and then to the one at Google.
+ * `id` is what the encryption of each size is bound to: the entry's id
+ * for a photo, the picture's id for a picture of the tool's own.
+ * Returns { sizeBytes }, the lengths of the encrypted sizes in their
+ * order, or { refusal }, 503 anotools unavailable, with nothing left in
+ * a bucket that this server can take away again: when a write fails,
+ * the file is deleted again where it may have arrived.
+ */
+export async function writeSizes({ anopod, fileName, id, redrawn, sizes, left }) {
   let sealed;
   try {
     const recipient = { p256: anopod.chatPublicKey, mlkem: anopod.chatPublicKeyPq };
-    sealed = redrawn.map((bytes, index) => encryptToAnopodKey(recipient, bytes, PHOTO_LABEL, photoAad(entryId, sizes[index].number)));
+    sealed = redrawn.map((bytes, index) => encryptToAnopodKey(recipient, bytes, PHOTO_LABEL, photoAad(id, sizes[index].number)));
   } catch {
     console.log("anotools: the encryption failed: the pod's own key is no key");
     return { refusal: refuse(503, UNAVAILABLE) };
   }
   const file = Buffer.concat(sealed);
-  const fileName = `${toHex(anopod.anopodId)}/${toHex(tool.toolId)}/${toHex(entryId)}-${randomBytes(8).toString('hex')}`;
 
   // Cloudflare, then Google.
   const cloudflareMs = left(CLOUDFLARE_MS);
@@ -295,7 +340,7 @@ export async function storePhoto({ anopod, tool, entryId, photo, left }) {
     dropFile(fileName, true);
     return { refusal: refuse(503, UNAVAILABLE) };
   }
-  return { fileName, sizeBytes: sealed.map((one) => one.length), numbers: described.numbers, gemmaTags: described.tags, gemmaText: described.text };
+  return { sizeBytes: sealed.map((one) => one.length) };
 }
 
 /** The ids of a request's entries as Buffers: 1 to ENTRIES_MAX ids, each once; null for anything else. */

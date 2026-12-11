@@ -5,7 +5,7 @@ import { lockAnopod } from '../keepers/keepers.queries.js';
 import { decodeId, toHex } from '../util/ids.js';
 import { ok, refuse } from '../util/result.js';
 import { OFF, checkPhoto, dropFile, photosAreOn, sealNumbers, storePhoto } from './anotools.photos.js';
-import { countEntries, findEntryHolder, inTransaction, insertEntry, insertPhotoSave, lockTool, photosOfLastDay } from './anotools.queries.js';
+import { countEntries, deleteTyped, findEntryHolder, inTransaction, insertEntry, insertPhotoSave, lockTool, photosOfLastDay } from './anotools.queries.js';
 import { checkValues, sealContent, tooLong } from './anotools.values.js';
 
 /**
@@ -26,8 +26,11 @@ function tooMany(day) {
 
 /**
  * A press of a button of the anoSkill save_entry. `press` is { anopod,
- * tool, key, body, left }: the caller, the tool, the tool's key, the
- * press's body, and the press's clock. Of the body this anoSkill takes
+ * tool, settings, key, body, left }: the caller, the tool, the settings
+ * of the button's row, the tool's key, the press's body, and the
+ * press's clock. Of the row's settings a save takes `form`, the name of
+ * the button's form, and `keeps_form`, whether that form stays as it is
+ * after the press. Of the body this anoSkill takes
  * { entryId, values, photo }:
  *
  *   entryId  32 random bytes that the wallet makes for this entry
@@ -96,8 +99,14 @@ function tooMany(day) {
  *
  * An entry of a tool that keeps one year gets its end one year after
  * the save; an entry of a tool with no end gets none.
+ *
+ * What the member typed into the form before the press is saved while
+ * they type, as a row of typed words (anotools.typed.js). For a row
+ * that does not keep its form, the transaction that writes the entry's
+ * row deletes the typed words of the row's form too, so that they
+ * cannot come back after the entry is saved.
  */
-export async function saveEntry({ anopod, tool, key, body, left }) {
+export async function saveEntry({ anopod, tool, settings, key, body, left }) {
   const entryId = decodeId(body.entryId);
   if (entryId === null) return refuse(400, 'invalid entryId');
   const checked = checkValues(tool.fields, body.values);
@@ -116,6 +125,8 @@ export async function saveEntry({ anopod, tool, key, body, left }) {
   // An entry with this id: this tool's own is the same save sent again, another tool's is a refusal.
   const answered = (holder) => (holder.toolId.equals(tool.toolId) ? ok(200, { entryId: toHex(entryId), savedAt: holder.savedAt.toISOString() }) : refuse(409, ID_TAKEN));
   const endsAfterOneYear = tool.keeps === 'one_year';
+  // The form whose typed words go with the entry's row: the row's form, unless the row keeps its form.
+  const emptied = settings.keeps_form !== true && typeof settings.form === 'string' ? settings.form : null;
 
   if (photo === null) {
     try {
@@ -125,6 +136,7 @@ export async function saveEntry({ anopod, tool, key, body, left }) {
         if (holder !== null) return answered(holder);
         if ((await countEntries(tool.toolId, client)) >= env.anotools.entriesPerTool) return refuse(409, 'tool is full');
         const savedAt = await insertEntry(client, { entryId, toolId: tool.toolId, anopodId: anopod.anopodId, content: sealContent(key, tool.toolId, entryId, { values }), endsAfterOneYear });
+        if (emptied !== null) await deleteTyped(tool.toolId, 'form', emptied, client);
         return ok(201, { entryId: toHex(entryId), savedAt: savedAt.toISOString() });
       });
     } catch (err) {
@@ -175,6 +187,7 @@ export async function saveEntry({ anopod, tool, key, body, left }) {
         sizeBytes: stored.sizeBytes,
       });
       await insertPhotoSave(client, anopod.anopodId, entryId);
+      if (emptied !== null) await deleteTyped(tool.toolId, 'form', emptied, client);
       return ok(201, { entryId: toHex(entryId), savedAt: savedAt.toISOString() });
     });
   } catch (err) {

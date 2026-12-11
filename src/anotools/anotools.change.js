@@ -22,7 +22,7 @@ function decodeIds(sent) {
 
 /**
  * A press of a button of the anoSkill change_entries. `press` is { tool,
- * settings, key, body }: the tool, the ten settings of the button's row,
+ * settings, key, body }: the tool, the settings of the button's row,
  * the tool's key, and the press's body, of which this anoSkill takes
  * { entryIds, values }:
  *

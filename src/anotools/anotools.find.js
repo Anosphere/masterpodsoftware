@@ -204,7 +204,7 @@ function kindsOf(field, value) {
 
 /**
  * A press of a button of the anoSkill find_entries. `press` is { tool,
- * settings, key, body, left }: the tool, the ten settings of the
+ * settings, key, body, left }: the tool, the settings of the
  * button's row, the tool's key, the press's body, and the press's
  * clock. Of the body this anoSkill takes { filter, offset, kinds }:
  *

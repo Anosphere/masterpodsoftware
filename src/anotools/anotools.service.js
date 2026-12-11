@@ -7,24 +7,32 @@ import { decodeId, toHex } from '../util/ids.js';
 import { ok, refuse } from '../util/result.js';
 import { askLargeModel, askSmallModel } from './anotools.ask.js';
 import { changeEntries } from './anotools.change.js';
+import { listDocumentsOf, makeDocument } from './anotools.documents.js';
 import { findEntriesOf } from './anotools.find.js';
 import { makeKeeper } from './anotools.keeper.js';
+import { makeLayout } from './anotools.layouts.js';
 import { BUSINESS, UNAVAILABLE } from './anotools.photos.js';
-import { deleteToolRows, findButton, findTool, findToolForPress, listButtons, listTools, lockTool } from './anotools.queries.js';
+import { savePicture } from './anotools.pictures.js';
+import { deleteToolRows, findButton, findTool, findToolForPress, listButtons, listLayoutNames, listTools, listTyped, lockTool } from './anotools.queries.js';
 import { saveEntry } from './anotools.save.js';
 
 /**
  * anoTools: the small apps that a member has in their anoPod. A tool is
  * one page of HTML and CSS with no script, and its buttons. The wallet
  * shows the page and makes the buttons work, each button calls one
- * anoSkill, and this server does the anoSkill's work. Six routes. Four
- * are here: the list of a pod's tools, one tool whole, one press of a
- * button, and the delete of a tool. The two that hand a pod's wallet
- * the photos of a tool are in anotools.photos.js.
+ * anoSkill, and this server does the anoSkill's work. Eleven routes.
+ * Four are here: the list of a pod's tools, one tool whole, one press of
+ * a button, and the delete of a tool. The two that hand a pod's wallet
+ * the photos of a tool are in anotools.photos.js, the three of one
+ * document in anotools.documents.js, the one that hands out a tool's own
+ * pictures in anotools.pictures.js, and the one that saves typed words
+ * in anotools.typed.js.
  *
- * A tool lies in two tables, in the clear: its row of anotools, and one
+ * A tool lies in three tables, in the clear: its row of anotools; one
  * row of anotool_buttons for each of its buttons, which names the
- * button's anoSkill. No route writes a tool. One route deletes one.
+ * button's anoSkill; and one row of anotool_layouts for each layout of
+ * its documents. No route writes a tool's row or a button's. One
+ * anoSkill writes a layout, make_layout. One route deletes a tool.
  *
  * What a tool saved lies in anotool_entries, one row an entry, and what
  * an entry says is encrypted with the tool's key
@@ -45,20 +53,28 @@ import { saveEntry } from './anotools.save.js';
  * ended: no route finds it from that moment, and the timer deletes its
  * row and its photo's file (anotools.timer.js).
  *
- * Six anoSkills are run. Four read or write what the tool saved, so
+ * Ten anoSkills are run. Six read or write what the tool saved, so
  * every press of them carries the tool's key, each in a file of its
  * own: save_entry (anotools.save.js), find_entries (anotools.find.js,
  * and for a search by a sentence anotools.search.js), change_entries
- * (anotools.change.js) and make_keeper (anotools.keeper.js). The kinds
- * of value and how an entry lies in its row are in anotools.values.js.
- * Two ask a model, ask_small_model and ask_large_model
- * (anotools.ask.js, and for the two companies' requests
- * anotools.models.js). They read nothing that the tool's key opens, so
- * a press of them carries no tool's key and is not asked for one. Such
- * a press that passed its checks is answered as a stream of lines,
- * which the handler writes.
+ * (anotools.change.js), make_keeper (anotools.keeper.js), and
+ * make_document and list_documents (anotools.documents.js): a document
+ * is encrypted with the tool's key too. The kinds of value and how an
+ * entry lies in its row are in anotools.values.js. Two ask a model,
+ * ask_small_model and ask_large_model (anotools.ask.js, and for the two
+ * companies' requests anotools.models.js), one has the large model
+ * write a layout, make_layout (anotools.layouts.js), and one saves a
+ * picture of the tool's own, save_picture (anotools.pictures.js). These
+ * four read nothing that the tool's key opens, so a press of them
+ * carries no tool's key and is not asked for one. A press that asks a
+ * model or has a layout made, and passed its checks, is answered as a
+ * stream of lines, which the handler writes.
  *
- * All six routes are for a personal anoPod with a finished setup. Each
+ * What a member types into a tool's page before a press is saved while
+ * they type, as bytes that this server cannot open, and comes back with
+ * the tool (anotools.typed.js).
+ *
+ * All eleven routes are for a personal anoPod with a finished setup. Each
  * function runs its route's checks in their order and returns
  * ok(status, body) or refuse(status, reason). The log gets a refusal's
  * reason, which can name a field of the tool or a filter box, and never
@@ -73,18 +89,20 @@ const BUTTON_NAME = /^[a-z][a-z0-9_]{0,19}$/;
  * this server wait 30 seconds for its answer, so a press gets 25,
  * counted from the moment this server has it. An anoSkill that calls
  * another server or a bucket gives each call its own limit or what is
- * left of these, whichever is less. A press that asks a model gets them
- * for its checks: its answer is then a stream, which has no limit on
- * its whole (streamAnswer in anotools.handlers.js).
+ * left of these, whichever is less. A press that asks a model, or that
+ * has a layout made, gets them for its checks: its answer is then a
+ * stream, which has no limit on its whole (streamAnswer in
+ * anotools.handlers.js).
  */
 const PRESS_MS = 25_000;
 
 /**
  * The anoSkills that a press runs, by their names in code, each with
  * its function and with whether it takes the tool's key: an anoSkill
- * that reads or writes what the tool saved does, and the two that ask a
- * model do not. A button's row can name others, which this server does
- * not run.
+ * that reads or writes what the tool saved does, an entry or a
+ * document, and the two that ask a model, the one that has a layout
+ * made and the one that saves a picture of the tool's own do not. A
+ * button's row can name others, which this server does not run.
  */
 const SKILLS = new Map([
   ['save_entry', { run: saveEntry, takesKey: true }],
@@ -93,6 +111,10 @@ const SKILLS = new Map([
   ['make_keeper', { run: makeKeeper, takesKey: true }],
   ['ask_small_model', { run: askSmallModel, takesKey: false }],
   ['ask_large_model', { run: askLargeModel, takesKey: false }],
+  ['make_document', { run: makeDocument, takesKey: true }],
+  ['list_documents', { run: listDocumentsOf, takesKey: true }],
+  ['make_layout', { run: makeLayout, takesKey: false }],
+  ['save_picture', { run: savePicture, takesKey: false }],
 ]);
 
 /**
@@ -117,7 +139,7 @@ function fieldOut(field) {
   return { name: field.name, label: field.label, kind: field.kind, choices: field.choices };
 }
 
-/** One button's row in the form in which a tool is handed out: its name, its anoSkill, and the ten settings, twelve keys in all. A setting that the row does not hold is null, an empty list or false. */
+/** One button's row in the form in which a tool is handed out: its name, its anoSkill, and the fourteen settings, sixteen keys in all. A setting that the row does not hold is null, an empty list or false. */
 function buttonOut(row) {
   const { settings } = row;
   return {
@@ -133,6 +155,10 @@ function buttonOut(row) {
     sort_by: settings.sort_by ?? null,
     newest_first: settings.newest_first ?? false,
     delete: settings.delete ?? false,
+    layout: settings.layout ?? null,
+    stays: settings.stays ?? false,
+    picture: settings.picture ?? null,
+    keeps_form: settings.keeps_form ?? false,
   };
 }
 
@@ -149,8 +175,8 @@ export async function list(anopod) {
 
 /**
  * POST /get-anotool (setup). Body { toolId }: a tool of the caller's
- * own. 200 { toolId, tool }: the tool whole, in the one form in which a
- * tool lies everywhere, an object with nine keys:
+ * own. 200 { toolId, tool, layouts, typed }. `tool` is the tool whole,
+ * in the form in which it is handed out, an object with nine keys:
  *
  *   title, icon, colour  the tool's name, the name of one of the
  *                        wallet's icons, and the colour of its square
@@ -160,10 +186,22 @@ export async function list(anopod) {
  *   fields               what one entry holds, each { name, label,
  *                        kind, choices }
  *   buttons              one row for each button of the page, each
- *                        with twelve keys: name, skill, form, list,
+ *                        with sixteen keys: name, skill, form, list,
  *                        instruction, fills, answer, web_search,
- *                        with_photo, sort_by, newest_first, delete
+ *                        with_photo, sort_by, newest_first, delete,
+ *                        layout, stays, picture, keeps_form
  *   html, css            the page and its look
+ *
+ * Beside the tool stand two things that the wallet needs when a tool
+ * opens:
+ *
+ *   layouts  the names of the tool's layouts, in the order of the
+ *            names. A layout's HTML and CSS are not handed out here: a
+ *            document carries them (/get-anotool-document)
+ *   typed    the tool's rows of typed words, each { kind, name, bytes }:
+ *            `kind` is form or list, `name` is that form's or list's
+ *            name, and `bytes` is what the wallet encrypted, as base64
+ *            (anotools.typed.js)
  *
  * The refusals, in the order of the checks: 403 not for a business pod;
  * 400 invalid toolId; 404 tool not found for an id that names no tool
@@ -176,6 +214,8 @@ export async function get(anopod, body) {
   const tool = await findTool(anopod.anopodId, toolId);
   if (tool === null) return refuse(404, 'tool not found');
   const buttons = await listButtons(toolId);
+  const layouts = await listLayoutNames(toolId);
+  const typed = await listTyped(toolId);
   return ok(200, {
     toolId: toHex(toolId),
     tool: {
@@ -189,6 +229,8 @@ export async function get(anopod, body) {
       html: tool.html,
       css: tool.css,
     },
+    layouts,
+    typed: typed.map((row) => ({ kind: row.kind, name: row.name, bytes: row.bytes.toString('base64') })),
   });
 }
 
@@ -200,17 +242,21 @@ export async function get(anopod, body) {
  *   toolId   a tool of the caller's own
  *   button   the name that the button carries in the tool's page
  *   toolKey  the tool's key, 32 bytes, as 64 hex characters. A press
- *            whose anoSkill asks a model carries none, and what stands
+ *            whose anoSkill asks a model, has a layout made or saves a
+ *            picture of the tool's own carries none, and what stands
  *            under this name in such a press is not read
  *
  * The button's row names the anoSkill, and the anoSkill's own function
  * says what else the body holds and what is answered: saveEntry
  * (anotools.save.js), findEntriesOf (anotools.find.js), changeEntries
  * (anotools.change.js), makeKeeper (anotools.keeper.js), askSmallModel
- * and askLargeModel (anotools.ask.js). The last two answer a press that
- * passed its checks with { ok: true, status: 200, question }, which the
- * handler answers as a stream. The refusals before the anoSkill runs,
- * in the order of the checks:
+ * and askLargeModel (anotools.ask.js), makeDocument and listDocumentsOf
+ * (anotools.documents.js), makeLayout (anotools.layouts.js) and
+ * savePicture (anotools.pictures.js). The two that ask a model answer a
+ * press that passed its checks with { ok: true, status: 200, question },
+ * and makeLayout with { ok: true, status: 200, layout }: the handler
+ * answers both as a stream. The refusals before the anoSkill runs, in
+ * the order of the checks:
  *
  *   403 not for a business pod
  *   400 invalid toolId
@@ -253,12 +299,15 @@ export async function press(anopod, body) {
  * POST /delete-anotool (setup). Body { toolId }: a tool of the caller's
  * own. 200 { toolId } when the tool is deleted. In one transaction, with
  * the tool's row locked: every entry of the tool that has not ended
- * gets its end at this moment, and the rows of the tool's buttons and
- * the tool's own row are deleted. From then on the id names no tool, so
- * every later request for it is answered 404 tool not found, and no
- * read finds an entry of it. The entries' rows and the files of their
- * photos are deleted by the timer (anotools.timer.js). A keeper that
- * was made from a photo of the tool stays.
+ * gets its end at this moment, and so does every picture of the tool's
+ * own; the tool's layouts, its documents and its typed words are
+ * deleted; and the rows of the tool's buttons and the tool's own row
+ * are deleted. From then on the id names no tool, so every later
+ * request for it is answered 404 tool not found, and no read finds an
+ * entry of it. The entries' rows and the files of their photos, and the
+ * pictures' files and rows, are deleted by the timer
+ * (anotools.timer.js). A keeper that was made from a photo of the tool
+ * stays.
  *
  * The refusals, in the order of the checks: 403 not for a business pod;
  * 400 invalid toolId; 404 tool not found for an id that names no tool

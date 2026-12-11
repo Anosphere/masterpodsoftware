@@ -1,7 +1,11 @@
 import { answer } from '../util/result.js';
 import { answerQuestion, recordQuestion } from './anotools.ask.js';
+import { downloadDocument, getDocument, removeDocument } from './anotools.documents.js';
+import { answerLayout } from './anotools.layouts.js';
 import { photoHeads, photos } from './anotools.photos.js';
+import { pictures } from './anotools.pictures.js';
 import { attempt, deleteTool, get, list, press } from './anotools.service.js';
+import { saveTyped } from './anotools.typed.js';
 
 /**
  * Route handlers for the anoTools. HTTP in and out only: the caller is
@@ -11,18 +15,19 @@ import { attempt, deleteTool, get, list, press } from './anotools.service.js';
  */
 
 /**
- * How often an empty line goes out while a model's answer is awaited, in
- * milliseconds. The doormen in front of this server end a request that
- * carries no byte for 30 seconds.
+ * How often an empty line goes out while a model's answer, or a new
+ * layout, is awaited, in milliseconds. The doormen in front of this
+ * server end a request that carries no byte for 30 seconds.
  */
 const BEAT_MS = 10_000;
 
 /**
  * Sends a service's result. Three refusals of a press carry two fields
- * beside their reason. A pod that has saved its photos of 24 hours, or
- * its keepers of 24 hours, is told `nextAt`, the moment at which it can
- * save one more, and `perDay`, the limit. A pod whose tools have asked
- * a model its number of questions of the day is told `nextAt`, the
+ * beside their reason. A pod that has saved its photos of 24 hours, a
+ * picture of a tool's own among them, or its keepers of 24 hours, is
+ * told `nextAt`, the moment at which it can save one more, and `perDay`,
+ * the limit. A pod whose tools have asked a model its number of
+ * questions of the day, a new layout among them, is told `nextAt`, the
  * moment at which the day ends, and `perDay`, the number.
  */
 function send(res, result) {
@@ -35,9 +40,14 @@ function send(res, result) {
 }
 
 /**
- * Answers a question to a model that passed the checks of its press, as
- * a stream with status 200: lines of JSON with a line break after each
+ * Answers a press that passed its checks and whose work takes a model's
+ * time, a question to a model or a new layout, as a stream with status
+ * 200: lines of JSON with a line break after each
  * (application/x-ndjson), as the answer to a message for Joy is.
+ * `answerOf` does the work: it is called with the calls below, hands on
+ * what comes meanwhile through them, and returns the last line, or null
+ * when nobody is left to tell. `record` is called when the stream has
+ * ended, and writes what the company counted. The lines of a question:
  *
  *   { "text": "..." }      a piece of the answer, for a row whose answer
  *                          is plain text, as the model writes it
@@ -52,6 +62,11 @@ function send(res, result) {
  *   { "error": "anotools busy" | "anotools unavailable" | "answer cut off" }
  *                          the last line of an answer that failed
  *
+ * The stream of a new layout holds one line, its last: { "done": true,
+ * "name": "...", "note": "..." } when the layout is kept, { "error":
+ * "layout not made" } when it is not, or one of the three errors above
+ * (answerLayout in anotools.layouts.js).
+ *
  * An empty line may come between them and means nothing.
  *
  * When the wallet goes away before the end, the request to the company
@@ -60,7 +75,7 @@ function send(res, result) {
  * press was still being checked is answered nothing, and the company is
  * not asked.
  */
-async function streamAnswer(res, question) {
+async function streamAnswer(res, answerOf, record) {
   if (res.destroyed) return;
   let stream = null; // the request to the company, while it is under way
   const leaving = new AbortController(); // tells the request that the wallet has gone
@@ -81,7 +96,7 @@ async function streamAnswer(res, question) {
   const beat = setInterval(() => write('\n'), BEAT_MS);
 
   try {
-    const last = await answerQuestion(question, {
+    const last = await answerOf({
       leaving: leaving.signal,
       onText: (text) => write(`${JSON.stringify({ text })}\n`),
       onSearch: () => write(`${JSON.stringify({ searching: true })}\n`),
@@ -97,7 +112,7 @@ async function streamAnswer(res, question) {
     res.end();
   }
 
-  await recordQuestion(question);
+  await record();
 }
 
 /** POST /list-anotools */
@@ -111,14 +126,22 @@ export async function getAnotool(req, res) {
 }
 
 /**
- * POST /press-anotool-button. A press that asks a model and passed its
- * checks is answered as a stream (streamAnswer). Every other press, and
- * every refusal, is answered as JSON with its status.
+ * POST /press-anotool-button. A press that asks a model, or that has a
+ * layout made, and passed its checks is answered as a stream
+ * (streamAnswer). Every other press, and every refusal, is answered as
+ * JSON with its status.
  */
 export async function pressAnotoolButton(req, res) {
   const result = await attempt('/press-anotool-button', () => press(req.anopod, req.body));
   if (result.ok && result.question !== undefined) {
-    await streamAnswer(res, result.question);
+    const { question } = result;
+    await streamAnswer(res, (calls) => answerQuestion(question, calls), () => recordQuestion(question));
+    return;
+  }
+  if (result.ok && result.layout !== undefined) {
+    // A new layout is counted as a question to the large model, and its tokens are written as a question's are.
+    const { layout } = result;
+    await streamAnswer(res, (calls) => answerLayout(layout, calls), () => recordQuestion(layout));
     return;
   }
   send(res, result);
@@ -137,4 +160,29 @@ export async function getAnotoolPhotoHeads(req, res) {
 /** POST /delete-anotool */
 export async function deleteAnotool(req, res) {
   answer(res, await attempt('/delete-anotool', () => deleteTool(req.anopod, req.body)));
+}
+
+/** POST /get-anotool-document */
+export async function getAnotoolDocument(req, res) {
+  answer(res, await attempt('/get-anotool-document', () => getDocument(req.anopod, req.body)));
+}
+
+/** POST /download-anotool-document */
+export async function downloadAnotoolDocument(req, res) {
+  answer(res, await attempt('/download-anotool-document', () => downloadDocument(req.anopod, req.body)));
+}
+
+/** POST /delete-anotool-document */
+export async function deleteAnotoolDocument(req, res) {
+  answer(res, await attempt('/delete-anotool-document', () => removeDocument(req.anopod, req.body)));
+}
+
+/** POST /get-anotool-pictures */
+export async function getAnotoolPictures(req, res) {
+  answer(res, await attempt('/get-anotool-pictures', () => pictures(req.anopod, req.body)));
+}
+
+/** POST /save-anotool-typed */
+export async function saveAnotoolTyped(req, res) {
+  answer(res, await attempt('/save-anotool-typed', () => saveTyped(req.anopod, req.body)));
 }
