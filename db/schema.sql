@@ -3409,7 +3409,7 @@ COMMENT ON COLUMN anotools.icon         IS 'The name of one of the wallet''s own
 COMMENT ON COLUMN anotools.colour       IS 'The colour of the square behind the tool''s icon, by its name, such as purple. This server hands it out and does not read it.';
 COMMENT ON COLUMN anotools.html         IS 'The tool''s page as HTML, 1 to 20,000 bytes. This server hands it to the tool''s own pod as it lies here and reads nothing in it.';
 COMMENT ON COLUMN anotools.css          IS 'The look of the tool''s page as CSS, at most 20,000 bytes; it can be empty. Handed out with the page.';
-COMMENT ON COLUMN anotools.fields       IS 'What one entry of the tool holds: a JSON list of fields, each { name, label, kind, choices }. name is what a value is kept under, label is what the member reads, kind is text, number, day, choice or tags, and choices is the list of a choice field''s choices, empty for every other kind. A press that saves or changes an entry is held against the fields, and a filter, an order, a sum and a count go by them.';
+COMMENT ON COLUMN anotools.fields       IS 'What one entry of the tool holds: a JSON list of fields, each { name, label, kind, choices }. name is what a value is kept under, label is what the member reads, kind is text, number, day, choice or tags, and choices is the list of a choice field''s choices, empty for every other kind. A press that saves or changes an entry is held against the fields, and a filter, an order, a sum and a count go by them. For a button whose answer from a model fills boxes, the form of that answer is made from the fields of those boxes, and their names, labels, kinds and choices go to the model''s company with the question.';
 COMMENT ON COLUMN anotools.keeps        IS 'How long the tool keeps what it saved: one_year or no_end. An entry of a tool that keeps one year gets its ends_at one year after it is saved; an entry of a tool with no end gets none.';
 COMMENT ON COLUMN anotools.full_photo   IS 'Whether the tool keeps each photo at full size too. A save that carries a photo takes three sizes for a tool that has this set, the small picture, the 720-pixel picture and the full photo at 4,096 pixels at the most, and the first two alone for any other tool. Handed out with the tool.';
 COMMENT ON COLUMN anotools.created_at   IS 'When the row was written, by this server''s clock. Set by default, never changed. A pod''s tools are handed out in this order, the oldest first.';
@@ -3430,8 +3430,8 @@ COMMENT ON TABLE  anotool_buttons          IS 'The buttons of the anoTools, one 
 COMMENT ON COLUMN anotool_buttons.tool_id  IS 'The tool whose button it is: anotools.tool_id.';
 COMMENT ON COLUMN anotool_buttons.position IS 'The row''s place among its tool''s rows, from 1. A tool has 20 at the most, and they are handed out in this order.';
 COMMENT ON COLUMN anotool_buttons.name     IS 'The name that the button carries in the tool''s page: 1 to 20 small letters, digits or underscores, the first a letter. A press names its button by it, and a tool has no two rows of one name (the UNIQUE).';
-COMMENT ON COLUMN anotool_buttons.skill    IS 'The anoSkill that the button calls, by its name in code, such as save_entry. /press-anotool-button runs save_entry, find_entries and change_entries, and answers 400 anoskill not built for a row of any other name.';
-COMMENT ON COLUMN anotool_buttons.settings IS 'The anoSkill''s settings for this button, a JSON object with ten keys: form, list, instruction, fills, answer, web_search, with_photo, sort_by, newest_first and delete. A key that the anoSkill does not use is null, an empty list or false. This server reads three of them: of a row that finds entries, sort_by (the field, or day for the moment of the save, that the found entries are put in order by) and newest_first (true turns the order round); of a row that changes entries, delete (true: the press deletes them). It hands all ten out with the tool.';
+COMMENT ON COLUMN anotool_buttons.skill    IS 'The anoSkill that the button calls, by its name in code, such as save_entry. /press-anotool-button runs save_entry, find_entries, change_entries, make_keeper, ask_small_model and ask_large_model, and answers 400 anoskill not built for a row of any other name.';
+COMMENT ON COLUMN anotool_buttons.settings IS 'The anoSkill''s settings for this button, a JSON object with ten keys: form, list, instruction, fills, answer, web_search, with_photo, sort_by, newest_first and delete. A key that the anoSkill does not use is null, an empty list or false. This server reads seven of them: of a row that finds entries, sort_by (the field, or day for the moment of the save, that the found entries are put in order by) and newest_first (true turns the order round); of a row that changes entries, delete (true: the press deletes them); and of a row that asks a model, instruction (what the model is told to do), fills (the boxes of the form that the answer fills; with none, the answer is plain text), with_photo (true: a photo goes along) and web_search (true: the large model may search the web). It hands all ten out with the tool.';
 
 CREATE TABLE IF NOT EXISTS anotool_entries (
   entry_id   BYTEA       PRIMARY KEY CHECK (octet_length(entry_id) = 32),
@@ -3447,7 +3447,7 @@ CREATE TABLE IF NOT EXISTS anotool_entries (
   UNIQUE (ends_at, entry_id)
 );
 
-COMMENT ON TABLE  anotool_entries            IS 'The entries of the anoTools, one row per entry: one thing that a tool saved at one press of a button. What the entry says is ciphertext under the tool''s key, which this server is handed with a press and writes nowhere, so it opens a row only during a press that carries the key. Whose entry it is, when it was saved and when it ends are in the clear. Written by /press-anotool-button, by the tool''s own pod: a button of the anoSkill save_entry writes a row, one of change_entries writes a row''s content anew or, for a delete, sets a row''s ends_at to that moment, one of find_entries reads the tool''s rows and opens them in memory, and one of make_keeper reads one row. A row whose ends_at has passed has ended: no route reads it, and the timer of the anoTools deletes it, after the file of its photo (src/anotools/anotools.timer.js). An entry is handed to nobody but its own pod, in the answer to a press. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anotool_entries            IS 'The entries of the anoTools, one row per entry: one thing that a tool saved at one press of a button. What the entry says is ciphertext under the tool''s key, which this server is handed with a press and writes nowhere, so it opens a row only during a press that carries the key. Whose entry it is, when it was saved and when it ends are in the clear. Written by /press-anotool-button, by the tool''s own pod: a button of the anoSkill save_entry writes a row, one of change_entries writes a row''s content anew or, for a delete, sets a row''s ends_at to that moment, one of find_entries reads the tool''s rows and opens them in memory, one of make_keeper reads one row, and one of ask_small_model or ask_large_model reads the name of the file and the lengths of the sizes of one row''s photo, for a question about that photo. A row whose ends_at has passed has ended: no route reads it, and the timer of the anoTools deletes it, after the file of its photo (src/anotools/anotools.timer.js). An entry is handed to nobody but its own pod, in the answer to a press; at a question about a saved photo, the photo''s 720-pixel size goes to Anthropic or OpenAI. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anotool_entries.entry_id   IS 'The entry''s id: 32 random bytes that the pod''s wallet makes before it sends the press, so that an entry which is sent a second time is saved once. An id that another tool holds is refused.';
 COMMENT ON COLUMN anotool_entries.tool_id    IS 'The tool that saved the entry: anotools.tool_id. It is bound into the encryption of content, so a row that is moved to another tool does not open.';
 COMMENT ON COLUMN anotool_entries.anopod_id  IS 'The pod whose entry it is: the session that sent the press, never a value of the request. It is the pod of the entry''s tool.';
@@ -3550,3 +3550,67 @@ ON CONFLICT (only_row) DO NOTHING;
 COMMENT ON TABLE  anotool_timer            IS 'The timer of the anoTools: one row, written once, by the first run of db/schema.sql that has this table. The timer takes the row at each tick, with a lock that waits for nobody, so of the masterpods that tick at the same moment one looks for the tools whose entries come within 30 days of their end and writes their notifications. Handed to nobody.';
 COMMENT ON COLUMN anotool_timer.only_row   IS 'Always true, and the primary key: the table holds one row.';
 COMMENT ON COLUMN anotool_timer.told_until IS 'The moment up to which the timer has looked for entries that come within 30 days of their end: the moment of the first run of db/schema.sql that has this table, and then of the last tick that looked. A tick tells the entries whose ends_at lies after this moment plus 30 days and no later than its own moment plus 30 days.';
+
+-- ---------------------------------------------------------------------------
+-- The block of the anoTools' questions: the count of the questions that
+-- a pod's tools ask a model, in one new table. It alters no table. The
+-- design is in forclaude/anotools-plan-3.md.
+--
+-- A button of an anoTool can ask a model: the small model, which is
+-- Anthropic's, or the large model, which is OpenAI's. The text of the
+-- boxes of the tool's page, the photo that goes along and the model's
+-- answer pass through this server's memory and are stored nowhere. What
+-- is kept of a question is that it was asked, and what the company
+-- counted for it.
+--
+-- anotool_usage is one row for each anoPod and day, by the clock of UTC:
+-- how many questions the pod's tools asked each of the two models on
+-- that day, the tokens that the two companies counted for them, and the
+-- steps of the large model's web search that were a search. An anoPod's
+-- tools ask the small model ANOTOOLS_SMALL_QUESTIONS_PER_DAY questions
+-- on one day and the large model ANOTOOLS_LARGE_QUESTIONS_PER_DAY, over
+-- all the pod's tools, counted from these rows. A question is counted
+-- with one statement that adds 1 unless the row has reached the model's
+-- number, so two questions at the same moment cannot both take the last
+-- place. A message to Joy is counted in joy_usage and not here, and a
+-- tool's question and its web searches are not counted there. No row is
+-- deleted.
+--
+-- What this table does not have, and why: no index by a statement of its
+-- own, no trigger and no times. Each of those would make this file lock
+-- the table against writers at every update, and the row's day is its
+-- time. The index is made with the table, by its primary key: the pod
+-- and the day.
+--
+-- The code of before this block does not read the table, so it runs on a
+-- database that has the block. The code of this block writes the table
+-- at every question to a model, so the block goes onto a database before
+-- that code runs. Stand-alone: no foreign keys. Idempotent: IF NOT
+-- EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS anotool_usage (
+  anopod_id           BYTEA   NOT NULL CHECK (octet_length(anopod_id) = 32),
+  day                 DATE    NOT NULL,
+  small_questions     INTEGER NOT NULL DEFAULT 0 CHECK (small_questions >= 0),
+  small_input_tokens  BIGINT  NOT NULL DEFAULT 0 CHECK (small_input_tokens >= 0),
+  small_output_tokens BIGINT  NOT NULL DEFAULT 0 CHECK (small_output_tokens >= 0),
+  large_questions     INTEGER NOT NULL DEFAULT 0 CHECK (large_questions >= 0),
+  large_input_tokens  BIGINT  NOT NULL DEFAULT 0 CHECK (large_input_tokens >= 0),
+  large_cached_tokens BIGINT  NOT NULL DEFAULT 0 CHECK (large_cached_tokens >= 0),
+  large_output_tokens BIGINT  NOT NULL DEFAULT 0 CHECK (large_output_tokens >= 0),
+  large_searches      INTEGER NOT NULL DEFAULT 0 CHECK (large_searches >= 0),
+  PRIMARY KEY (anopod_id, day)
+);
+
+COMMENT ON TABLE  anotool_usage                     IS 'The questions that the anoTools ask a model, one row per pod and day (UTC): how many questions the pod''s tools asked the small model and the large model on that day, the tokens that Anthropic and OpenAI counted for them, and the web searches that OpenAI made for them. Holds no text of a question, no photo and no answer. Written by /press-anotool-button, by a button of the anoSkill ask_small_model or ask_large_model: the question is counted before the company is asked, and the tokens are added when its answer has ended. The day''s number of questions to each model is read from it. In the clear; handed to nobody. No row is deleted. It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anotool_usage.anopod_id           IS 'The pod whose tools asked: the session that sent the press, never a value of the request.';
+COMMENT ON COLUMN anotool_usage.day                 IS 'The day, in UTC, by this server''s clock.';
+COMMENT ON COLUMN anotool_usage.small_questions     IS 'The questions that the pod''s tools asked the small model that day, over all its tools. Counted when a press has passed its checks, right before Anthropic is asked, so a refused press is not counted and a question whose answer then fails is. From ANOTOOLS_SMALL_QUESTIONS_PER_DAY on, a further question of that day to the small model is refused.';
+COMMENT ON COLUMN anotool_usage.small_input_tokens  IS 'The tokens in that Anthropic counted for those questions, summed. A question whose answer broke off before its end adds none.';
+COMMENT ON COLUMN anotool_usage.small_output_tokens IS 'The tokens out that Anthropic counted for those questions, summed.';
+COMMENT ON COLUMN anotool_usage.large_questions     IS 'The questions that the pod''s tools asked the large model that day, over all its tools. Counted as small_questions is, right before OpenAI is asked. From ANOTOOLS_LARGE_QUESTIONS_PER_DAY on, a further question of that day to the large model is refused.';
+COMMENT ON COLUMN anotool_usage.large_input_tokens  IS 'The tokens in that OpenAI counted for those questions at the full price, summed: its count of the tokens in without the ones that were read from its cache. A question whose answer broke off before its end adds none.';
+COMMENT ON COLUMN anotool_usage.large_cached_tokens IS 'The tokens in that OpenAI read from its cache for those questions, summed.';
+COMMENT ON COLUMN anotool_usage.large_output_tokens IS 'The tokens out that OpenAI counted for those questions, the model''s thinking included, summed.';
+COMMENT ON COLUMN anotool_usage.large_searches      IS 'The web searches that OpenAI made for those questions, summed: the steps of its search tool that were a search. 0 on a day without one. They are not counted among Joy''s web searches of the day.';

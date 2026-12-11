@@ -5,6 +5,7 @@ import { withTransaction } from '../db/transaction.js';
 import { startClock } from '../keepers/keepers.service.js';
 import { decodeId, toHex } from '../util/ids.js';
 import { ok, refuse } from '../util/result.js';
+import { askLargeModel, askSmallModel } from './anotools.ask.js';
 import { changeEntries } from './anotools.change.js';
 import { findEntriesOf } from './anotools.find.js';
 import { makeKeeper } from './anotools.keeper.js';
@@ -29,7 +30,8 @@ import { saveEntry } from './anotools.save.js';
  * an entry says is encrypted with the tool's key
  * (src/crypto/tool-key.js). The key is 32 bytes that the pod's wallet
  * works out for that one tool. It arrives in the signed body of a press
- * and is held in the memory of that one request: nothing writes it or a
+ * that reads or writes what the tool saved, and of no other press, and
+ * is held in the memory of that one request: nothing writes it or a
  * value that was opened with it to the database, to a log or to a disk,
  * and when the press is answered its bytes are written over with zeros.
  * The request's own text, in which the key stands as letters, is not
@@ -43,19 +45,24 @@ import { saveEntry } from './anotools.save.js';
  * ended: no route finds it from that moment, and the timer deletes its
  * row and its photo's file (anotools.timer.js).
  *
- * Four anoSkills are run, each in a file of its own: save_entry
- * (anotools.save.js), find_entries (anotools.find.js, and for a search
- * by a sentence anotools.search.js), change_entries
- * (anotools.change.js) and make_keeper (anotools.keeper.js). All four
- * read or write what the tool saved, so every press of them carries the
- * key. The kinds of value and how an entry lies in its row are in
- * anotools.values.js.
+ * Six anoSkills are run. Four read or write what the tool saved, so
+ * every press of them carries the tool's key, each in a file of its
+ * own: save_entry (anotools.save.js), find_entries (anotools.find.js,
+ * and for a search by a sentence anotools.search.js), change_entries
+ * (anotools.change.js) and make_keeper (anotools.keeper.js). The kinds
+ * of value and how an entry lies in its row are in anotools.values.js.
+ * Two ask a model, ask_small_model and ask_large_model
+ * (anotools.ask.js, and for the two companies' requests
+ * anotools.models.js). They read nothing that the tool's key opens, so
+ * a press of them carries no tool's key and is not asked for one. Such
+ * a press that passed its checks is answered as a stream of lines,
+ * which the handler writes.
  *
  * All six routes are for a personal anoPod with a finished setup. Each
  * function runs its route's checks in their order and returns
  * ok(status, body) or refuse(status, reason). The log gets a refusal's
  * reason, which can name a field of the tool or a filter box, and never
- * a value, a title, a key or a file's name.
+ * a value, a title, a key, a file's name or a text of a question.
  */
 
 /** The name that a button carries in a tool's page: 1 to 20 small letters, digits or underscores, the first a letter. */
@@ -66,16 +73,26 @@ const BUTTON_NAME = /^[a-z][a-z0-9_]{0,19}$/;
  * this server wait 30 seconds for its answer, so a press gets 25,
  * counted from the moment this server has it. An anoSkill that calls
  * another server or a bucket gives each call its own limit or what is
- * left of these, whichever is less.
+ * left of these, whichever is less. A press that asks a model gets them
+ * for its checks: its answer is then a stream, which has no limit on
+ * its whole (streamAnswer in anotools.handlers.js).
  */
 const PRESS_MS = 25_000;
 
-/** The anoSkills that a press runs, by their names in code. A button's row can name others, which this server does not run. */
+/**
+ * The anoSkills that a press runs, by their names in code, each with
+ * its function and with whether it takes the tool's key: an anoSkill
+ * that reads or writes what the tool saved does, and the two that ask a
+ * model do not. A button's row can name others, which this server does
+ * not run.
+ */
 const SKILLS = new Map([
-  ['save_entry', saveEntry],
-  ['find_entries', findEntriesOf],
-  ['change_entries', changeEntries],
-  ['make_keeper', makeKeeper],
+  ['save_entry', { run: saveEntry, takesKey: true }],
+  ['find_entries', { run: findEntriesOf, takesKey: true }],
+  ['change_entries', { run: changeEntries, takesKey: true }],
+  ['make_keeper', { run: makeKeeper, takesKey: true }],
+  ['ask_small_model', { run: askSmallModel, takesKey: false }],
+  ['ask_large_model', { run: askLargeModel, takesKey: false }],
 ]);
 
 /**
@@ -177,18 +194,23 @@ export async function get(anopod, body) {
 
 /**
  * POST /press-anotool-button (setup). One press of a button of a tool's
- * page. Body { toolId, button, toolKey } and what the button's anoSkill
- * takes:
+ * page. Body { toolId, button }, for an anoSkill that takes the tool's
+ * key also toolKey, and what the button's anoSkill takes:
  *
  *   toolId   a tool of the caller's own
  *   button   the name that the button carries in the tool's page
- *   toolKey  the tool's key, 32 bytes, as 64 hex characters
+ *   toolKey  the tool's key, 32 bytes, as 64 hex characters. A press
+ *            whose anoSkill asks a model carries none, and what stands
+ *            under this name in such a press is not read
  *
  * The button's row names the anoSkill, and the anoSkill's own function
  * says what else the body holds and what is answered: saveEntry
  * (anotools.save.js), findEntriesOf (anotools.find.js), changeEntries
- * (anotools.change.js), makeKeeper (anotools.keeper.js). The refusals
- * before the anoSkill runs, in the order of the checks:
+ * (anotools.change.js), makeKeeper (anotools.keeper.js), askSmallModel
+ * and askLargeModel (anotools.ask.js). The last two answer a press that
+ * passed its checks with { ok: true, status: 200, question }, which the
+ * handler answers as a stream. The refusals before the anoSkill runs,
+ * in the order of the checks:
  *
  *   403 not for a business pod
  *   400 invalid toolId
@@ -197,7 +219,8 @@ export async function get(anopod, body) {
  *   404 button not found      the tool has no button of that name
  *   400 anoskill not built    the button's row names an anoSkill that
  *                             this server does not run
- *   400 invalid toolKey       the key is not 32 bytes
+ *   400 invalid toolKey       for an anoSkill that takes the tool's
+ *                             key: the key is not 32 bytes
  *
  * The key's bytes are written over with zeros when the anoSkill has
  * answered or thrown.
@@ -214,12 +237,13 @@ export async function press(anopod, body) {
   // A tool that was deleted since the line above found it has no button's
   // row any more: then it is the tool that is not there, not the button.
   if (button === null) return refuse(404, (await findToolForPress(anopod.anopodId, toolId)) === null ? 'tool not found' : 'button not found');
-  const run = SKILLS.get(button.skill);
-  if (run === undefined) return refuse(400, 'anoskill not built');
+  const skill = SKILLS.get(button.skill);
+  if (skill === undefined) return refuse(400, 'anoskill not built');
+  if (!skill.takesKey) return skill.run({ anopod, tool, settings: button.settings, body, left });
   const key = decodeBytes(body.toolKey, [TOOL_KEY_BYTES]);
   if (key === null) return refuse(400, 'invalid toolKey');
   try {
-    return await run({ anopod, tool, settings: button.settings, key, body, left });
+    return await skill.run({ anopod, tool, settings: button.settings, key, body, left });
   } finally {
     key.fill(0);
   }

@@ -35,8 +35,10 @@ import { findEntryFiles, findToolForPress } from './anotools.queries.js';
  * (src/crypto/anopod-key.js) and joins them into one file, the small
  * picture first. It writes that file to the tools' bucket at Cloudflare
  * and then to the tools' bucket at Google (anotools.buckets.js). The
- * rules of the picture check are not asked: nobody but the tool's own
- * pod is handed a tool's photo.
+ * rules of the picture check are not asked: no other pod is handed a
+ * tool's photo. A company is handed one size of it when the pod itself
+ * presses a button that asks a model about a saved photo: Anthropic or
+ * OpenAI then gets the photo's 720-pixel picture (anotools.ask.js).
  *
  * What stays of a photo. In the two buckets, the file, which only the
  * pod's wallet can open. In the entry's row, readable: the file's name
@@ -93,7 +95,9 @@ const ENTRIES_MAX = 30;
  * They are the keepers' limits: one size at the redraw server, a photo's
  * words and numbers at the AI server, up to 30 small pictures or the
  * heads of some photos read from Cloudflare at the same moment, and one
- * 720-pixel picture or one whole file read from there.
+ * 720-pixel picture or one whole file read from there. A press that
+ * asks a model has the press's clock for its checks alone: its answer
+ * is a stream, which has no limit on its whole.
  */
 const REDRAW_MS = 5_000;
 const DESCRIBE_MS = 10_000;

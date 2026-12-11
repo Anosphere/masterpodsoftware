@@ -2,13 +2,14 @@ import { pool } from '../db/pool.js';
 import { randomId } from '../util/ids.js';
 
 /**
- * SQL for the five tables of the anoTools: anotools, one row per tool;
+ * SQL for the six tables of the anoTools: anotools, one row per tool;
  * anotool_buttons, one row per button of a tool; anotool_entries, one
  * row per entry that a tool saved; anotool_photo_saves, one row per
- * photo that a pod saved into a tool in the last 24 hours; and
- * anotool_timer, the one row of the timer. Ids, an entry's content and
- * the encrypted numbers of its photo are Buffers of raw bytes, matching
- * the BYTEA columns.
+ * photo that a pod saved into a tool in the last 24 hours;
+ * anotool_timer, the one row of the timer; and anotool_usage, one row
+ * per pod and day, which counts the questions that the pod's tools asked
+ * a model. Ids, an entry's content and the encrypted numbers of its
+ * photo are Buffers of raw bytes, matching the BYTEA columns.
  *
  * Nothing here writes a tool or a button: no route does. One statement
  * deletes a tool, with its buttons (deleteToolRows). Every read of a
@@ -31,7 +32,9 @@ import { randomId } from '../util/ids.js';
  * read goes on is then exactly the row where the read before it ended.
  *
  * Reads take an optional `db` (a client inside a transaction; the pool by
- * default). Writes take the transaction's client first.
+ * default). Writes take the transaction's client first, but for the two
+ * of a question's count (countQuestion, addQuestionTokens): each is one
+ * statement and goes to the pool.
  */
 
 /** An entry's moment of the save as whole microseconds since 1970. */
@@ -284,6 +287,18 @@ export async function findEntryFiles(toolId, entryIds, db = pool) {
 }
 
 /**
+ * Where the photo of one entry of the tool lies, for a question to a
+ * model about it: { fileName, sizeBytes }, the name of the photo's file
+ * and the lengths of its sizes, both null for an entry without a photo;
+ * or null when the tool has no such entry that has not ended. Nothing
+ * of the row is opened for it, and what the entry says is not read.
+ */
+export async function findEntryPhoto(toolId, entryId, db = pool) {
+  const { rows } = await db.query(`SELECT file_name, size_bytes FROM anotool_entries WHERE tool_id = $1 AND entry_id = $2 AND ${LIVE}`, [toolId, entryId]);
+  return rows.length === 0 ? null : { fileName: rows[0].file_name, sizeBytes: rows[0].size_bytes };
+}
+
+/**
  * The entries `entryIds` of the tool that have not ended, locked on
  * `client` until the transaction ends: each { entryId, content }. They
  * are locked in the order of their ids, so that two changes of the same
@@ -436,4 +451,63 @@ export async function notifyEntriesEnding(client, anopodId, toolId) {
 /** Sets the timer's one row on `client` to now, the database's clock at the start of the transaction: the timer has looked up to this moment. */
 export async function setTimer(client) {
   await client.query('UPDATE anotool_timer SET told_until = now()');
+}
+
+/** The column of anotool_usage that counts the questions to each model. */
+const QUESTIONS = Object.freeze({ small: 'small_questions', large: 'large_questions' });
+
+/**
+ * Counts one question to `model`, 'small' or 'large', for the pod on
+ * today's row of anotool_usage (the day in UTC, by the database's
+ * clock), unless the row already holds `perDay` questions to that
+ * model. One statement, so two questions at the same instant cannot both
+ * take the last place. Returns { day, dayEnds }: the row's day as text
+ * (YYYY-MM-DD), or null when the pod has asked its number; and the
+ * moment at which that day ends, a Date, which is when the pod can ask
+ * again.
+ */
+export async function countQuestion(anopodId, model, perDay) {
+  const column = QUESTIONS[model];
+  const { rows } = await pool.query(
+    `WITH counted AS (
+       INSERT INTO anotool_usage (anopod_id, day, ${column}) VALUES ($1, (now() AT TIME ZONE 'UTC')::date, 1)
+       ON CONFLICT (anopod_id, day) DO UPDATE SET ${column} = anotool_usage.${column} + 1
+         WHERE anotool_usage.${column} < $2
+       RETURNING day::text AS day
+     )
+     SELECT (SELECT day FROM counted) AS day,
+            ((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC' AS day_ends`,
+    [anopodId, perDay],
+  );
+  return { day: rows[0].day, dayEnds: rows[0].day_ends };
+}
+
+/**
+ * Adds what a company counted for one question to the pod's row of
+ * `day` (the text that countQuestion returned). `tokens` is { input,
+ * cached, output, searches }, each a number of 0 or more: for the small
+ * model the tokens in and out; for the large model the tokens in at the
+ * full price, the tokens read from OpenAI's cache, the tokens out, and
+ * the steps of its web search that were a search.
+ */
+export async function addQuestionTokens(anopodId, day, model, tokens) {
+  if (model === 'small') {
+    await pool.query(
+      `UPDATE anotool_usage
+          SET small_input_tokens = small_input_tokens + $3,
+              small_output_tokens = small_output_tokens + $4
+        WHERE anopod_id = $1 AND day = $2::date`,
+      [anopodId, day, tokens.input, tokens.output],
+    );
+    return;
+  }
+  await pool.query(
+    `UPDATE anotool_usage
+        SET large_input_tokens = large_input_tokens + $3,
+            large_cached_tokens = large_cached_tokens + $4,
+            large_output_tokens = large_output_tokens + $5,
+            large_searches = large_searches + $6
+      WHERE anopod_id = $1 AND day = $2::date`,
+    [anopodId, day, tokens.input, tokens.cached, tokens.output, tokens.searches],
+  );
 }

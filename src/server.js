@@ -1,4 +1,5 @@
 import { startAlertSender, stopAlertSender } from './alerts/alert-sender.js';
+import { whetherModelsAreOn } from './anotools/anotools.models.js';
 import { whetherPhotosAreOn } from './anotools/anotools.photos.js';
 import { startAnotoolsTimer, stopAnotoolsTimer } from './anotools/anotools.timer.js';
 import { createApp } from './app.js';
@@ -43,6 +44,11 @@ const server = app.listen(env.port, () => {
   // tools' two buckets set and the image scanner on they are
   // (src/anotools/anotools.photos.js).
   console.log(whetherPhotosAreOn());
+  // Whether each of the two models that a button of an anoTool can ask
+  // is on, and why not: with the company's key set and the model's
+  // number of questions for a day not 0 it is
+  // (src/anotools/anotools.models.js).
+  console.log(whetherModelsAreOn());
   // The two names a passkey is checked under (src/auth/webauthn.js, spec
   // section 39): a personal anoPod's and a business pod's.
   console.log(`passkeys: ${env.rpId} for a personal anoPod, ${env.businessRpId} for a business pod`);
