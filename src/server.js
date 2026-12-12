@@ -1,3 +1,4 @@
+import cluster from 'node:cluster';
 import { startAlertSender, stopAlertSender } from './alerts/alert-sender.js';
 import { whetherToolMakerIsOn } from './anotools/anotools.maker.js';
 import { whetherModelsAreOn } from './anotools/anotools.models.js';
@@ -13,23 +14,60 @@ import { whetherPicturesAreScanned } from './pictures/scanner.js';
 import { howPaymentsAreConfirmed } from './site-payments/confirm.client.js';
 import { startPaymentClock, stopPaymentClock } from './site-payments/payment-clock.js';
 
+/**
+ * This file runs in one of three ways, by the setting WORKERS
+ * (src/config/env.js) and Node.js's cluster module.
+ *
+ * WORKERS not set, or 0: one process does everything. It answers the
+ * requests and runs the four timers.
+ *
+ * WORKERS a number: the process that is started is the primary process. It
+ * answers no request. It starts that many workers, each a process of this
+ * same file with the settings that the primary process read at its own
+ * start, and the cluster module has it hold the port and hand each
+ * connection that comes in to a worker, each worker in its turn. It runs
+ * the four timers. When a worker has ended, it starts a new one
+ * WORKER_AGAIN_MS later.
+ *
+ * A worker answers requests and runs no timer. A security alert that one
+ * of its own requests raised is still sent by that worker at once
+ * (kickAlertSender, src/alerts/alert-sender.js).
+ */
+const isPrimary = env.workers > 0 && cluster.isPrimary;
+const isWorker = cluster.isWorker;
+
+/** How long after a worker has ended the primary process starts a new one, in milliseconds. */
+const WORKER_AGAIN_MS = 5_000;
+
+/** How many workers of this primary process are running. */
+let workersRunning = 0;
+
+let shuttingDown = false;
+
 // Verify the database connection before accepting traffic, so a bad
-// configuration fails loudly at boot instead of on the first request.
-try {
-  const { rows } = await query('SHOW server_version');
-  console.log(
-    `Connected to PostgreSQL ${rows[0].server_version} ` +
-      `at ${env.db.host}:${env.db.port}/${env.db.database}`,
-  );
-} catch (err) {
-  console.error('Could not connect to PostgreSQL:', err.message);
-  process.exit(1);
+// configuration fails loudly at boot instead of on the first request. A
+// worker does not: the primary process did, before it started a worker.
+if (!isWorker) {
+  try {
+    const { rows } = await query('SHOW server_version');
+    console.log(
+      `Connected to PostgreSQL ${rows[0].server_version} ` +
+        `at ${env.db.host}:${env.db.port}/${env.db.database}`,
+    );
+  } catch (err) {
+    console.error('Could not connect to PostgreSQL:', err.message);
+    process.exit(1);
+  }
 }
 
-const app = createApp();
-
-const server = app.listen(env.port, () => {
+/**
+ * What is printed and started once the port is open: by the one process
+ * when it listens, and by the primary process when its first worker does.
+ */
+function whenListening() {
   console.log(`masterpodsoftware listening on http://localhost:${env.port}`);
+  // How many workers the primary process started.
+  if (isPrimary) console.log(`workers: ${env.workers} started`);
   // Who answers Joy, the wallet's AI, and with which model, or that she
   // is off (src/joy/joy.answer.js, spec section 36).
   console.log(whoAnswersJoy());
@@ -78,11 +116,65 @@ const server = app.listen(env.port, () => {
   // of one of its tools come within 30 days of their end, and a draft of
   // the tool maker that is 24 hours old is deleted.
   startAnotoolsTimer();
-});
+}
 
-let shuttingDown = false;
+/** Starts one worker. */
+function startWorker() {
+  workersRunning += 1;
+  cluster.fork();
+}
 
-/** Stop accepting connections, let in-flight requests finish, drain the pool. */
+/** The HTTP server of the one process and of a worker; the primary process has none. */
+let server = null;
+
+if (isPrimary) {
+  // A worker has this process's environment, which holds what the settings
+  // file held when this process started. So the flag that names the file
+  // is left out of a worker's start, and a worker does not read the file
+  // again: all the processes of one start have the same settings.
+  cluster.setupPrimary({ execArgv: process.execArgv.filter((flag) => !flag.startsWith('--env-file=')) });
+  // The port is open once the first worker listens. A shutdown that began
+  // before that writes no line of a start and starts no timer.
+  cluster.once('listening', () => {
+    if (!shuttingDown) whenListening();
+  });
+  // A worker has ended. While this process is not shutting down, the log
+  // gets one line, and a new worker is started WORKER_AGAIN_MS later.
+  cluster.on('exit', (worker, code, signal) => {
+    workersRunning -= 1;
+    if (shuttingDown) return;
+    console.error(`workers: one ended (${signal ?? `code ${code}`}), a new one starts in ${WORKER_AGAIN_MS / 1000} seconds`);
+    setTimeout(() => {
+      if (!shuttingDown) startWorker();
+    }, WORKER_AGAIN_MS);
+  });
+  for (let n = 0; n < env.workers; n += 1) startWorker();
+} else {
+  const app = createApp();
+  server = app.listen(env.port, isWorker ? undefined : whenListening);
+}
+
+/** How long a shutdown may take before it is forced, in milliseconds. The primary process waits for its workers, so it gets a little longer than they do. */
+const SHUTDOWN_MS = 10_000;
+const PRIMARY_SHUTDOWN_MS = 12_000;
+
+/** Resolves when no worker of this primary process is running any more. */
+function workersEnded() {
+  return new Promise((resolve) => {
+    const look = () => {
+      if (workersRunning === 0) resolve();
+    };
+    cluster.on('exit', look);
+    look();
+  });
+}
+
+/**
+ * Stop accepting connections, let in-flight requests finish, drain the pool.
+ * The primary process has no connection of its own: it starts no new
+ * worker, hands the signal on to its workers, which each do the above,
+ * waits until the last of them has ended, and drains its pool.
+ */
 async function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
@@ -90,18 +182,29 @@ async function shutdown(signal) {
   stopAlertSender();
   stopPaymentClock();
   stopAnotoolsTimer();
-  console.log(`\n${signal} received, shutting down...`);
+  // One line for a shutdown, from the process that was started first.
+  if (!isWorker) console.log(`\n${signal} received, shutting down...`);
 
-  // Safety net: never hang forever if a connection refuses to close.
+  // Safety net: never hang forever if a connection refuses to close, or
+  // a worker does not end. The primary process ends the workers that are
+  // still running before it goes.
   setTimeout(() => {
     console.error('Shutdown timed out, forcing exit');
+    if (isPrimary) {
+      for (const worker of Object.values(cluster.workers)) worker.process.kill('SIGKILL');
+    }
     process.exit(1);
-  }, 10_000).unref();
+  }, isPrimary ? PRIMARY_SHUTDOWN_MS : SHUTDOWN_MS).unref();
 
   try {
-    await new Promise((resolve, reject) => {
-      server.close((err) => (err ? reject(err) : resolve()));
-    });
+    if (isPrimary) {
+      for (const worker of Object.values(cluster.workers)) worker.process.kill(signal);
+      await workersEnded();
+    } else {
+      await new Promise((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+      });
+    }
     await closePool();
     process.exit(0);
   } catch (err) {
