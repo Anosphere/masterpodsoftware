@@ -93,7 +93,8 @@ function connectionLost() {}
  * One transaction on a client that listens for the loss of its
  * connection: BEGIN, `fn(client)`, COMMIT; ROLLBACK when fn throws; and
  * the client always goes back to the pool. Returns what fn returns. It
- * is withTransaction of src/db/transaction.js with that one thing more.
+ * does what withTransaction of src/db/transaction.js does, which listens
+ * in the same way.
  * The pool takes its own listener off a client that it hands out, and
  * Node ends the whole process when a connection is lost that nobody
  * listens to. Nine transactions of the anoTools go through here,

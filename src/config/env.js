@@ -403,6 +403,16 @@ export const env = Object.freeze({
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT) || 3100,
 
+  // How many workers answer the requests (src/server.js). Not set, or 0:
+  // one process does everything, as on a development machine. A number:
+  // the process that is started is the primary process, which answers no
+  // request itself. It starts that many workers with Node.js's cluster
+  // module, hands them the connections that come in on PORT, and runs the
+  // four timers. A worker has the settings of the primary process. Every
+  // one of those processes has a pool of its own (src/db/pool.js), so a
+  // server holds up to ten database connections for each of them.
+  workers: optionalCount('WORKERS', 0),
+
   // Variable names follow libpq (PGHOST, PGUSER, ...), so psql and other
   // PostgreSQL tools read the same env file without any translation.
   db: Object.freeze({

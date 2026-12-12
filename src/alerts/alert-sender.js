@@ -48,6 +48,16 @@ import { validatorKeys } from './validator-keys.js';
  * process: a run that is asked for while one is under way runs right after
  * it. A run that throws logs the error and the next one runs.
  *
+ * With the setting WORKERS (src/server.js) the run of the minute is the
+ * primary process's, and a run that a route asks for is the run of the
+ * worker that answered that route. So more than one process of a server
+ * can run a round at the same moment, which the same skipping covers.
+ * Each of them sends its own emails one after another, so the email
+ * company can get as many requests at the same moment as processes run a
+ * round; a send that it refuses for that is tried again by the run of
+ * the minute. And each process that sends keeps the tokens of its own
+ * (tokenFor).
+ *
  * No log line holds an email address or a phone's delivery address.
  */
 

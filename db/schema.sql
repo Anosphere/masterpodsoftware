@@ -207,6 +207,11 @@ COMMENT ON COLUMN nonces.nonce      IS 'The request''s nonce, 16 to 32 raw bytes
 COMMENT ON COLUMN nonces.expires_at IS 'Seen + twice TIMESTAMP_WINDOW_SECONDS; a request dated outside the window is refused before it gets here.';
 COMMENT ON COLUMN nonces.created_at IS 'When the row was inserted. Set by default, never changed.';
 
+-- Every signed request deletes the expired rows before it adds its own
+-- (src/auth/nonces.queries.js). With this index PostgreSQL can find the
+-- expired rows without reading the whole table.
+CREATE INDEX IF NOT EXISTS nonces_expires_at_idx ON nonces (expires_at);
+
 
 -- ---------------------------------------------------------------------------
 -- vouch_requests: open requests to be vouched for.
