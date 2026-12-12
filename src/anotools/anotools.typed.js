@@ -27,7 +27,10 @@ import { countTyped, deleteTyped, findToolForPress, lockTool, writeTyped } from 
  * the transaction of a save or of a new document whose button does not
  * keep its form (anotools.save.js, anotools.documents.js), so that old
  * words cannot come back after the work is saved; and with its tool
- * (/delete-anotool). Typed words have no end date of their own.
+ * (/delete-anotool). The tool maker deletes a tool's rows too: a draft's
+ * when a hand-over changes the draft, and a kept tool's when a change of
+ * it is kept (anotools.drafts.js). Typed words have no end date of their
+ * own.
  */
 
 /** A row of typed words has at most this many bytes, and a tool at most this many rows. They stand here and are no settings: another number would change what a tool is. */

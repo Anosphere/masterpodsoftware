@@ -73,7 +73,7 @@ export function createApp() {
   app.use(walletMemoryRouter); // owns the six wallet memory routes, /add-noted-transaction to /set-wallet-settings
   app.use(joyRouter); // owns Joy's three routes, /ask-joy, /get-joy-memory and /set-joy-memory
   app.use(keepersRouter); // owns the five routes of the keepers, /list-keeper-tags, /add-keeper, /list-keepers, /get-keeper and /search-keepers
-  app.use(anotoolsRouter); // owns the eleven routes of the anoTools, /list-anotools, /get-anotool, /press-anotool-button, /get-anotool-photos, /get-anotool-photo-heads, /delete-anotool, /get-anotool-document, /download-anotool-document, /delete-anotool-document, /get-anotool-pictures and /save-anotool-typed
+  app.use(anotoolsRouter); // owns the fourteen routes of the anoTools, /list-anotools, /get-anotool, /press-anotool-button, /get-anotool-photos, /get-anotool-photo-heads, /delete-anotool, /get-anotool-document, /download-anotool-document, /delete-anotool-document, /get-anotool-pictures, /save-anotool-typed, /ask-tool-maker, /get-anotool-draft and /keep-anotool
   app.use(recoveryRouter); // owns /open-recovery-case, /unlock-recovery-pod, /get-recovery-pod
   app.use(attestingRouter); // owns the fourteen attestor routes, /list-attestors to /dismiss-attestor-case, and the person's /list-my-cases, /get-my-case, /share-lookup-id, /add-dispute-evidence
   app.use(breakGlassRouter); // owns the nine break-glass routes: the person's /file-break-glass-moves and /list-my-break-glass-moves, and the attestors' /list-break-glass-cases to /dismiss-break-glass-case

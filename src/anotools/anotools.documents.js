@@ -52,7 +52,8 @@ import { WRONG_KEY, decimalsOf, handedOut, millionths, numberText, openContent, 
  * request runs. Readable beside the two columns are the document's id,
  * its tool and its pod, the moment of the save and the moment at which
  * it ends: one year after the save in a tool that keeps one year, and
- * never in a tool with no end.
+ * never in a tool with no end; a change of how long the tool keeps
+ * things moves it (moveEnds in anotools.queries.js).
  *
  * The row of the button that made a document says what the finished
  * document does, in its key `stays`:

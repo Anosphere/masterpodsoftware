@@ -7,8 +7,8 @@ import { listStoredFiles, upsertFile } from '../src/joy/joy.queries.js';
 /**
  * Puts Joy's files into the database (spec section 35): the texts that
  * Joy reads with her tool read_file. The files come as a folder, the
- * folder joy of the wallet's repository: wallet.md and anosphere.md. It
- * is run by hand, on a masterpod server:
+ * folder joy of the wallet's repository: wallet.md, anosphere.md and
+ * anotools.md. It is run by hand, on a masterpod server:
  *
  *   npm run joy-files -- look <folder>
  *   npm run joy-files -- write <folder>

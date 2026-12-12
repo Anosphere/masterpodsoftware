@@ -6,11 +6,15 @@ import { isObject } from '../util/is-object.js';
  * field can hold, the form in which each travels and is kept, its bounds,
  * and how an entry's values lie in its row.
  *
- * A tool's fields are fixed when the tool is made, each { name, label,
- * kind, choices }. An entry holds a value for some of them, by the
- * field's name, in these forms:
+ * A tool's fields are a part of the tool, each { name, label, kind,
+ * choices }. They are set when the tool is made, and they change only
+ * through the tool maker: a draft's at every hand-over of Joy's that
+ * changes it, and a kept tool's when its member keeps a change of the
+ * tool (anotools.drafts.js). An entry holds a value for some of them,
+ * by the field's name, in these forms:
  *
- *   text    a text of 1 to 2,000 characters
+ *   text    a text of 1 to 2,000 characters, with at most 30 marks in a
+ *           row
  *   number  the digits as they were typed, as a text: a minus or none,
  *           1 to 12 digits, and after a point 1 to 6 more. It is never
  *           made a floating number: a sum adds whole millionths.
@@ -18,7 +22,27 @@ import { isObject } from '../util/is-object.js';
  *   choice  a text, one of the field's choices
  *   tags    a list of 1 to 10 tags, each once. A tag is a text of 1 to 40
  *           characters with no space around it, no line break and no
- *           control character, as a keeper's tag is.
+ *           control character, as a keeper's tag is, and with at most 30
+ *           marks in a row.
+ *
+ * A mark is a character of Unicode's category M: an accent, a tone
+ * mark, a vowel sign that is written onto a letter. Ordinary writing
+ * puts a few on a letter. Two texts of one letter with hundreds of
+ * marks on it take thousands of times as long to compare as two
+ * ordinary texts, and this server compares texts when it filters a
+ * tool's entries and puts them in order. So a text and a tag that hold
+ * more than 30 marks in a row are not saved: 30 is the bound that the
+ * Unicode standard itself names for a text that can be read as a
+ * stream.
+ *
+ * An entry is read through the tool's fields as they are when it is
+ * read (valueOf, handedOut). So after a kept change, the value of a
+ * field that the tool no longer has stays inside the entry and is
+ * handed out no longer, and it is handed out again when a later change
+ * brings the field back. Of a field that a change gave another kind,
+ * only the values that also have the form of the new kind are handed
+ * out: a number in a field that became a text, a text that is one of
+ * the choices of a field that became a choice.
  *
  * All values of one entry together are at most 8,000 bytes as JSON. The
  * bounds stand here and are no settings: another number would change
@@ -48,6 +72,9 @@ const DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 /** A control character or a line break of any kind: no tag holds one. */
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/u;
 
+/** More marks in a row than a saved text or tag may hold: 31 characters of Unicode's category M, one after the other. */
+const TOO_MANY_MARKS = /\p{M}{31}/u;
+
 /** The name of the column that holds an entry's values, as it is bound into their encryption. */
 const CONTENT = 'content';
 
@@ -76,11 +103,17 @@ export function isTag(value) {
   return typeof value === 'string' && value.length >= 1 && value.length <= TAG_MAX_CHARS * 2 && value.isWellFormed() && !CONTROL.test(value) && value === value.trim() && Array.from(value).length <= TAG_MAX_CHARS;
 }
 
-/** True when `value` is a value of the field's kind, within the kind's bounds. A press that saves or changes an entry is held against this. */
+/**
+ * True when `value` is a value of the field's kind, within the kind's
+ * bounds. A press that saves or changes an entry is held against this.
+ * The bound on marks in a row is held here and not in isText and isTag,
+ * which a filter box's text is held to as well: a filter reads a text
+ * as it was typed.
+ */
 function fits(field, value) {
   switch (field.kind) {
     case 'text':
-      return isText(value, TEXT_MAX_CHARS);
+      return isText(value, TEXT_MAX_CHARS) && !TOO_MANY_MARKS.test(value);
     case 'number':
       return isNumber(value);
     case 'day':
@@ -88,7 +121,7 @@ function fits(field, value) {
     case 'choice':
       return typeof value === 'string' && field.choices.includes(value);
     case 'tags':
-      return Array.isArray(value) && value.length >= 1 && value.length <= TAGS_MAX && value.every(isTag) && new Set(value).size === value.length;
+      return Array.isArray(value) && value.length >= 1 && value.length <= TAGS_MAX && value.every((tag) => isTag(tag) && !TOO_MANY_MARKS.test(tag)) && new Set(value).size === value.length;
     default:
       return false;
   }

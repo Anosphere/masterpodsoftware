@@ -3,11 +3,14 @@ import { findFile } from './joy.queries.js';
 
 /**
  * Joy's files (spec section 35). How the wallet and the anoSphere work is
- * told in two files of text. They live in this server's database
- * (joy_files) and come in by scripts/joy-files.js. Joy reads one with her
- * tool read_file, by its name, when a question needs it. This file holds
- * the files' names, the tool, the few words Joy is told when a call
- * brings no file, and the read.
+ * told in two files of text, and what an anoTool can do and how one is
+ * written in a third, her guide to making tools. They live in this
+ * server's database (joy_files) and come in by scripts/joy-files.js. Joy
+ * reads one with her tool read_file, by its name, when a question needs
+ * it, in her own chat and in the tool maker of the anoTools
+ * (src/anotools/anotools.maker.js). This file holds the files' names,
+ * the tool, the few words Joy is told when a call brings no file, and
+ * the read.
  *
  * This server keeps no copy of a file in its memory. Each call reads the
  * file's row at that moment. So a file that the script has changed is
@@ -21,7 +24,7 @@ import { findFile } from './joy.queries.js';
  * A new name also changes the words below and joy/shared-memory.md,
  * which tell Joy what each file holds.
  */
-export const FILE_NAMES = Object.freeze(['wallet', 'anosphere']);
+export const FILE_NAMES = Object.freeze(['wallet', 'anosphere', 'anotools']);
 
 /** The largest file, in bytes of UTF-8. The check of joy_files.content in db/schema.sql says the same. */
 export const FILE_MAX_BYTES = 150_000;
@@ -33,11 +36,11 @@ export const FILE_MAX_BYTES = 150_000;
 export const READ_FILE_TOOL = Object.freeze({
   name: 'read_file',
   description:
-    'Read one of your two files. wallet: how the anoPod wallet works, every part of it, with the names of its pages and buttons in English and in Thai and a list of known troubles. anosphere: what the anoSphere is, what it is for, how it is built and what is planned. Call it before you answer a question about the wallet or about the anoSphere, each time anew: nothing of a file stays in the chat. The whole text of the file comes back. Do not call it for anything else.',
+    'Read one of your three files. wallet: how the anoPod wallet works, every part of it, with the names of its pages and buttons in English and in Thai and a list of known troubles. anosphere: what the anoSphere is, what it is for, how it is built and what is planned. anotools: what an anoTool can do and what it cannot do, and how one is written. Call it before you answer a question about the wallet or about the anoSphere. Read anotools before you answer what an anoTool can do, and in the tool maker before you make or change one. Read a file each time anew: nothing of a file stays in the chat. The whole text of the file comes back. Do not call it for anything else.',
   input_schema: {
     type: 'object',
     properties: {
-      name: { type: 'string', enum: [...FILE_NAMES], description: 'The file to read: wallet or anosphere.' },
+      name: { type: 'string', enum: [...FILE_NAMES], description: 'The file to read: wallet, anosphere or anotools.' },
     },
     required: ['name'],
   },
@@ -45,7 +48,7 @@ export const READ_FILE_TOOL = Object.freeze({
 
 /** What read_file answers Joy when it brings no file. Both are handed over as a refusal. */
 const OUTCOMES = Object.freeze({
-  noSuchFile: 'there is no such file: the two files are wallet and anosphere',
+  noSuchFile: 'there is no such file: the three files are wallet, anosphere and anotools',
   notRead:
     'the file could not be read right now: tell the member that you cannot look this up right now and that they can ask again later, and do not answer from what you remember',
 });

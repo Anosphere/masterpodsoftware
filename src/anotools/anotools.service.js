@@ -1,6 +1,8 @@
 import { decodeBytes } from '../crypto/bytes.js';
 import { TOOL_KEY_BYTES } from '../crypto/tool-key.js';
 import { withTransaction } from '../db/transaction.js';
+// The keepers' own lock of a pod's row, used as it is.
+import { lockAnopod } from '../keepers/keepers.queries.js';
 // The keepers' own clock of a request, used as it is.
 import { startClock } from '../keepers/keepers.service.js';
 import { decodeId, toHex } from '../util/ids.js';
@@ -13,26 +15,37 @@ import { makeKeeper } from './anotools.keeper.js';
 import { makeLayout } from './anotools.layouts.js';
 import { BUSINESS, UNAVAILABLE } from './anotools.photos.js';
 import { savePicture } from './anotools.pictures.js';
-import { deleteToolRows, findButton, findTool, findToolForPress, listButtons, listLayoutNames, listTools, listTyped, lockTool } from './anotools.queries.js';
+import { deleteDraft, deleteToolRows, findButton, findTool, findToolForPress, listButtons, listLayoutNames, listTools, listTyped, lockDraft, lockTool } from './anotools.queries.js';
 import { saveEntry } from './anotools.save.js';
 
 /**
  * anoTools: the small apps that a member has in their anoPod. A tool is
  * one page of HTML and CSS with no script, and its buttons. The wallet
  * shows the page and makes the buttons work, each button calls one
- * anoSkill, and this server does the anoSkill's work. Eleven routes.
+ * anoSkill, and this server does the anoSkill's work. Fourteen routes.
  * Four are here: the list of a pod's tools, one tool whole, one press of
  * a button, and the delete of a tool. The two that hand a pod's wallet
  * the photos of a tool are in anotools.photos.js, the three of one
  * document in anotools.documents.js, the one that hands out a tool's own
  * pictures in anotools.pictures.js, and the one that saves typed words
- * in anotools.typed.js.
+ * in anotools.typed.js. The three of the tool maker are a message to
+ * Joy, in anotools.maker.js, and the read and the keeping of a draft,
+ * in anotools.drafts.js.
  *
  * A tool lies in three tables, in the clear: its row of anotools; one
  * row of anotool_buttons for each of its buttons, which names the
  * button's anoSkill; and one row of anotool_layouts for each layout of
- * its documents. No route writes a tool's row or a button's. One
- * anoSkill writes a layout, make_layout. One route deletes a tool.
+ * its documents. A member makes a tool, and changes one, by writing to
+ * Joy in the tool maker: she hands the whole tool over, the check reads
+ * it (anotools.check.js), and it is written as the pod's draft, which
+ * the member tries and then keeps or throws away. No route carries a
+ * tool, so nothing but such a hand-over writes a tool's row or a
+ * button's, and a kept tool changes only when its member keeps a
+ * change. A layout is written by a hand-over as well, and by one
+ * anoSkill, make_layout. One route deletes a tool for its member,
+ * /delete-anotool; a draft is also deleted when its change is kept,
+ * when a hand-over for another thing takes its place, and by the timer
+ * when it is 24 hours old.
  *
  * What a tool saved lies in anotool_entries, one row an entry, and what
  * an entry says is encrypted with the tool's key
@@ -74,7 +87,7 @@ import { saveEntry } from './anotools.save.js';
  * they type, as bytes that this server cannot open, and comes back with
  * the tool (anotools.typed.js).
  *
- * All eleven routes are for a personal anoPod with a finished setup. Each
+ * All fourteen routes are for a personal anoPod with a finished setup. Each
  * function runs its route's checks in their order and returns
  * ok(status, body) or refuse(status, reason). The log gets a refusal's
  * reason, which can name a field of the tool or a filter box, and never
@@ -163,9 +176,33 @@ function buttonOut(row) {
 }
 
 /**
+ * A tool whole, in the form in which it is handed out: an object with
+ * the nine keys title, icon, colour, keeps, full_photo, fields, buttons,
+ * html and css. `tool` is the tool's row as findTool() reads it, and
+ * `buttons` are the rows of its buttons in their order. It is the form
+ * in which Joy hands a tool over, too, so her read_tool answers a tool
+ * through here (anotools.maker.js).
+ */
+export function toolOut(tool, buttons) {
+  return {
+    title: tool.title,
+    icon: tool.icon,
+    colour: tool.colour,
+    keeps: tool.keeps,
+    full_photo: tool.fullPhoto,
+    fields: tool.fields.map(fieldOut),
+    buttons: buttons.map(buttonOut),
+    html: tool.html,
+    css: tool.css,
+  };
+}
+
+/**
  * POST /list-anotools (setup). No body. 200 { tools }: the caller's
- * tools in the order in which they were made, the oldest first, each
- * { toolId, title, icon, colour }. 403 not for a business pod.
+ * kept tools in the order in which they were made, the oldest first,
+ * each { toolId, title, icon, colour }. The pod's draft, the tool that
+ * Joy made in the tool maker and that the member has not kept yet, is
+ * left out (anotools.drafts.js). 403 not for a business pod.
  */
 export async function list(anopod) {
   if (anopod.business) return refuse(403, BUSINESS);
@@ -203,6 +240,9 @@ export async function list(anopod) {
  *            name, and `bytes` is what the wallet encrypted, as base64
  *            (anotools.typed.js)
  *
+ * The pod's draft is handed out as any tool of the pod is: the wallet
+ * reads it here to show its try-out.
+ *
  * The refusals, in the order of the checks: 403 not for a business pod;
  * 400 invalid toolId; 404 tool not found for an id that names no tool
  * of this pod.
@@ -218,17 +258,7 @@ export async function get(anopod, body) {
   const typed = await listTyped(toolId);
   return ok(200, {
     toolId: toHex(toolId),
-    tool: {
-      title: tool.title,
-      icon: tool.icon,
-      colour: tool.colour,
-      keeps: tool.keeps,
-      full_photo: tool.fullPhoto,
-      fields: tool.fields.map(fieldOut),
-      buttons: buttons.map(buttonOut),
-      html: tool.html,
-      css: tool.css,
-    },
+    tool: toolOut(tool, buttons),
     layouts,
     typed: typed.map((row) => ({ kind: row.kind, name: row.name, bytes: row.bytes.toString('base64') })),
   });
@@ -298,16 +328,24 @@ export async function press(anopod, body) {
 /**
  * POST /delete-anotool (setup). Body { toolId }: a tool of the caller's
  * own. 200 { toolId } when the tool is deleted. In one transaction, with
- * the tool's row locked: every entry of the tool that has not ended
- * gets its end at this moment, and so does every picture of the tool's
- * own; the tool's layouts, its documents and its typed words are
- * deleted; and the rows of the tool's buttons and the tool's own row
- * are deleted. From then on the id names no tool, so every later
- * request for it is answered 404 tool not found, and no read finds an
- * entry of it. The entries' rows and the files of their photos, and the
- * pictures' files and rows, are deleted by the timer
+ * the pod's row and then the tool's row locked: every entry of the tool
+ * that has not ended gets its end at this moment, and so does every
+ * picture of the tool's own; the tool's layouts, its documents and its
+ * typed words are deleted; and the rows of the tool's buttons and the
+ * tool's own row are deleted. From then on the id names no tool, so
+ * every later request for it is answered 404 tool not found, and no
+ * read finds an entry of it. The entries' rows and the files of their
+ * photos, and the pictures' files and rows, are deleted by the timer
  * (anotools.timer.js). A keeper that was made from a photo of the tool
  * stays.
+ *
+ * The pod's draft is deleted here too. A member throws a draft away
+ * with this request and the draft's id: the draft is deleted as any
+ * tool is, with what was saved while it was tried, and its row of
+ * anotool_drafts goes with it. And when a kept tool is deleted while
+ * the pod's draft is a change of that tool, the draft is deleted with
+ * it, in the same transaction: a change of a tool that is gone can
+ * never be kept.
  *
  * The refusals, in the order of the checks: 403 not for a business pod;
  * 400 invalid toolId; 404 tool not found for an id that names no tool
@@ -319,7 +357,15 @@ export async function deleteTool(anopod, body) {
   if (toolId === null) return refuse(400, 'invalid toolId');
   if ((await findToolForPress(anopod.anopodId, toolId)) === null) return refuse(404, 'tool not found');
   return withTransaction(async (client) => {
+    // The locks in the order in which the tool maker takes them (anotools.drafts.js): the pod's row, its draft's row, and then a tool's row.
+    await lockAnopod(client, anopod.anopodId);
+    const draft = await lockDraft(client, anopod.anopodId);
     if (!(await lockTool(client, toolId))) return refuse(404, 'tool not found');
+    if (draft !== null && draft.changes !== null && draft.changes.equals(toolId)) {
+      // The draft is a change of this tool.
+      if (await lockTool(client, draft.toolId)) await deleteToolRows(client, draft.toolId);
+      await deleteDraft(client, draft.toolId);
+    } else if (draft !== null && draft.toolId.equals(toolId)) await deleteDraft(client, toolId);
     await deleteToolRows(client, toolId);
     return ok(200, { toolId: toHex(toolId) });
   });

@@ -336,9 +336,16 @@ const ANOTOOL_BUCKET_SETTINGS = Object.freeze([
  * the model of OpenAI that is the large model. Its default is the name
  * that JOY_OPENAI_MODEL has by default, so that a tool's button asks
  * the model that answers as Joy while neither setting is set, and no
- * setting of Joy's has a second job. The two keys are
- * ANTHROPIC_API_KEY and OPENAI_API_KEY, which stand among Joy's
+ * setting of Joy's has a second job for a tool's buttons. The two keys
+ * are ANTHROPIC_API_KEY and OPENAI_API_KEY, which stand among Joy's
  * settings.
+ *
+ * And two for the tool maker, in which a member has Joy make a tool,
+ * each with a default: how many tools an anoPod keeps in any 24 hours,
+ * and how many kept tools it has at the most. The tool maker has no
+ * switch of its own: it is on where OPENAI_API_KEY is set, and it asks
+ * the model that JOY_OPENAI_MODEL names, at the level of
+ * JOY_OPENAI_EFFORT, whoever answers as Joy.
  */
 function readAnotools() {
   const entriesPerTool = optionalInteger('ANOTOOLS_ENTRIES_PER_TOOL', 10_000);
@@ -348,6 +355,8 @@ function readAnotools() {
     smallQuestionsPerDay: optionalCount('ANOTOOLS_SMALL_QUESTIONS_PER_DAY', 200),
     largeQuestionsPerDay: optionalCount('ANOTOOLS_LARGE_QUESTIONS_PER_DAY', 50),
     largeModel: optionalText('ANOTOOLS_LARGE_MODEL') ?? 'gpt-6.2-sol',
+    toolsPerDay: optionalInteger('ANOTOOLS_TOOLS_PER_DAY', 4),
+    toolsPerPod: optionalInteger('ANOTOOLS_TOOLS_PER_POD', 200),
   };
   const values = Object.fromEntries(ANOTOOL_BUCKET_SETTINGS.map((name) => [name, optionalText(name)]));
   const missing = ANOTOOL_BUCKET_SETTINGS.filter((name) => values[name] === null);
@@ -538,6 +547,9 @@ export const env = Object.freeze({
   // model on one day (UTC), where 0 switches that model off for tools,
   // and OpenAI's model that is the large one. A document's Word file and
   // the check of a new layout are made by the AI server, at the image
-  // scanner's address for it, and have no setting of their own.
+  // scanner's address for it, and have no setting of their own. And for
+  // the tool maker: how many tools an anoPod keeps in any 24 hours, and
+  // how many kept tools it has at the most. The tool maker is on where
+  // OPENAI_API_KEY is set.
   anotools: readAnotools(),
 });

@@ -1,16 +1,21 @@
 import { CLOUDFLARE_MS, GOOGLE_MS, deleteFile } from './anotools.buckets.js';
 import { photosAreOn } from './anotools.photos.js';
 import {
+  deleteDraft,
   deleteEndedDocuments,
   deleteEntryRows,
+  deleteOldKeeps,
   deleteOldPhotoSaves,
   deletePictureRows,
+  deleteToolRows,
   inTransaction,
   lockTimer,
+  lockTool,
   notifyEntriesEnding,
   setTimer,
   takeEnded,
   takeEndedPictures,
+  takeOldDrafts,
   toolsNearTheirEnd,
 } from './anotools.queries.js';
 
@@ -24,13 +29,15 @@ import {
  * moment in its row at which it ends has passed, and three things make
  * that so: a member's delete and the delete of a tool, which set the
  * moment to now, and the year of a tool that keeps one year, which was
- * set when the entry was saved. From that moment no read of a tool
+ * set when the entry was saved, or when a change set the tool to keep
+ * one year. From that moment no read of a tool
  * finds the entry, so it is gone for the member at once. Its row, and
  * the file of its photo in the two buckets, are still there, and no
  * record may hang on whose page is open. So once a minute this server
  * takes the ended entries and deletes them. It deletes the documents
  * that have ended and the ended pictures of the tools' own the same
- * way. A tick does five things.
+ * way, and the drafts of the tool maker that have waited their 24
+ * hours. A tick does seven things.
  *
  * 1. The ended entries, in rounds. A round takes up to ROUND_SIZE of
  * them, the longest ended first, in one transaction that holds their
@@ -50,7 +57,8 @@ import {
  * no photo are taken.
  *
  * 2. The ended documents. A document of a tool that keeps one year ends
- * one year after it was made, and from that moment no read finds it.
+ * one year after it was made, or one year after a change that set the
+ * tool to keep one year, and from that moment no read finds it.
  * Its row is deleted here, with one statement for all of them. A
  * document has no file. A member's delete and the delete of a tool
  * delete a document's row at once, so they leave nothing for the timer.
@@ -79,9 +87,25 @@ import {
  * 5. The day's count. The rows of anotool_photo_saves that are older
  * than 24 hours are deleted: no count reads them any more.
  *
+ * 6. The old drafts. A draft is a tool that Joy made in the tool maker
+ * and that its member has not kept yet (anotools.drafts.js). It waits
+ * 24 hours, counted from Joy's last change of it. A tick takes the
+ * drafts that are older, DRAFTS_AT_A_TIME of them in one transaction
+ * that holds their rows of anotool_drafts, and a row that another
+ * masterpod, or a request of the draft's own pod, holds is passed over
+ * and not waited for. Each is deleted as its member's own "Throw away"
+ * deletes it, which is how /delete-anotool deletes a tool: what was
+ * saved while the draft was tried gets its end at that moment, and the
+ * things above delete the rows and the files at the next tick, since a
+ * tick does them before this one. A tick makes up to ROUNDS such
+ * rounds.
+ *
+ * 7. The kept tools of 24 hours. The rows of anotool_keeps that are
+ * older than 24 hours are deleted: no count reads them any more.
+ *
  * Three masterpods run the timer at once on prod1, prod2 and prod3. One
  * tick at a time in a process: a tick that comes while one is under way
- * does nothing. Each of the five things is tried by itself: one that
+ * does nothing. Each of the seven things is tried by itself: one that
  * throws logs the error and the others run, and so does the next tick.
  *
  * The log gets one line for a tick that deleted or told something, with
@@ -93,9 +117,12 @@ import {
 /** How often the timer ticks, in milliseconds. */
 const TIMER_EVERY_MS = 60_000;
 
-/** How many rounds one tick makes at most, of the ended entries and of the ended pictures each, and how many of them one round takes. */
+/** How many rounds one tick makes at most, of the ended entries, of the ended pictures and of the old drafts each, and how many entries or pictures one round takes. */
 const ROUNDS = 10;
 const ROUND_SIZE = 50;
+
+/** How many old drafts one round takes. A draft is a whole tool, so a round takes fewer of them. */
+const DRAFTS_AT_A_TIME = 20;
 
 let timer = null;
 let ticking = false;
@@ -174,7 +201,37 @@ async function tell() {
   });
 }
 
-/** One of a tick's five things: what it returns, or 0 after one line in the log when it throws. The line holds PostgreSQL's code for the error, or the error's name, and never its words. */
+/**
+ * One round of the old drafts: how many it took and deleted. Its
+ * transaction is one whose client listens for the loss of its
+ * connection, as a round of the ended entries is. A draft's own row of
+ * anotools is locked before its rows are deleted, so a press that saves
+ * into the draft at that moment comes before the delete or finds the
+ * tool gone, as with /delete-anotool.
+ */
+async function draftRound() {
+  return inTransaction(async (client) => {
+    const drafts = await takeOldDrafts(client, DRAFTS_AT_A_TIME);
+    for (const draft of drafts) {
+      if (await lockTool(client, draft.toolId)) await deleteToolRows(client, draft.toolId);
+      await deleteDraft(client, draft.toolId);
+    }
+    return drafts.length;
+  });
+}
+
+/** 6. The old drafts: the rounds. Returns how many drafts were deleted. */
+async function deleteOldDrafts() {
+  let deleted = 0;
+  for (let n = 0; n < ROUNDS; n += 1) {
+    const taken = await draftRound();
+    deleted += taken;
+    if (taken < DRAFTS_AT_A_TIME) break;
+  }
+  return deleted;
+}
+
+/** One of a tick's seven things: what it returns, or 0 after one line in the log when it throws. The line holds PostgreSQL's code for the error, or the error's name, and never its words. */
 async function attempt(which, run) {
   try {
     return await run();
@@ -186,14 +243,16 @@ async function attempt(which, run) {
 
 /**
  * One tick: the ended entries, the ended documents, the ended pictures,
- * the notification, the day's count. Returns { deleted, documents,
- * pictures, told, swept }: how many entries' rows, documents' rows and
- * pictures' rows were deleted, how many notifications were written, and
- * how many rows of the day's count were deleted; all 0 for a tick that
- * came while one was under way. Never throws.
+ * the notification, the day's count, the old drafts, the kept tools of
+ * 24 hours. Returns { deleted, documents, pictures, told, swept,
+ * drafts, keeps }: how many entries' rows, documents' rows and
+ * pictures' rows were deleted, how many notifications were written, how
+ * many rows of the day's count were deleted, how many old drafts were
+ * deleted, and how many rows of the kept tools of 24 hours; all 0 for a
+ * tick that came while one was under way. Never throws.
  */
 export async function tick() {
-  const done = { deleted: 0, documents: 0, pictures: 0, told: 0, swept: 0 };
+  const done = { deleted: 0, documents: 0, pictures: 0, told: 0, swept: 0, drafts: 0, keeps: 0 };
   if (ticking) return done;
   ticking = true;
   try {
@@ -202,8 +261,12 @@ export async function tick() {
     done.pictures = await attempt('the ended pictures', deleteEndedPictures);
     done.told = await attempt('the notification', tell);
     done.swept = await attempt("the day's count", deleteOldPhotoSaves);
-    if (done.deleted > 0 || done.documents > 0 || done.pictures > 0 || done.told > 0) {
-      console.log(`anotools timer: ${done.deleted} ended entries deleted, ${done.documents} ended documents deleted, ${done.pictures} ended pictures deleted, ${done.told} notifications written, ${done.swept} rows of the day's count deleted`);
+    done.drafts = await attempt('the old drafts', deleteOldDrafts);
+    done.keeps = await attempt('the kept tools of 24 hours', deleteOldKeeps);
+    if (done.deleted > 0 || done.documents > 0 || done.pictures > 0 || done.told > 0 || done.drafts > 0) {
+      console.log(
+        `anotools timer: ${done.deleted} ended entries deleted, ${done.documents} ended documents deleted, ${done.pictures} ended pictures deleted, ${done.told} notifications written, ${done.swept} rows of the day's count deleted, ${done.drafts} old drafts deleted, ${done.keeps} rows of the kept tools of 24 hours deleted`,
+      );
     }
   } finally {
     ticking = false;

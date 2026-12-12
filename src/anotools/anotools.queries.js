@@ -2,7 +2,7 @@ import { pool } from '../db/pool.js';
 import { randomId } from '../util/ids.js';
 
 /**
- * SQL for the ten tables of the anoTools: anotools, one row per tool;
+ * SQL for the twelve tables of the anoTools: anotools, one row per tool;
  * anotool_buttons, one row per button of a tool; anotool_entries, one
  * row per entry that a tool saved; anotool_photo_saves, one row per
  * photo that a pod saved into a tool in the last 24 hours;
@@ -11,21 +11,35 @@ import { randomId } from '../util/ids.js';
  * model; anotool_layouts, one row per layout of a tool's documents;
  * anotool_documents, one row per document that a tool made;
  * anotool_pictures, one row per upload of a picture of a tool's own;
- * and anotool_typed, one row per form and per list of a tool in which a
- * member has typed or ticked something that is not saved yet. Ids, an
- * entry's content, the encrypted numbers of its photo, a document's
- * title and content and a row of typed words are Buffers of raw bytes,
- * matching the BYTEA columns.
+ * anotool_typed, one row per form and per list of a tool in which a
+ * member has typed or ticked something that is not saved yet;
+ * anotool_drafts, one row per tool that Joy made in the tool maker and
+ * that its member has not kept yet; and anotool_keeps, one row per tool
+ * that a pod kept in the last 24 hours. Ids, an entry's content, the
+ * encrypted numbers of its photo, a document's title and content and a
+ * row of typed words are Buffers of raw bytes, matching the BYTEA
+ * columns.
  *
- * Nothing here writes a tool's row or a button's: no route does. A
- * layout is a part of its tool too, and "Make a layout" writes one
- * (writeLayout). One function deletes a tool, with its buttons, its
- * layouts, its documents and its typed words (deleteToolRows). Every
- * read of a tool leaves out a tool whose row has deleted_at set.
+ * A tool's row and the rows of its buttons are written by the tool
+ * maker alone, and the rows of its layouts with them: at a hand-over of
+ * Joy's, into the pod's one draft (insertTool, updateTool,
+ * writeButtons, writeLayouts), and when a member keeps a change of a
+ * kept tool (updateTool, moveButtonsAndLayouts). Beside that, "Make a
+ * layout" writes one layout (writeLayout). One function deletes a tool,
+ * with its buttons, its layouts, its documents and its typed words
+ * (deleteToolRows). Every read of a tool leaves out a tool whose row
+ * has deleted_at set.
+ *
+ * A draft is a tool like any other in these tables, under an id of its
+ * own, and its one row of anotool_drafts is what marks it. So every
+ * read and every write of a tool works on a draft as it is, but for the
+ * list of a pod's tools and the count of them, which leave a draft out
+ * (listTools, countKeptTools).
  *
  * An entry has ended when the moment in its ends_at has passed. A
  * member's delete and the delete of a tool set that moment to now, and
- * an entry of a tool that keeps one year got it when it was saved. Every
+ * an entry of a tool that keeps one year got it when it was saved, or
+ * when a change set the tool to keep one year (moveEnds). Every
  * read of a tool's entries leaves an ended entry out (LIVE, below): the
  * read of a tool's entries, of a page by its ids, the lock of the
  * entries of a change, the count, and the reads for an entry's photo.
@@ -82,12 +96,13 @@ function connectionLost() {}
  * is withTransaction of src/db/transaction.js with that one thing more.
  * The pool takes its own listener off a client that it hands out, and
  * Node ends the whole process when a connection is lost that nobody
- * listens to. Seven transactions of the anoTools go through here,
+ * listens to. Nine transactions of the anoTools go through here,
  * because each can be the first statement that meets a database which
- * went away seconds before: the timer's three (anotools.timer.js), and
+ * went away seconds before: the timer's four (anotools.timer.js), and
  * the row of a save with a photo, the row of "Make it a keeper", the
- * row of a picture of a tool's own and the row of a new layout, which
- * are written after the seconds of the slow work. With the listener, a
+ * row of a picture of a tool's own, the row of a new layout and the
+ * draft of a hand-over in the tool maker, which are written after the
+ * seconds of the slow work. With the listener, a
  * connection that is lost there is that tick's or that press's failure,
  * one line in the log, and the process lives.
  */
@@ -109,12 +124,15 @@ export async function inTransaction(fn) {
   }
 }
 
-/** The pod's tools in the order in which they were made, the oldest first: each { toolId, title, icon, colour }. */
+/** True for a tool that is no draft: a kept tool. `t` is the name that the statement gives the table anotools. */
+const KEPT = `NOT EXISTS (SELECT 1 FROM anotool_drafts d WHERE d.tool_id = t.tool_id)`;
+
+/** The pod's kept tools in the order in which they were made, the oldest first: each { toolId, title, icon, colour }. A draft is left out. */
 export async function listTools(anopodId, db = pool) {
   const { rows } = await db.query(
-    `SELECT tool_id, title, icon, colour FROM anotools
-     WHERE anopod_id = $1 AND deleted_at IS NULL
-     ORDER BY created_at, tool_id`,
+    `SELECT t.tool_id, t.title, t.icon, t.colour FROM anotools t
+     WHERE t.anopod_id = $1 AND t.deleted_at IS NULL AND ${KEPT}
+     ORDER BY t.created_at, t.tool_id`,
     [anopodId],
   );
   return rows.map((row) => ({ toolId: row.tool_id, title: row.title, icon: row.icon, colour: row.colour }));
@@ -236,15 +254,21 @@ export async function countEntries(toolId, db = pool) {
  * numbers, encrypted with the tool's key; the name of the photo's file;
  * and the lengths of the encrypted sizes, in the order in which they lie
  * in the file. The moment of the save is the database's clock at the
- * start of the transaction. The entry ends one year after it when
- * `endsAfterOneYear` is true, and has no end otherwise. Returns the
- * moment of the save, a Date. An id that is there already throws a
- * unique violation (db/transaction.js isUniqueViolation).
+ * start of the transaction. The entry ends one year after it when the
+ * tool keeps things for one year, and has no end otherwise. How long
+ * the tool keeps things is read from the tool's own row in this
+ * statement, and the caller holds that row: a change of the setting
+ * that was written after the caller read the tool, by a hand-over of
+ * the tool maker or by a kept change, is seen here. What the caller
+ * read, `endsAfterOneYear`, stands in only for a row that is not there.
+ * Returns the moment of the save, a Date. An id that is there already
+ * throws a unique violation (db/transaction.js isUniqueViolation).
  */
 export async function insertEntry(client, entry) {
   const { rows } = await client.query(
     `INSERT INTO anotool_entries (entry_id, tool_id, anopod_id, content, numbers, file_name, size_bytes, saved_at, ends_at)
-     VALUES ($1, $2, $3, $4, $6, $7, $8::integer[], now(), CASE WHEN $5::boolean THEN now() + interval '1 year' END)
+     VALUES ($1, $2, $3, $4, $6, $7, $8::integer[], now(),
+             CASE WHEN COALESCE((SELECT keeps = 'one_year' FROM anotools WHERE tool_id = $2), $5::boolean) THEN now() + interval '1 year' END)
      RETURNING saved_at`,
     [entry.entryId, entry.toolId, entry.anopodId, entry.content, entry.endsAfterOneYear, entry.numbers ?? null, entry.fileName ?? null, entry.sizeBytes ?? null],
   );
@@ -604,15 +628,19 @@ export async function countDocuments(toolId, db = pool) {
  * content, endsAfterOneYear }, the title and the content as the bytes
  * that the tool's key made of them. The moment of the save is the
  * database's clock at the start of the transaction. The document ends
- * one year after it when `endsAfterOneYear` is true, and has no end
- * otherwise. Returns the moment of the save, a Date. An id that is there
+ * one year after it when the tool keeps things for one year, and has no
+ * end otherwise. As for an entry (insertEntry), how long the tool keeps
+ * things is read from the tool's own row in this statement, which the
+ * caller holds, and `endsAfterOneYear` stands in only for a row that is
+ * not there. Returns the moment of the save, a Date. An id that is there
  * already throws a unique violation (db/transaction.js
  * isUniqueViolation).
  */
 export async function insertDocument(client, document) {
   const { rows } = await client.query(
     `INSERT INTO anotool_documents (document_id, tool_id, anopod_id, title, content, saved_at, ends_at)
-     VALUES ($1, $2, $3, $4, $5, now(), CASE WHEN $6::boolean THEN now() + interval '1 year' END)
+     VALUES ($1, $2, $3, $4, $5, now(),
+             CASE WHEN COALESCE((SELECT keeps = 'one_year' FROM anotools WHERE tool_id = $2), $6::boolean) THEN now() + interval '1 year' END)
      RETURNING saved_at`,
     [document.documentId, document.toolId, document.anopodId, document.title, document.content, document.endsAfterOneYear],
   );
@@ -736,4 +764,194 @@ export async function writeTyped(client, typed) {
 /** Deletes the tool's row of typed words of this kind and name, when there is one. `db` is the pool, or the client of the transaction that saves the work which the words were typed for. */
 export async function deleteTyped(toolId, kind, name, db = pool) {
   await db.query('DELETE FROM anotool_typed WHERE tool_id = $1 AND kind = $2 AND name = $3', [toolId, kind, name]);
+}
+
+/** How long a draft waits for its member, counted from Joy's last change of it: the timer deletes a draft that is older. It stands here and is no setting: another number would change what the tool maker is. */
+const DRAFT_WAITS = `interval '24 hours'`;
+
+/** One row of anotool_drafts as it is handed on: { toolId, changes, changedAt, endsAt }. */
+function draftOf(row) {
+  return { toolId: row.tool_id, changes: row.changes, changedAt: row.changed_at, endsAt: row.ends_at };
+}
+
+/**
+ * The pod's draft: the tool that Joy made for it in the tool maker and
+ * that its member has not kept yet. { toolId, changes, changedAt,
+ * endsAt }: the draft's id, which is a tool's id; the id of the kept
+ * tool that it is a change of, or null for a new tool; the moment of
+ * Joy's last change of it; and the moment at which the timer deletes
+ * it, 24 hours later, both Dates. Null when the pod has no draft. A pod
+ * has one at the most.
+ */
+export async function findDraft(anopodId, db = pool) {
+  const { rows } = await db.query(`SELECT tool_id, changes, changed_at, changed_at + ${DRAFT_WAITS} AS ends_at FROM anotool_drafts WHERE anopod_id = $1`, [anopodId]);
+  return rows.length === 0 ? null : draftOf(rows[0]);
+}
+
+/**
+ * As findDraft, and the draft's row is held on `client` until the
+ * transaction ends. The transaction holds the pod's row already
+ * (lockAnopod of src/keepers/keepers.queries.js), so two writes of one
+ * pod's draft come one after the other; the row's own lock is what the
+ * timer passes over (takeOldDrafts).
+ */
+export async function lockDraft(client, anopodId) {
+  const { rows } = await client.query(`SELECT tool_id, changes, changed_at, changed_at + ${DRAFT_WAITS} AS ends_at FROM anotool_drafts WHERE anopod_id = $1 FOR UPDATE`, [anopodId]);
+  return rows.length === 0 ? null : draftOf(rows[0]);
+}
+
+/** Writes on `client` that the tool `toolId` is the pod's draft: a new tool when `changes` is null, or a change of the kept tool with that id. The moment of its last change is the database's clock at the start of the transaction. */
+export async function insertDraft(client, draft) {
+  await client.query('INSERT INTO anotool_drafts (tool_id, anopod_id, changes, changed_at) VALUES ($1, $2, $3, now())', [draft.toolId, draft.anopodId, draft.changes]);
+}
+
+/** Sets the moment of a draft's last change to now on `client`: its 24 hours begin anew. */
+export async function touchDraft(client, toolId) {
+  await client.query('UPDATE anotool_drafts SET changed_at = now() WHERE tool_id = $1', [toolId]);
+}
+
+/** Deletes a draft's row of anotool_drafts on `client`. The tool's own rows are not touched: with them the tool is a kept tool from then on, and without them it is gone. */
+export async function deleteDraft(client, toolId) {
+  await client.query('DELETE FROM anotool_drafts WHERE tool_id = $1', [toolId]);
+}
+
+/**
+ * Takes up to `limit` drafts on `client` whose last change is 24 hours
+ * old or older, the oldest first, and holds their rows until the
+ * transaction ends: each { toolId }. A row that another transaction
+ * holds is passed over and never waited for, so three masterpods that
+ * run the timer at the same moment each take other drafts, and a draft
+ * that its member keeps or that Joy changes at that moment is left to
+ * them.
+ */
+export async function takeOldDrafts(client, limit) {
+  const { rows } = await client.query(
+    `SELECT tool_id FROM anotool_drafts
+     WHERE changed_at <= now() - ${DRAFT_WAITS}
+     ORDER BY changed_at, tool_id
+     LIMIT $1
+     FOR UPDATE SKIP LOCKED`,
+    [limit],
+  );
+  return rows.map((row) => ({ toolId: row.tool_id }));
+}
+
+/** How many kept tools the pod has: its tools that are no draft. */
+export async function countKeptTools(anopodId, db = pool) {
+  const { rows } = await db.query(`SELECT count(*)::int AS tools FROM anotools t WHERE t.anopod_id = $1 AND t.deleted_at IS NULL AND ${KEPT}`, [anopodId]);
+  return rows[0].tools;
+}
+
+/**
+ * The tools that the pod kept in the last 24 hours, by the database's
+ * clock: { kept, nextAt }. `kept` is how many there are. `nextAt` is
+ * the moment at which the pod can keep one more than it can now, a
+ * Date: the moment at which the oldest of them turns 24 hours old, or,
+ * when the pod has more than `perDay` of them, the moment at which they
+ * are fewer than `perDay` again. Null when the pod kept none in the
+ * last 24 hours. The count comes from anotool_keeps and not from the
+ * tools' own rows, so a tool still counts after it is deleted.
+ */
+export async function keptOfLastDay(anopodId, perDay, db = pool) {
+  const { rows } = await db.query(
+    `WITH recent AS (
+       SELECT kept_at FROM anotool_keeps
+       WHERE anopod_id = $1 AND kept_at > now() - interval '24 hours'
+     )
+     SELECT (SELECT count(*)::int FROM recent) AS kept,
+            (SELECT kept_at + interval '24 hours' FROM recent
+             ORDER BY kept_at
+             OFFSET greatest((SELECT count(*) FROM recent) - $2::int, 0) LIMIT 1) AS next_at`,
+    [anopodId, perDay],
+  );
+  return { kept: rows[0].kept, nextAt: rows[0].next_at };
+}
+
+/** Writes on `client` that the pod kept the tool `toolId`: one row of anotool_keeps, its moment the database's clock at the start of the transaction. */
+export async function insertKeep(client, anopodId, toolId) {
+  await client.query('INSERT INTO anotool_keeps (anopod_id, kept_at, tool_id) VALUES ($1, now(), $2)', [anopodId, toolId]);
+}
+
+/** Deletes the rows of anotool_keeps that are older than 24 hours: no count reads them any more. Returns how many were deleted. */
+export async function deleteOldKeeps(db = pool) {
+  const { rowCount } = await db.query(`DELETE FROM anotool_keeps WHERE kept_at < now() - interval '24 hours'`);
+  return rowCount;
+}
+
+/**
+ * Writes a new tool's row on `client`: { toolId, anopodId, title, icon,
+ * colour, html, css, fields, keeps, fullPhoto }, `fields` as the list
+ * that the row holds. The moment at which the tool was made is the
+ * database's clock at the start of the transaction, and it is never
+ * changed.
+ */
+export async function insertTool(client, tool) {
+  await client.query(
+    `INSERT INTO anotools (tool_id, anopod_id, title, icon, colour, html, css, fields, keeps, full_photo, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, now())`,
+    [tool.toolId, tool.anopodId, tool.title, tool.icon, tool.colour, tool.html, tool.css, JSON.stringify(tool.fields), tool.keeps, tool.fullPhoto],
+  );
+}
+
+/** Writes a tool's title, icon, colour, page, fields and two settings anew on `client`, into the row of the tool `toolId`: { title, icon, colour, html, css, fields, keeps, fullPhoto }. The tool's id, its pod and the moment at which it was made stay. */
+export async function updateTool(client, toolId, tool) {
+  await client.query(
+    `UPDATE anotools SET title = $2, icon = $3, colour = $4, html = $5, css = $6, fields = $7::jsonb, keeps = $8, full_photo = $9
+     WHERE tool_id = $1`,
+    [toolId, tool.title, tool.icon, tool.colour, tool.html, tool.css, JSON.stringify(tool.fields), tool.keeps, tool.fullPhoto],
+  );
+}
+
+/** Writes the rows of a tool's buttons anew on `client`: the rows that are there are deleted, and `rows`, each { name, skill, settings }, are written in their order, the first at the place 1. */
+export async function writeButtons(client, toolId, rows) {
+  await client.query('DELETE FROM anotool_buttons WHERE tool_id = $1', [toolId]);
+  for (const [index, row] of rows.entries()) {
+    await client.query('INSERT INTO anotool_buttons (tool_id, position, name, skill, settings) VALUES ($1, $2, $3, $4, $5::jsonb)', [toolId, index + 1, row.name, row.skill, JSON.stringify(row.settings)]);
+  }
+}
+
+/** A tool's layouts whole, in the order of their names: each { name, html, css }. */
+export async function listLayouts(toolId, db = pool) {
+  const { rows } = await db.query('SELECT name, html, css FROM anotool_layouts WHERE tool_id = $1 ORDER BY name', [toolId]);
+  return rows.map((row) => ({ name: row.name, html: row.html, css: row.css }));
+}
+
+/** Writes the rows of a tool's layouts anew on `client`: the rows that are there are deleted, and `layouts`, each { name, html, css }, are written. */
+export async function writeLayouts(client, toolId, layouts) {
+  await client.query('DELETE FROM anotool_layouts WHERE tool_id = $1', [toolId]);
+  for (const layout of layouts) {
+    await client.query('INSERT INTO anotool_layouts (tool_id, name, html, css, written_at) VALUES ($1, $2, $3, $4, now())', [toolId, layout.name, layout.html, layout.css]);
+  }
+}
+
+/** Puts the rows of the buttons and of the layouts of the tool `fromToolId` in the place of those of the tool `toToolId`, on `client`: the second tool's rows are deleted, and the first tool's rows become its own. The first tool has none of either afterwards. */
+export async function moveButtonsAndLayouts(client, fromToolId, toToolId) {
+  await client.query('DELETE FROM anotool_buttons WHERE tool_id = $1', [toToolId]);
+  await client.query('UPDATE anotool_buttons SET tool_id = $2 WHERE tool_id = $1', [fromToolId, toToolId]);
+  await client.query('DELETE FROM anotool_layouts WHERE tool_id = $1', [toToolId]);
+  await client.query('UPDATE anotool_layouts SET tool_id = $2 WHERE tool_id = $1', [fromToolId, toToolId]);
+}
+
+/** Deletes every row of typed words of a tool on `client`: its forms may have changed. */
+export async function deleteTypedOf(client, toolId) {
+  await client.query('DELETE FROM anotool_typed WHERE tool_id = $1', [toolId]);
+}
+
+/**
+ * Moves the ends of what a tool holds on `client`, after its `keeps`
+ * changed to `keeps`. To no_end: every entry and every document of the
+ * tool that has not ended loses its end. To one_year: every entry and
+ * every document that has no end gets one, one year from now, so the
+ * change itself deletes nothing; what is saved later ends one year
+ * after its own save. An entry or a document that has ended stays as it
+ * is, for the timer. "Has not ended" is asked of the clock at the
+ * statement itself and not at the start of the transaction: an entry
+ * that a member deleted after this transaction began has its end
+ * between the two, and must stay deleted.
+ */
+export async function moveEnds(client, toolId, keeps) {
+  for (const table of ['anotool_entries', 'anotool_documents']) {
+    if (keeps === 'no_end') await client.query(`UPDATE ${table} SET ends_at = NULL WHERE tool_id = $1 AND ends_at > clock_timestamp()`, [toolId]);
+    else await client.query(`UPDATE ${table} SET ends_at = now() + interval '1 year' WHERE tool_id = $1 AND ends_at IS NULL`, [toolId]);
+  }
 }

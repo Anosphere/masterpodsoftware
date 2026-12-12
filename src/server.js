@@ -1,4 +1,5 @@
 import { startAlertSender, stopAlertSender } from './alerts/alert-sender.js';
+import { whetherToolMakerIsOn } from './anotools/anotools.maker.js';
 import { whetherModelsAreOn } from './anotools/anotools.models.js';
 import { whetherPhotosAreOn } from './anotools/anotools.photos.js';
 import { startAnotoolsTimer, stopAnotoolsTimer } from './anotools/anotools.timer.js';
@@ -49,6 +50,10 @@ const server = app.listen(env.port, () => {
   // number of questions for a day not 0 it is
   // (src/anotools/anotools.models.js).
   console.log(whetherModelsAreOn());
+  // Whether the tool maker of the anoTools is on, in which a member has
+  // Joy make a tool, and why not: with OpenAI's key set it is
+  // (src/anotools/anotools.maker.js).
+  console.log(whetherToolMakerIsOn());
   // The two names a passkey is checked under (src/auth/webauthn.js, spec
   // section 39): a personal anoPod's and a business pod's.
   console.log(`passkeys: ${env.rpId} for a personal anoPod, ${env.businessRpId} for a business pod`);
@@ -67,9 +72,11 @@ const server = app.listen(env.port, () => {
   // complete yet are asked of the validators (spec section 45).
   startPaymentClock();
   // And the timer of the anoTools (src/anotools/anotools.timer.js): once
-  // now, then every minute, the entries of tools that have ended are
-  // deleted with the files of their photos, and a pod is told when the
-  // first entries of one of its tools come within 30 days of their end.
+  // now, then every minute, a tick does the things that the file's head
+  // lists. Among them, the entries of tools that have ended are deleted
+  // with the files of their photos, a pod is told when the first entries
+  // of one of its tools come within 30 days of their end, and a draft of
+  // the tool maker that is 24 hours old is deleted.
   startAnotoolsTimer();
 });
 

@@ -1904,7 +1904,7 @@ CREATE OR REPLACE TRIGGER joy_usage_set_updated_at
 COMMENT ON TABLE  joy_usage                    IS 'One row per pod and day (UTC): how many messages the pod sent Joy that day, the tokens Anthropic counted for them (spec section 30), since spec section 32 the web searches Anthropic made for them, since spec section 33 the pictures OpenAI made for them and, since spec section 37, the pictures the pod sent Joy with them. Holds no text of a message and no picture. The daily limit of messages, the daily number of searches, the daily number of pictures made and the daily number of pictures sent are read from it.';
 COMMENT ON COLUMN joy_usage.anopod_id          IS 'The pod.';
 COMMENT ON COLUMN joy_usage.day                IS 'The day, in UTC.';
-COMMENT ON COLUMN joy_usage.messages           IS 'The messages the pod sent Joy that day. Counted when /ask-joy takes a message, before Anthropic is called, so a message that then fails is counted too.';
+COMMENT ON COLUMN joy_usage.messages           IS 'The messages the pod sent Joy that day. Counted when /ask-joy takes a message, before Anthropic is called, and when /ask-tool-maker takes one, before OpenAI is called, so a message that then fails is counted too.';
 COMMENT ON COLUMN joy_usage.input_tokens       IS 'Input tokens Anthropic billed at the full price (usage.input_tokens), summed.';
 COMMENT ON COLUMN joy_usage.output_tokens      IS 'Output tokens (usage.output_tokens), the model''s thinking included, summed.';
 COMMENT ON COLUMN joy_usage.cache_read_tokens  IS 'Input tokens read from Anthropic''s prompt cache (usage.cache_read_input_tokens), summed.';
@@ -2050,7 +2050,7 @@ CREATE OR REPLACE TRIGGER joy_files_set_updated_at
   EXECUTE FUNCTION set_updated_at();
 
 COMMENT ON TABLE  joy_files            IS 'The files that Joy reads with her tool read_file (spec section 35), one row for each file. In the clear, and the same for every member. Written by scripts/joy-files.js, which adds a file and replaces a file''s text and never takes a row out; read by the server, one row by its name, each time Joy calls the tool. No route reads or writes the table.';
-COMMENT ON COLUMN joy_files.file_name  IS 'The file''s name, which is the name that Joy calls the tool with: wallet or anosphere. Small letters, digits and hyphens, at most 32 characters. Which names there are is a list of the code (src/joy/joy.files.js).';
+COMMENT ON COLUMN joy_files.file_name  IS 'The file''s name, which is the name that Joy calls the tool with: wallet, anosphere or anotools. Small letters, digits and hyphens, at most 32 characters. Which names there are is a list of the code (src/joy/joy.files.js).';
 COMMENT ON COLUMN joy_files.content    IS 'The whole file, as text: 1 to 150,000 bytes of UTF-8. It goes to the model as it stands here, whole.';
 COMMENT ON COLUMN joy_files.created_at IS 'When the file was first written. Set by default, never changed.';
 COMMENT ON COLUMN joy_files.updated_at IS 'When the file''s text last changed. Maintained by the joy_files_set_updated_at trigger. A write of the same text changes nothing.';
@@ -3352,11 +3352,18 @@ COMMENT ON COLUMN keeper_tags.tag       IS 'The tag as the member typed it: 1 to
 -- so what an entry says cannot be read from the database. Readable beside
 -- it are whose entry it is, when it was saved and when it ends.
 --
--- No route writes a row: anotools and anotool_buttons are read by this
--- server, and nothing in it writes a row of either. One route deletes a
--- tool, /delete-anotool: it deletes the tool's row and the rows of its
--- buttons. Two columns are written by nothing and are null in every
--- row: anotools.deleted_at and anotools.shop_tool_id. The three columns
+-- No route carries a tool. A member makes a tool, and changes one, by
+-- writing to Joy, the wallet's AI, in the tool maker: this server checks
+-- the tool that Joy hands over and writes the rows of anotools and
+-- anotool_buttons itself, into the pod's draft, and it writes a kept
+-- tool's rows anew when its member keeps a change (the block of the
+-- tool maker, further down). One route deletes a tool for its member,
+-- /delete-anotool: it deletes the tool's row and the rows of its
+-- buttons. A draft's rows are deleted the same way when its change is
+-- kept, when a hand-over for another thing takes its place, and by the
+-- timer when the draft is 24 hours old. Two columns are written by
+-- nothing and are null in every row: anotools.deleted_at and
+-- anotools.shop_tool_id. The three columns
 -- of an entry's photo, anotool_entries.numbers, file_name and
 -- size_bytes, are written by a save that carries a photo and are null in
 -- an entry without one. All five are in the tables from the start, so
@@ -3379,7 +3386,7 @@ COMMENT ON COLUMN keeper_tags.tag       IS 'The tag as the member typed it: 1 to
 --
 -- The code of before this block reads none of the three tables, so it
 -- runs on a database that has the block. The code of this block reads
--- anotools at every one of its eleven routes, so the block goes onto a
+-- anotools at every one of its fourteen routes, so the block goes onto a
 -- database before that code runs. Stand-alone: no foreign keys.
 -- Idempotent: IF NOT EXISTS.
 -- ---------------------------------------------------------------------------
@@ -3401,13 +3408,13 @@ CREATE TABLE IF NOT EXISTS anotools (
   UNIQUE (anopod_id, created_at, tool_id)
 );
 
-COMMENT ON TABLE  anotools              IS 'The anoTools, one row per tool: a small app of a member''s own, which is one page of HTML and CSS with no script, and its buttons. Everything in a row is in the clear. No route writes a row. /list-anotools and /get-anotool hand a pod its own tools and nobody else''s, /press-anotool-button does the work of one button of one, and /delete-anotool deletes the row of one, with the rows of its buttons. A tool whose deleted_at is set is handed out by no route. No row is changed. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anotools              IS 'The anoTools, one row per tool: a small app of a member''s own, which is one page of HTML and CSS with no script, and its buttons. Everything in a row is in the clear. No route carries a tool. A row is written by this server when Joy, the wallet''s AI, hands a tool over in the tool maker and the check has taken it: as the pod''s draft, which its row of anotool_drafts marks, and written anew at each later hand-over for that draft. When a member keeps a change of a kept tool, /keep-anotool writes the draft''s title, icon, colour, page, fields and two settings into the kept tool''s row; a row''s tool_id, anopod_id and created_at are never changed. /list-anotools hands a pod its own kept tools and /get-anotool one tool of its own, and nobody else''s, /press-anotool-button does the work of one button of one, and /delete-anotool deletes the row of one, with the rows of its buttons. A tool whose deleted_at is set is handed out by no route. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anotools.tool_id      IS 'The tool''s id: 32 random bytes. The tool''s key, with which its entries are encrypted, belongs to this id: the pod''s wallet works the key out for this one tool, and this server is handed it with a request and keeps it nowhere.';
 COMMENT ON COLUMN anotools.anopod_id    IS 'The pod whose tool it is. A personal anoPod; a business pod is handed no tool.';
 COMMENT ON COLUMN anotools.title        IS 'The tool''s name, as its owner reads it: 1 to 40 characters.';
 COMMENT ON COLUMN anotools.icon         IS 'The name of one of the wallet''s own icons, such as savings: small letters, digits and underscores. This server hands it out and does not read it.';
 COMMENT ON COLUMN anotools.colour       IS 'The colour of the square behind the tool''s icon, by its name, such as purple. This server hands it out and does not read it.';
-COMMENT ON COLUMN anotools.html         IS 'The tool''s page as HTML, 1 to 20,000 bytes. This server hands it to the tool''s own pod as it lies here and reads nothing in it.';
+COMMENT ON COLUMN anotools.html         IS 'The tool''s page as HTML, 1 to 20,000 bytes. This server checks it before it is written (src/anotools/anotools.check.js), hands it to the tool''s own pod as it lies here, and hands it to OpenAI when Joy reads the tool in the tool maker.';
 COMMENT ON COLUMN anotools.css          IS 'The look of the tool''s page as CSS, at most 20,000 bytes; it can be empty. Handed out with the page.';
 COMMENT ON COLUMN anotools.fields       IS 'What one entry of the tool holds: a JSON list of fields, each { name, label, kind, choices }. name is what a value is kept under, label is what the member reads, kind is text, number, day, choice or tags, and choices is the list of a choice field''s choices, empty for every other kind. A press that saves or changes an entry is held against the fields, and a filter, an order, a sum and a count go by them. For a button whose answer from a model fills boxes, the form of that answer is made from the fields of those boxes, and their names, labels, kinds and choices go to the model''s company with the question.';
 COMMENT ON COLUMN anotools.keeps        IS 'How long the tool keeps what it saved: one_year or no_end. An entry of a tool that keeps one year gets its ends_at one year after it is saved; an entry of a tool with no end gets none.';
@@ -3426,7 +3433,7 @@ CREATE TABLE IF NOT EXISTS anotool_buttons (
   UNIQUE (tool_id, name)
 );
 
-COMMENT ON TABLE  anotool_buttons          IS 'The buttons of the anoTools, one row per button of a tool: which anoSkill the button calls, and with which settings. In the clear. No route writes a row. /get-anotool hands a pod the rows of its own tool, /press-anotool-button reads the one row that a press names, and /delete-anotool deletes the rows of a tool with the tool''s own row. No row is changed. It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anotool_buttons          IS 'The buttons of the anoTools, one row per button of a tool: which anoSkill the button calls, and with which settings. In the clear. No route carries a row. The rows of a tool are written by this server with the tool, all of them anew: at a hand-over of Joy''s in the tool maker, for the pod''s draft, and when a member keeps a change of a kept tool, where /keep-anotool puts the draft''s rows in the place of the kept tool''s. /get-anotool hands a pod the rows of its own tool, /press-anotool-button reads the one row that a press names, and /delete-anotool deletes the rows of a tool with the tool''s own row. It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anotool_buttons.tool_id  IS 'The tool whose button it is: anotools.tool_id.';
 COMMENT ON COLUMN anotool_buttons.position IS 'The row''s place among its tool''s rows, from 1. A tool has 20 at the most, and they are handed out in this order.';
 COMMENT ON COLUMN anotool_buttons.name     IS 'The name that the button carries in the tool''s page: 1 to 20 small letters, digits or underscores, the first a letter. A press names its button by it, and a tool has no two rows of one name (the UNIQUE).';
@@ -3447,7 +3454,7 @@ CREATE TABLE IF NOT EXISTS anotool_entries (
   UNIQUE (ends_at, entry_id)
 );
 
-COMMENT ON TABLE  anotool_entries            IS 'The entries of the anoTools, one row per entry: one thing that a tool saved at one press of a button. What the entry says is ciphertext under the tool''s key, which this server is handed with a press and writes nowhere, so it opens a row only during a press that carries the key. Whose entry it is, when it was saved and when it ends are in the clear. Written by /press-anotool-button, by the tool''s own pod: a button of the anoSkill save_entry writes a row, one of change_entries writes a row''s content anew or, for a delete, sets a row''s ends_at to that moment, one of find_entries reads the tool''s rows and opens them in memory, one of make_keeper reads one row, and one of ask_small_model or ask_large_model reads the name of the file and the lengths of the sizes of one row''s photo, for a question about that photo. A row whose ends_at has passed has ended: no route reads it, and the timer of the anoTools deletes it, after the file of its photo (src/anotools/anotools.timer.js). An entry is handed to nobody but its own pod, in the answer to a press; at a question about a saved photo, the photo''s 720-pixel size goes to Anthropic or OpenAI. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anotool_entries            IS 'The entries of the anoTools, one row per entry: one thing that a tool saved at one press of a button. What the entry says is ciphertext under the tool''s key, which this server is handed with a press and writes nowhere, so it opens a row only during a press that carries the key. Whose entry it is, when it was saved and when it ends are in the clear. Written by /press-anotool-button, by the tool''s own pod: a button of the anoSkill save_entry writes a row, one of change_entries writes a row''s content anew or, for a delete, sets a row''s ends_at to that moment, one of find_entries reads the tool''s rows and opens them in memory, one of make_keeper reads one row, and one of ask_small_model or ask_large_model reads the name of the file and the lengths of the sizes of one row''s photo, for a question about that photo. Beside the buttons, a change of the tool that alters how long it keeps things moves the ends_at of its rows, at /keep-anotool and at a hand-over of the tool maker. A row whose ends_at has passed has ended: no route reads it, and the timer of the anoTools deletes it, after the file of its photo (src/anotools/anotools.timer.js). An entry is handed to nobody but its own pod, in the answer to a press; at a question about a saved photo, the photo''s 720-pixel size goes to Anthropic or OpenAI. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anotool_entries.entry_id   IS 'The entry''s id: 32 random bytes that the pod''s wallet makes before it sends the press, so that an entry which is sent a second time is saved once. An id that another tool holds is refused.';
 COMMENT ON COLUMN anotool_entries.tool_id    IS 'The tool that saved the entry: anotools.tool_id. It is bound into the encryption of content, so a row that is moved to another tool does not open.';
 COMMENT ON COLUMN anotool_entries.anopod_id  IS 'The pod whose entry it is: the session that sent the press, never a value of the request. It is the pod of the entry''s tool.';
@@ -3456,7 +3463,7 @@ COMMENT ON COLUMN anotool_entries.numbers    IS 'The 1,152 numbers that the mode
 COMMENT ON COLUMN anotool_entries.file_name  IS 'The name of the file of an entry''s photo, the same in the tools'' two buckets: the pod''s id, a slash, the tool''s id, a slash, the entry''s id, a hyphen and 8 random bytes that this server makes at each try, all in hex. The random bytes keep a second try from writing over or deleting the file of the first. In the clear. Written by a save that carries a photo; null for an entry without one.';
 COMMENT ON COLUMN anotool_entries.size_bytes IS 'The lengths in bytes of the encrypted sizes of an entry''s photo, in the order in which they lie in the file: the small picture, the 720-pixel picture and, in a tool that keeps the full photo, the full photo. An encrypted size is 1,629 bytes longer than its picture. In the clear: a size is read back from Cloudflare by them. Written by a save that carries a photo; null for an entry without one.';
 COMMENT ON COLUMN anotool_entries.saved_at   IS 'The moment of the save: when the row was written, by this server''s clock. Set by default and never changed, also when the entry''s values are changed. A tool''s entries are read in this order, and a filter by the day of the save goes by it.';
-COMMENT ON COLUMN anotool_entries.ends_at    IS 'The moment at which the entry ends: one year after saved_at for an entry of a tool that keeps one year (anotools.keeps), null for an entry of a tool with no end. A member''s delete and the delete of the entry''s tool set it to the moment of the delete. An entry whose ends_at has passed has ended: every read of a tool leaves it out, and the timer of the anoTools deletes its row, after the file of its photo.';
+COMMENT ON COLUMN anotool_entries.ends_at    IS 'The moment at which the entry ends: one year after saved_at for an entry of a tool that keeps one year (anotools.keeps), null for an entry of a tool with no end. When a change of the tool alters how long it keeps things, the ends of its entries are moved: an entry that had no end ends one year after the change, and an entry that had not ended loses its end (src/anotools/anotools.drafts.js). A member''s delete and the delete of the entry''s tool set it to the moment of the delete. An entry whose ends_at has passed has ended: every read of a tool leaves it out, and the timer of the anoTools deletes its row, after the file of its photo.';
 
 -- ---------------------------------------------------------------------------
 -- The block of the anoTools' photos: the photo of an entry, the entries
@@ -3478,8 +3485,9 @@ COMMENT ON COLUMN anotool_entries.ends_at    IS 'The moment at which the entry e
 --
 -- An entry has ended when the moment in its ends_at has passed. Three
 -- things make that so: a member's delete and /delete-anotool, which set
--- the moment to now, and the year of a tool that keeps one year. From
--- that moment no route reads the entry. Its row is deleted by the timer
+-- the moment to now, and the year of a tool that keeps one year, which
+-- runs from the save, or from a change that made the tool keep one
+-- year. From that moment no route reads the entry. Its row is deleted by the timer
 -- of the anoTools (src/anotools/anotools.timer.js), which runs once a
 -- minute on every masterpod: it takes ended entries, deletes the file of
 -- each at Cloudflare and then at Google, and then the row.
@@ -3643,7 +3651,8 @@ COMMENT ON COLUMN anotool_usage.large_searches      IS 'The web searches that Op
 -- cannot be read from the database. Readable beside them are whose
 -- document it is, when it was saved and when it ends. A document ends as
 -- an entry does: one year after its save in a tool that keeps one year,
--- and never in a tool with no end. A member's delete deletes the row at
+-- and never in a tool with no end; a change of how long the tool keeps
+-- things moves the end, as it moves an entry's. A member's delete deletes the row at
 -- once, /delete-anotool deletes the rows of its tool, and the timer of
 -- the anoTools deletes the rows of the documents that have ended. A
 -- document holds no photo: a photo's file belongs to its entry.
@@ -3668,8 +3677,9 @@ COMMENT ON COLUMN anotool_usage.large_searches      IS 'The web searches that Op
 -- tool, so that the words are there again after a dead phone and on
 -- another device. A row is deleted when the wallet sends nothing for it,
 -- in the transaction of a save or of a new document whose button empties
--- its form, and with its tool. A tool holds 40 rows at the most, and a
--- row 100,000 bytes.
+-- its form, and with its tool; and the tool maker deletes a draft's rows
+-- when a hand-over changes the draft, and a kept tool's when a change of
+-- it is kept. A tool holds 40 rows at the most, and a row 100,000 bytes.
 --
 -- What these tables do not have, and why: no index by a statement of its
 -- own, no trigger and no updated_at. Each of those would make this file
@@ -3703,9 +3713,9 @@ CREATE TABLE IF NOT EXISTS anotool_layouts (
   PRIMARY KEY (tool_id, name)
 );
 
-COMMENT ON TABLE  anotool_layouts            IS 'The layouts of the anoTools'' documents, one row per layout of a tool: the description of what a document looks like, as HTML and CSS under a name. A layout is a part of its tool and lies in the clear, as the tool''s page does: words that the model wrote into it, such as a school''s name, can be read here. Written by /press-anotool-button, by a button of the anoSkill make_layout, after the AI server''s builder has checked what the large model wrote: a new row, or the HTML and the CSS in the place of the ones of that name. /get-anotool hands a pod the names of its own tool''s layouts, a button of the anoSkill make_document copies one into a new document, /get-anotool-document and /download-anotool-document read one for a document that follows later changes, and the AI server is handed one for a check and for a download. /delete-anotool deletes the rows of a tool. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anotool_layouts            IS 'The layouts of the anoTools'' documents, one row per layout of a tool: the description of what a document looks like, as HTML and CSS under a name. A layout is a part of its tool and lies in the clear, as the tool''s page does: words that the model wrote into it, such as a school''s name, can be read here. Written by /press-anotool-button, by a button of the anoSkill make_layout, after the AI server''s builder has checked what the large model wrote: a new row, or the HTML and the CSS in the place of the ones of that name. And by the tool maker: a hand-over of Joy''s writes the layouts that it brings into the pod''s draft, after the same check, and /keep-anotool gives a kept tool the layouts of the draft that changes it. /get-anotool hands a pod the names of its own tool''s layouts, a button of the anoSkill make_document copies one into a new document, /get-anotool-document and /download-anotool-document read one for a document that follows later changes, the AI server is handed one for a check and for a download, and OpenAI is handed one that Joy reads in the tool maker. /delete-anotool deletes the rows of a tool. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anotool_layouts.tool_id    IS 'The tool whose layout it is: anotools.tool_id. A tool holds 20 layouts at the most.';
-COMMENT ON COLUMN anotool_layouts.name       IS 'The layout''s name, as the member typed it: 1 to 40 characters, with no space around it and no line break. A tool has no two layouts of one name (the primary key), and a new layout under a name that is taken is written over the old one.';
+COMMENT ON COLUMN anotool_layouts.name       IS 'The layout''s name, as the member typed it or as Joy gave it in the tool maker: 1 to 40 characters, with no space around it and no line break. A tool has no two layouts of one name (the primary key), and a new layout under a name that is taken is written over the old one.';
 COMMENT ON COLUMN anotool_layouts.html       IS 'The layout as HTML, 1 to 20,000 bytes: what stands inside a document''s body, with the parts that are filled in for a document. This server reads nothing in it: the AI server''s builder checks it before it is written here and again before every Word file.';
 COMMENT ON COLUMN anotool_layouts.css        IS 'The look of the layout as CSS, at most 20,000 bytes; it can be empty.';
 COMMENT ON COLUMN anotool_layouts.written_at IS 'When the layout was last written, by this server''s clock: when it was made, or when a new one took its place under the same name.';
@@ -3722,14 +3732,14 @@ CREATE TABLE IF NOT EXISTS anotool_documents (
   UNIQUE (ends_at, document_id)
 );
 
-COMMENT ON TABLE  anotool_documents             IS 'The documents of the anoTools, one row per document: what a button of the anoSkill make_document saved at one press. Its title and its content are ciphertext under the tool''s key, which this server is handed with a request and writes nowhere, so it opens a row only during a request that carries the key. Whose document it is, when it was saved and when it ends are in the clear. Written by /press-anotool-button, by the tool''s own pod. A button of the anoSkill list_documents reads the titles of a tool''s rows, /get-anotool-document reads one row, and /download-anotool-document reads one row and hands what it says to the AI server, which builds the Word file and keeps nothing. /delete-anotool-document deletes one row, /delete-anotool the rows of a tool, and the timer of the anoTools the rows whose ends_at has passed (src/anotools/anotools.timer.js). No row is changed. A document is handed to its own pod, and to nobody else but the AI server for the length of a download. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anotool_documents             IS 'The documents of the anoTools, one row per document: what a button of the anoSkill make_document saved at one press. Its title and its content are ciphertext under the tool''s key, which this server is handed with a request and writes nowhere, so it opens a row only during a request that carries the key. Whose document it is, when it was saved and when it ends are in the clear. Written by /press-anotool-button, by the tool''s own pod. A button of the anoSkill list_documents reads the titles of a tool''s rows, /get-anotool-document reads one row, and /download-anotool-document reads one row and hands what it says to the AI server, which builds the Word file and keeps nothing. /delete-anotool-document deletes one row, /delete-anotool the rows of a tool, and the timer of the anoTools the rows whose ends_at has passed (src/anotools/anotools.timer.js). No row is changed but in the moment at which it ends: when a change of the tool alters how long the tool keeps things, the ends of the tool''s documents are moved, at /keep-anotool for a kept tool and at a hand-over of the tool maker for a draft (src/anotools/anotools.drafts.js). A document is handed to its own pod, and to nobody else but the AI server for the length of a download. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anotool_documents.document_id IS 'The document''s id: 32 random bytes that the pod''s wallet makes before it sends the press, so that a document which is sent a second time is made once. An id that another tool holds is refused.';
 COMMENT ON COLUMN anotool_documents.tool_id     IS 'The tool that made the document: anotools.tool_id. It is bound into the encryption of title and content, so a row that is moved to another tool does not open. A tool holds ANOTOOLS_DOCUMENTS_PER_TOOL documents at the most.';
 COMMENT ON COLUMN anotool_documents.anopod_id   IS 'The pod whose document it is: the session that sent the press, never a value of the request. It is the pod of the document''s tool.';
 COMMENT ON COLUMN anotool_documents.title       IS 'The document''s title, 1 to 200 characters, with the spaces around it taken off: the text of the box title of the form that the document was made from. Encrypted with the tool''s key by AES-256-GCM. The bytes are a random iv of 12 bytes, the ciphertext and the tag of 16 bytes. Authenticated with them are the label masterpod/tool-document/v1, a slash, the word title, the tool''s id and the document''s id. It has a column of its own so that a list of documents opens the titles alone.';
 COMMENT ON COLUMN anotool_documents.content     IS 'What the document says, a JSON text: boxes (the texts of at most 20 boxes of the form, of at most 20,000 characters together, each under its box''s name), list (the name of the list whose ticked entries went into it, or null), entryIds (the ids of at most 100 entries of the tool, in the order in which they stood in the list), layout (the document''s own copy of its layout: name, html and css), stays (whether the document stays as it was made), and, for a document that stays, entries (the values and the moment of the save of each of those entries, as they were when the document was made). Encrypted as title is, with the word content in the place of the word title. A photo is never copied into it: the file of a photo belongs to its entry.';
 COMMENT ON COLUMN anotool_documents.saved_at    IS 'The moment of the save: when the row was written, by this server''s clock. Set by default and never changed. A tool''s documents are listed by it, the newest first.';
-COMMENT ON COLUMN anotool_documents.ends_at     IS 'The moment at which the document ends: one year after saved_at for a document of a tool that keeps one year (anotools.keeps), null for a document of a tool with no end. A document whose ends_at has passed has ended: every read leaves it out, and the timer of the anoTools deletes its row.';
+COMMENT ON COLUMN anotool_documents.ends_at     IS 'The moment at which the document ends: one year after saved_at for a document of a tool that keeps one year (anotools.keeps), null for a document of a tool with no end. A change of how long the tool keeps things moves it, as it moves an entry''s end (anotool_entries.ends_at). A document whose ends_at has passed has ended: every read leaves it out, and the timer of the anoTools deletes its row.';
 
 CREATE TABLE IF NOT EXISTS anotool_pictures (
   picture_id BYTEA       PRIMARY KEY CHECK (octet_length(picture_id) = 32),
@@ -3764,10 +3774,89 @@ CREATE TABLE IF NOT EXISTS anotool_typed (
   PRIMARY KEY (tool_id, kind, name)
 );
 
-COMMENT ON TABLE  anotool_typed            IS 'The typed words of the anoTools, one row per tool and form, and per tool and list: what stands in the boxes of a form of a tool''s page, or which entries of a list are ticked, before the member has pressed a button. The bytes are ciphertext under a key of the pod''s wallet that this server is never handed, so this server cannot open a row. Which tool, which form or list, when and how many bytes are in the clear. Written by /save-anotool-typed, by the tool''s own pod, over the row that is there; /get-anotool hands a pod the rows of its own tool. A row is deleted when the wallet sends nothing for its form or list, in the transaction of a button of the anoSkill save_entry or make_document whose row does not keep its form, and by /delete-anotool with its tool. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anotool_typed            IS 'The typed words of the anoTools, one row per tool and form, and per tool and list: what stands in the boxes of a form of a tool''s page, or which entries of a list are ticked, before the member has pressed a button. The bytes are ciphertext under a key of the pod''s wallet that this server is never handed, so this server cannot open a row. Which tool, which form or list, when and how many bytes are in the clear. Written by /save-anotool-typed, by the tool''s own pod, over the row that is there; /get-anotool hands a pod the rows of its own tool. A row is deleted when the wallet sends nothing for its form or list, in the transaction of a button of the anoSkill save_entry or make_document whose row does not keep its form, and by /delete-anotool with its tool. The tool maker deletes a tool''s rows too: a draft''s when a hand-over changes the draft, and a kept tool''s when a change of it is kept. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anotool_typed.tool_id    IS 'The tool in whose page the words were typed: anotools.tool_id. A tool holds 40 rows at the most.';
 COMMENT ON COLUMN anotool_typed.anopod_id  IS 'The pod whose words they are: the session that sent the request, never a value of the request. It is the pod of the tool.';
 COMMENT ON COLUMN anotool_typed.kind       IS 'What the row is of: form, for the boxes of a form, or list, for the ticks of a list.';
 COMMENT ON COLUMN anotool_typed.name       IS 'The name of the form or of the list in the tool''s page: 1 to 24 small letters, digits or underscores, the first a letter. A tool has one row of a kind and a name (the primary key).';
 COMMENT ON COLUMN anotool_typed.bytes      IS 'What the wallet encrypted, 1 to 100,000 bytes: a form''s boxes or a list''s ticked entries, compressed and then encrypted with a key that the wallet works out for this one tool and that never leaves it. This server hands the bytes back as they came and reads nothing in them.';
 COMMENT ON COLUMN anotool_typed.written_at IS 'When the row was last written, by this server''s clock: at each save of that form or list.';
+
+-- ---------------------------------------------------------------------------
+-- The block of the anoTools' tool maker: the draft of a tool that Joy made
+-- and that its member has not kept yet, and the tools that a pod kept in
+-- the last 24 hours, in two new tables. It alters no table. The design is
+-- in forclaude/anotools-plan-4.md.
+--
+-- A member makes an anoTool, and changes one, by writing to Joy, the
+-- wallet's AI, in the wallet's tool maker. Joy hands a whole tool over,
+-- this server checks it, and what passes the check is written as the
+-- pod's draft: a tool like any other in anotools, anotool_buttons and
+-- anotool_layouts, under an id of its own. The member tries the draft in
+-- the wallet and then keeps it or throws it away. So from this block on
+-- the rows of those three tables are written by this server: at a
+-- hand-over, for the pod's draft, and when a member keeps a change of a
+-- kept tool. No route carries a tool, so no tool gets around the check.
+--
+-- anotool_drafts is one row for each draft, and so one for each anoPod at
+-- the most: which tool is the draft, whose it is, which kept tool it is a
+-- change of, or none for a new tool, and the moment of Joy's last change
+-- of it. The row is what marks a tool as a draft: /list-anotools leaves
+-- such a tool out, and it counts toward neither of the two limits on
+-- tools. It is deleted when the member keeps the tool, which stands as a
+-- kept tool from then on; and with the draft when the member throws it
+-- away, when its change is kept, when the kept tool that it changes is
+-- deleted, and when the timer of the anoTools deletes it, 24 hours after
+-- Joy's last change.
+--
+-- anotool_keeps is one row for each tool that a pod kept, written in the
+-- transaction that keeps it. An anoPod keeps ANOTOOLS_TOOLS_PER_DAY tools
+-- in any 24 hours, counted from these rows. The count cannot come from
+-- the tools' own rows: a deleted tool's row is gone at once, and a pod
+-- would get its tools of the day back by deleting. The timer deletes a
+-- row here when it is older than 24 hours.
+--
+-- What these tables do not have, and why: no index by a statement of its
+-- own, no trigger and no updated_at. Each of those would make this file
+-- lock the table against writers at every update. The indexes are made
+-- with the tables, by the primary keys and by the UNIQUEs. anotool_drafts
+-- (tool_id) is a draft by its id; anotool_drafts (anopod_id) is a pod's
+-- draft, and no pod has two; anotool_drafts (changed_at, tool_id) is the
+-- drafts by the moment of their last change, which the timer reads.
+-- anotool_keeps (anopod_id, kept_at, tool_id) is the count of a pod's
+-- last 24 hours; anotool_keeps (kept_at, tool_id) is the rows that are
+-- older than 24 hours.
+--
+-- The code of before this block reads neither of the two tables, so it
+-- runs on a database that has the block. The code of this block reads
+-- anotool_drafts whenever a pod's tools are listed and at every tick of
+-- its timer, so the block goes onto a database before that code runs.
+-- Stand-alone: no foreign keys. Idempotent: IF NOT EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS anotool_drafts (
+  tool_id    BYTEA       PRIMARY KEY CHECK (octet_length(tool_id) = 32),
+  anopod_id  BYTEA       NOT NULL UNIQUE CHECK (octet_length(anopod_id) = 32),
+  changes    BYTEA       CHECK (octet_length(changes) = 32),
+  changed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (changed_at, tool_id)
+);
+
+COMMENT ON TABLE  anotool_drafts            IS 'The drafts of the anoTools'' tool maker, one row per draft: a tool that Joy, the wallet''s AI, made for a pod and that the pod''s member has not kept yet. The tool itself lies where every tool lies, in anotools, anotool_buttons and anotool_layouts, and what its member saved while trying it lies where every tool''s lies; this row is what marks it as a draft. A pod has one draft at the most (the UNIQUE). Written by /ask-tool-maker, when a tool that Joy hands over has passed the check: a new row for a new draft, and the moment of the last change set anew when the pod''s draft is changed where it stands. /get-anotool-draft hands a pod its own draft, and /list-anotools leaves a draft out. The row is deleted by /keep-anotool, when the member keeps the tool or keeps the change; by /delete-anotool, when the member throws the draft away or deletes the kept tool that it changes; by a hand-over for another thing, which deletes the draft first; and by the timer of the anoTools, 24 hours after Joy''s last change (src/anotools/anotools.timer.js). In the clear; handed to nobody but its own pod. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anotool_drafts.tool_id    IS 'The draft''s id, which is a tool''s id: anotools.tool_id. 32 random bytes that this server makes when it writes a new draft. It stays when the draft is changed where it stands, and it is the kept tool''s id when a draft of a new tool is kept.';
+COMMENT ON COLUMN anotool_drafts.anopod_id  IS 'The pod whose draft it is: the session that sent the message to Joy, never a value of the request. A pod has one draft at the most.';
+COMMENT ON COLUMN anotool_drafts.changes    IS 'The kept tool that the draft is a change of, by its id: anotools.tool_id. Null for a draft of a new tool. A draft that changes a kept tool is a copy of that tool with the change, under an id of its own, and holds nothing of what the kept tool saved. When the member keeps the change, the kept tool takes the draft''s title, icon, colour, page, fields, two settings, buttons and layouts, and the draft is deleted.';
+COMMENT ON COLUMN anotool_drafts.changed_at IS 'The moment of Joy''s last change of the draft, by this server''s clock: when the draft was written, and each time a later hand-over changed it where it stands. A draft waits 24 hours from this moment; then the timer of the anoTools deletes it, with what its member saved while trying it. Trying the draft does not move it.';
+
+CREATE TABLE IF NOT EXISTS anotool_keeps (
+  anopod_id BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  kept_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  tool_id   BYTEA       NOT NULL CHECK (octet_length(tool_id) = 32),
+  PRIMARY KEY (anopod_id, kept_at, tool_id),
+  UNIQUE (kept_at, tool_id)
+);
+
+COMMENT ON TABLE  anotool_keeps           IS 'The tools that pods kept in the last 24 hours, one row per kept tool. Written by /keep-anotool, when a member keeps a draft of a new tool, in the transaction that makes the draft a kept tool. A kept change of a tool writes no row. A pod keeps ANOTOOLS_TOOLS_PER_DAY tools in any 24 hours, counted from these rows and not from the tools'' own, so that a tool still counts after it is deleted. In the clear; handed to nobody. No row is changed. The timer of the anoTools deletes a row when it is older than 24 hours. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anotool_keeps.anopod_id IS 'The pod that kept the tool: the session that sent /keep-anotool, never a value of the request.';
+COMMENT ON COLUMN anotool_keeps.kept_at   IS 'When the tool was kept, by this server''s clock. Set when the row is written, never changed. The 24 hours are counted from it.';
+COMMENT ON COLUMN anotool_keeps.tool_id   IS 'The tool that was kept: anotools.tool_id. The tool''s row can be gone while this row is still there.';

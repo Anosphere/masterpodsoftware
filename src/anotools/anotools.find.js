@@ -41,6 +41,24 @@ const MOMENT = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}
 /** The order of text: that of a Thai dictionary, in which Latin letters stand as in English, and a number inside a text counts by its value, so "Box 2" stands before "Box 10". */
 const TEXT_ORDER = new Intl.Collator('th', { numeric: true });
 
+/**
+ * How many characters of a text an order goes by: its first 100. Two
+ * long texts that begin alike are compared to the place where they
+ * differ, so 10,000 texts of 2,000 letters with one beginning take
+ * seconds to put in order whole, in which this server answers nobody.
+ * It stands here and is no setting: another number would change the
+ * order of a tool's lists.
+ */
+const ORDER_CHARS = 100;
+
+/** The first ORDER_CHARS characters of a text, counted as characters and not as the places of a JavaScript text; undefined stays undefined. */
+function startOf(text) {
+  if (text === undefined || text.length <= ORDER_CHARS) return text;
+  let at = 0;
+  for (let n = 0; n < ORDER_CHARS && at < text.length; n += 1) at += text.codePointAt(at) > 0xffff ? 2 : 1;
+  return text.slice(0, at);
+}
+
 /** A moment on the wire as whole microseconds since 1970, a BigInt; null when the text is no moment. */
 function microseconds(text) {
   if (!MOMENT.test(text)) return null;
@@ -140,10 +158,12 @@ function testOf(fieldByName, name, text) {
  * `sort_by` names a field, or `day` or nothing for the moment of the
  * save. Numbers and days go by their value, a choice by the place of the
  * value in the field's choices, text and tags (as the one text with
- * commas between them that a list shows) by TEXT_ORDER. `newest_first`
- * turns the order round. An entry that has no value for the field stands
- * last in either direction. Entries of the same value stand in the order
- * of their save, turned round with the rest.
+ * commas between them that a list shows) by TEXT_ORDER, over the first
+ * ORDER_CHARS characters of the text. `newest_first` turns the order
+ * round. An entry that has no value for the field stands last in either
+ * direction. Entries of the same value, and texts that agree in those
+ * first characters, stand in the order of their save, turned round with
+ * the rest.
  */
 function orderOf(fields, settings) {
   const field = typeof settings.sort_by === 'string' ? fields.find((one) => one.name === settings.sort_by) : undefined;
@@ -167,10 +187,10 @@ function orderOf(fields, settings) {
       };
       byKey = (a, b) => a - b;
     } else if (field.kind === 'tags') {
-      keyOf = (values) => valueOf(field, values)?.join(', ');
+      keyOf = (values) => startOf(valueOf(field, values)?.join(', '));
       byKey = (a, b) => TEXT_ORDER.compare(a, b);
     } else if (field.kind === 'text') {
-      keyOf = (values) => valueOf(field, values);
+      keyOf = (values) => startOf(valueOf(field, values));
       byKey = (a, b) => TEXT_ORDER.compare(a, b);
     }
   }
