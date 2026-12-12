@@ -114,7 +114,14 @@ export async function createListing(anopod, body) {
   return ok(201, { listingId: toHex(listingId), chatRoomId: null });
 }
 
-/** POST /close-listing. Body { listingId }. The room and its members stay. */
+/**
+ * POST /close-listing. Body { listingId }. The chats about the listing and
+ * their members stay, and from then on each of those chats is closed: its
+ * messages can be read, and /send-message refuses a new one (chat.service.js).
+ * This server does not know whether a trade of one of those chats is in
+ * escrow, since an escrow is at the validators: the owner's wallet looks
+ * before it sends this request.
+ */
 export async function close(anopod, body) {
   if (!isObject(body) || typeof body.listingId !== 'string') return refuse(400, BAD_SHAPE);
   const listingId = decodeId(body.listingId);

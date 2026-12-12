@@ -314,13 +314,13 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/request-to-join` | setup | The caller asks to join a public room, or an old marketplace room while its listing is open. |
 | `/approve-join` | setup | The room's creator lets a requester in, with the room key wrapped to it. |
 | `/decline-join` | setup | Drops a request to join. |
-| `/leave-chat-room` | setup | The caller leaves a room; its creator cannot. |
+| `/leave-chat-room` | setup | The caller leaves a room; its creator cannot, and nobody can leave a marketplace chat. |
 | `/list-chat-rooms` | setup | The caller's rooms, its open invites and the join requests on its rooms: all of it, or only what changed after a number. |
 | `/list-public-chat-rooms` | setup | The public rooms, those with the most members first, or those whose name holds a word. |
 | `/set-chat-room-picture` | setup | The creator of a public room gives it a picture, which is checked before it is stored. |
 | `/get-chat-room-picture` | setup | A public room's picture, for any pod at this level. |
 | `/list-messages` | setup | A room's messages after a position, or the newest before one, for its members; edits and deletes are rows among them. |
-| `/send-message` | setup | Stores a message of a member, as ciphertext. |
+| `/send-message` | setup | Stores a message of a member, as ciphertext; refused in a marketplace chat whose listing is closed. |
 | `/record-chat-trade` | setup | The seller of a marketplace chat records that an escrow trade belongs to this chat, before the trade's transfer is sent. |
 | `/edit-message` | setup | A member gives a message of its own a new text, until 15 minutes after it was sent. |
 | `/delete-message` | setup | A member deletes a message of its own. |
@@ -339,7 +339,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | Route | Level | What it does |
 | --- | --- | --- |
 | `/create-listing` | setup | A listing of anos for a fiat currency; a pod has ten open listings at the most. |
-| `/close-listing` | setup | The owner closes its listing; the chats about it stay. |
+| `/close-listing` | setup | The owner closes its listing; the chats about it stay, and take no new message. |
 | `/list-listings` | setup | The listings by side, currency, country and status, or the caller's own, sorted and paged. |
 | `/get-listing` | setup | One listing by its id, open or closed. |
 
