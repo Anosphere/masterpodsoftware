@@ -177,8 +177,8 @@ function optionalSize(name, fallback) {
  * the model, how hard it thinks and the most tokens of a request are the
  * three settings that begin JOY_OPENAI_. The first four settings are
  * Anthropic's and are then not used for Joy; the first of them, the
- * key, is also what a search of keepers is translated with, whoever
- * answers Joy (src/keepers/). The fifth, JOY_DAILY_MESSAGES, is
+ * key, is used for other things too, whoever answers Joy (the end of
+ * this comment). The fifth, JOY_DAILY_MESSAGES, is
  * for both, as her web search's and her pictures' numbers are. One of
  * them counts another thing with openai: JOY_MAX_SEARCHES is then the
  * most steps of OpenAI's search tool for one request (spec 36.5).
@@ -187,6 +187,13 @@ function optionalSize(name, fallback) {
  * one pod may send Joy in one day. It may be 0, which switches uploads
  * off: a message that carries a picture is then refused. It is for both
  * companies.
+ *
+ * The two keys are not Joy's alone: a key belongs to an account at a
+ * company and not to one feature. With ANTHROPIC_API_KEY a search by a
+ * sentence is translated, of keepers (src/keepers/) and of a tool's
+ * photos, and a button of an anoTool asks the small model. With
+ * OPENAI_API_KEY a button of an anoTool asks the large model
+ * (src/anotools/). All of that holds whoever answers Joy.
  */
 function readJoy() {
   return Object.freeze({
@@ -281,6 +288,113 @@ function readKeepers() {
       bucket: values.KEEPERS_GOOGLE_BUCKET,
       accessKeyId: values.KEEPERS_GOOGLE_ACCESS_ID,
       secretAccessKey: values.KEEPERS_GOOGLE_SECRET,
+    }),
+  });
+}
+
+/** The seven settings of the two buckets of the anoTools' photos, in the order in which a missing one is named. */
+const ANOTOOL_BUCKET_SETTINGS = Object.freeze([
+  'ANOTOOLS_R2_ENDPOINT',
+  'ANOTOOLS_R2_BUCKET',
+  'ANOTOOLS_R2_ACCESS_KEY_ID',
+  'ANOTOOLS_R2_SECRET_ACCESS_KEY',
+  'ANOTOOLS_GOOGLE_BUCKET',
+  'ANOTOOLS_GOOGLE_ACCESS_ID',
+  'ANOTOOLS_GOOGLE_SECRET',
+]);
+
+/**
+ * The settings of the anoTools (src/anotools/): the small apps that a
+ * member has in their anoPod. Three numbers, each with a default: how
+ * many entries one tool holds at the most, how many documents one tool
+ * holds at the most, and how many photos an anoPod saves into its tools
+ * in any 24 hours. A picture of a tool's own counts among those photos.
+ *
+ * And the two buckets that the file of a tool's photo is written to: one
+ * at Cloudflare (its address, the bucket's name, and this server's key
+ * for it, an id and a secret) and one at Google (the bucket's name and
+ * this server's key for it, an id and a secret; Google's address is a
+ * constant of src/anotools/anotools.buckets.js). They are buckets of
+ * their own, not the keepers', and Cloudflare's address is a setting of
+ * its own too, so that no setting of the keepers has a second job. The
+ * seven go together: with all of them the buckets are set, with none of
+ * them a tool's photos are off, and with only some of them the boot
+ * stops and names the ones that are missing. An error names a variable
+ * and never its value.
+ *
+ * The forms are those of the keepers' seven: Cloudflare's address is
+ * https://, a host and maybe a port, with no path, and a trailing slash
+ * is dropped; a bucket's name is 3 to 63 small letters, digits, dots,
+ * hyphens and underscores; an id and a secret are taken as they stand
+ * when they hold no space and no character outside the plain ones of a
+ * keyboard.
+ *
+ * And three for a button of a tool that asks a model, each with a
+ * default: how many questions an anoPod's tools ask the small model on
+ * one day, and how many the large model, by the clock of UTC and over
+ * all the pod's tools, where 0 switches that model off for tools; and
+ * the model of OpenAI that is the large model. Its default is the name
+ * that JOY_OPENAI_MODEL has by default, so that a tool's button asks
+ * the model that answers as Joy while neither setting is set, and no
+ * setting of Joy's has a second job for a tool's buttons. The two keys
+ * are ANTHROPIC_API_KEY and OPENAI_API_KEY, which stand among Joy's
+ * settings.
+ *
+ * And two for the tool maker, in which a member has Joy make a tool,
+ * each with a default: how many tools an anoPod keeps in any 24 hours,
+ * and how many kept tools it has at the most. The tool maker has no
+ * switch of its own: it is on where OPENAI_API_KEY is set, and it asks
+ * the model that JOY_OPENAI_MODEL names, at the level of
+ * JOY_OPENAI_EFFORT, whoever answers as Joy.
+ */
+function readAnotools() {
+  const entriesPerTool = optionalInteger('ANOTOOLS_ENTRIES_PER_TOOL', 10_000);
+  const documentsPerTool = optionalInteger('ANOTOOLS_DOCUMENTS_PER_TOOL', 200);
+  const photosPerDay = optionalInteger('ANOTOOLS_PHOTOS_PER_DAY', 100);
+  const asking = {
+    smallQuestionsPerDay: optionalCount('ANOTOOLS_SMALL_QUESTIONS_PER_DAY', 200),
+    largeQuestionsPerDay: optionalCount('ANOTOOLS_LARGE_QUESTIONS_PER_DAY', 50),
+    largeModel: optionalText('ANOTOOLS_LARGE_MODEL') ?? 'gpt-6.2-sol',
+    toolsPerDay: optionalInteger('ANOTOOLS_TOOLS_PER_DAY', 4),
+    toolsPerPod: optionalInteger('ANOTOOLS_TOOLS_PER_POD', 200),
+  };
+  const values = Object.fromEntries(ANOTOOL_BUCKET_SETTINGS.map((name) => [name, optionalText(name)]));
+  const missing = ANOTOOL_BUCKET_SETTINGS.filter((name) => values[name] === null);
+  if (missing.length === ANOTOOL_BUCKET_SETTINGS.length) return Object.freeze({ entriesPerTool, documentsPerTool, photosPerDay, ...asking, r2: null, google: null });
+  if (missing.length > 0) {
+    throw new Error(`${missing.join(', ')}: missing. The seven settings of the buckets of the anoTools' photos go together: set all of them or none`);
+  }
+  const endpoint = values.ANOTOOLS_R2_ENDPOINT.replace(/\/+$/, '');
+  const wrongEndpoint = new Error('ANOTOOLS_R2_ENDPOINT must be https://, a host and maybe a port, with no path');
+  if (!/^https:\/\/[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$/.test(endpoint)) throw wrongEndpoint;
+  try {
+    if (new URL(endpoint).port === '0') throw wrongEndpoint;
+  } catch {
+    throw wrongEndpoint;
+  }
+  for (const name of ['ANOTOOLS_R2_BUCKET', 'ANOTOOLS_GOOGLE_BUCKET']) {
+    if (!/^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$/.test(values[name])) {
+      throw new Error(`${name} must be a bucket's name: 3 to 63 small letters, digits, dots, hyphens and underscores`);
+    }
+  }
+  for (const name of ['ANOTOOLS_R2_ACCESS_KEY_ID', 'ANOTOOLS_R2_SECRET_ACCESS_KEY', 'ANOTOOLS_GOOGLE_ACCESS_ID', 'ANOTOOLS_GOOGLE_SECRET']) {
+    if (!/^[\x21-\x7e]{1,512}$/.test(values[name])) throw new Error(`${name} must hold no space and only plain characters`);
+  }
+  return Object.freeze({
+    entriesPerTool,
+    documentsPerTool,
+    photosPerDay,
+    ...asking,
+    r2: Object.freeze({
+      endpoint,
+      bucket: values.ANOTOOLS_R2_BUCKET,
+      accessKeyId: values.ANOTOOLS_R2_ACCESS_KEY_ID,
+      secretAccessKey: values.ANOTOOLS_R2_SECRET_ACCESS_KEY,
+    }),
+    google: Object.freeze({
+      bucket: values.ANOTOOLS_GOOGLE_BUCKET,
+      accessKeyId: values.ANOTOOLS_GOOGLE_ACCESS_ID,
+      secretAccessKey: values.ANOTOOLS_GOOGLE_SECRET,
     }),
   });
 }
@@ -399,7 +513,10 @@ export const env = Object.freeze({
   // first number of her web search is the most steps of OpenAI's search
   // tool for one request. Pictures from a member (spec section 37): how
   // many pictures one pod may send her in one day (UTC). 0 switches
-  // uploads off.
+  // uploads off. The two keys are not Joy's alone: with Anthropic's a
+  // search by a sentence is translated and a tool's button asks the
+  // small model, and with OpenAI's a tool's button asks the large model
+  // (the comment of readJoy).
   joy: readJoy(),
 
   // The image scanner (src/pictures/scanner.js, spec section 38): the
@@ -415,4 +532,24 @@ export const env = Object.freeze({
   // this server's key for it. All seven bucket settings set, and the image
   // scanner on: keepers are on. None of the seven set: keepers are off.
   keepers: readKeepers(),
+
+  // The anoTools (src/anotools/): how many entries and how many
+  // documents one tool holds at the most, and how many photos an anoPod
+  // saves into its tools in any 24 hours: a save past one of them is
+  // refused. And the two buckets that the file of a tool's photo, and of
+  // a picture of a tool's own, is written to, at Cloudflare and at
+  // Google, each with this server's key for it. All seven bucket
+  // settings set, and the image scanner on: a tool's photos are on. None
+  // of the seven set: they are off, and with them a picture of a tool's
+  // own and the Word file of a document that has a photo; everything
+  // else of the anoTools works. And for a button that asks a model: how
+  // many questions an anoPod's tools ask the small model and the large
+  // model on one day (UTC), where 0 switches that model off for tools,
+  // and OpenAI's model that is the large one. A document's Word file and
+  // the check of a new layout are made by the AI server, at the image
+  // scanner's address for it, and have no setting of their own. And for
+  // the tool maker: how many tools an anoPod keeps in any 24 hours, and
+  // how many kept tools it has at the most. The tool maker is on where
+  // OPENAI_API_KEY is set.
+  anotools: readAnotools(),
 });

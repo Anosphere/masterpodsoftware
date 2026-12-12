@@ -5,8 +5,9 @@ import { createCipheriv, createECDH, createPublicKey, encapsulate, hkdfSync, ran
  * (FIPS 203). The key is the pair in the columns chat_public_key and
  * chat_public_key_pq of the pod's row, which the pod's wallet made at its
  * setup and whose private half only that wallet holds. This server
- * encrypts one thing to it: the three sizes of a keeper, a photo that a
- * member keeps on their anoPod (src/keepers/).
+ * encrypts two things to it: the three sizes of a keeper, a photo that a
+ * member keeps on their anoPod (src/keepers/), and the two or three
+ * sizes of the photo of an entry of an anoTool (src/anotools/).
  *
  * It is the form in which a wallet wraps a chat room's key for a member
  * (wrapRoomKey in web_app src/app/services/crypto.service.ts), with two
@@ -17,7 +18,9 @@ import { createCipheriv, createECDH, createPublicKey, encapsulate, hkdfSync, ran
  * All of it is built into Node 24, so nothing here needs a dependency:
  * ECDH on P-256, ML-KEM-1024 (crypto.encapsulate), HKDF-SHA-256 and
  * AES-256-GCM. This server only encrypts. It holds no private half of
- * any such key and cannot open what it made.
+ * any such key and cannot open what it made. One piece of it can be
+ * opened here all the same, with a key that the pod's wallet works out
+ * for that piece and hands to this server (handed-key.js).
  *
  * How one encryption goes, for a recipient R with the public halves
  * R.p256 (33 bytes compressed, or 65 uncompressed) and R.mlkem (1568

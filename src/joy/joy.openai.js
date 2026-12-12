@@ -34,6 +34,10 @@ import { MAKE_PICTURE_TOOL, makePicture } from './joy.pictures.js';
  * member's new message then goes to OpenAI as one message of two parts,
  * the member's words and the picture, in every request that the message
  * takes. No other message carries a picture, and this server keeps none.
+ *
+ * A question that a button of an anoTool asks the large model is one
+ * request to OpenAI with none of Joy's tools, and it goes out through
+ * send() of this file too (src/anotools/anotools.models.js).
  */
 
 /** Where an answer is asked for. */
@@ -530,7 +534,7 @@ async function sendOnce(body, leaving, onStream, onEvent) {
  * Not when the wallet has gone away. The failure that is thrown in the
  * end says how often the request was sent.
  */
-async function send(body, leaving, onStream, onEvent) {
+export async function send(body, leaving, onStream, onEvent) {
   for (let sent = 1; ; sent += 1) {
     if (leaving.aborted) throw new WalletLeft();
     try {

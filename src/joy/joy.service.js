@@ -18,7 +18,7 @@ import { addTokens, countMessage, countUpload, findMemory, upsertMemory } from '
  * pod's encryption key, which this server cannot open (joy_memories); and
  * a count of messages, tokens, web searches, pictures that Joy had made
  * and, since spec section 37, pictures that the pod sent her, for each
- * pod and day (joy_usage); and, since spec section 35, the two files
+ * pod and day (joy_usage); and, since spec section 35, the three files
  * that Joy reads with her tool read_file, the same for every member
  * (joy_files).
  * It keeps nothing of a conversation. The wallet sends
