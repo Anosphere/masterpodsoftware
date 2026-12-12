@@ -31,6 +31,7 @@ import {
   insertRoom,
   insertRoomTrade,
   inviteOpen,
+  isClosedChat,
   isMember,
   joinRequestOpen,
   listChangeNumbersFor,
@@ -56,7 +57,11 @@ import {
  * a person's edits and deletes of their own messages (since 2026-11-24),
  * how far each member has read (the seen positions, since 2026-11-19), the
  * picture of a public room (since 2026-11-22), the chat public keys, and
- * which escrow trade belongs to which marketplace chat.
+ * which escrow trade belongs to which marketplace chat. A marketplace
+ * chat, which is a private room about a listing, has two rules that no
+ * other room has: nobody who is in it can leave it (leave), and once its
+ * listing is closed it takes no new message (sendMessage). Both are there
+ * so that such a chat can be read as evidence in a dispute.
  * The server never opens a wrapped room key or a message; it checks who
  * may do what and stores bytes. Each function runs its route's checks in
  * the spec's order (section 5) and returns ok(status, body) or
@@ -377,13 +382,21 @@ export async function declineJoin(anopod, body) {
   return ok(200, { chatRoomId: toHex(request.chatRoomId), anopodId: toHex(request.anopodId) });
 }
 
-/** POST /leave-chat-room. Body { chatRoomId }. The creator stays. */
+/**
+ * POST /leave-chat-room. Body { chatRoomId }. The creator stays. And in a
+ * marketplace chat, which is a private room about a listing, everybody
+ * stays: the two traders and anybody who was invited into it, an attestor
+ * among them. The answer to each of them is 409 nobody leaves a marketplace
+ * chat, whether the listing is open or closed. An old marketplace room is
+ * no such chat, and a member who did not make it can leave it.
+ */
 export async function leave(anopod, body) {
   if (!isObject(body) || typeof body.chatRoomId !== 'string') return refuse(400, BAD_SHAPE);
   const chatRoomId = decodeId(body.chatRoomId);
   if (chatRoomId === null || !(await isMember(chatRoomId, anopod.anopodId))) return refuse(404, 'not a member');
   const room = await findRoom(chatRoomId);
   if (room !== null && room.creatorAnopodId.equals(anopod.anopodId)) return refuse(409, 'the creator cannot leave');
+  if (room !== null && room.type === 'private' && room.listingId !== null) return refuse(409, 'nobody leaves a marketplace chat');
 
   await withTransaction((client) => deleteMember(client, chatRoomId, anopod.anopodId));
   return ok(200, { chatRoomId: toHex(chatRoomId) });
@@ -549,7 +562,15 @@ export async function listRoomMessages(anopod, body) {
   return ok(200, { messages, seen, seenSeq });
 }
 
-/** POST /send-message. Body { chatRoomId, message }, the ciphertext base64. Members only. */
+/**
+ * POST /send-message. Body { chatRoomId, message }, the ciphertext base64.
+ * Members only. A closed marketplace chat, which is a private room about a
+ * listing whose status is closed, takes no message: 409 chat closed. Its
+ * messages stay, and its members still read them (/list-messages). The
+ * listing is looked at before the message is written and not in the
+ * write's transaction, so a message that is sent in the very moment in
+ * which the listing is closed can still be written.
+ */
 export async function sendMessage(anopod, body) {
   if (!isObject(body) || typeof body.chatRoomId !== 'string' || typeof body.message !== 'string') {
     return refuse(400, BAD_SHAPE);
@@ -559,6 +580,7 @@ export async function sendMessage(anopod, body) {
   const message = decodeBase64(body.message, MESSAGE_MAX_BYTES);
   if (message === null) return refuse(400, `message must be base64 of 1 to ${MESSAGE_MAX_BYTES} bytes`);
   if (!(await isMember(chatRoomId, anopod.anopodId))) return refuse(403, 'not a member');
+  if (await isClosedChat(chatRoomId)) return refuse(409, 'chat closed');
 
   const messageId = randomId();
   const position = await withTransaction((client) =>

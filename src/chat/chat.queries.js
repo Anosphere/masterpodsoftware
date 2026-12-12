@@ -82,6 +82,23 @@ export async function roomAboutListingBy(listingId, creatorAnopodId, db = pool) 
   };
 }
 
+/**
+ * True when the room is a closed marketplace chat: a private room about a
+ * listing whose status is closed. /send-message asks it before it writes,
+ * and refuses a message in such a room. False for every other room, an old
+ * marketplace room among them, and for an id that names no room.
+ */
+export async function isClosedChat(chatRoomId, db = pool) {
+  const { rows } = await db.query(
+    `SELECT EXISTS (SELECT 1
+                      FROM chat_rooms r
+                      JOIN listings l ON l.listing_id = r.listing_id
+                     WHERE r.chat_room_id = $1 AND r.type = 'private' AND l.status = 'closed') AS closed`,
+    [chatRoomId],
+  );
+  return rows[0].closed;
+}
+
 // ---------------------------------------------------------------------------
 // Room pictures
 // ---------------------------------------------------------------------------
