@@ -10,8 +10,9 @@
 -- attestation, marketplace, wallet memory, case chat, seen position,
 -- first key blob, chat change, message edit, Joy search, Joy picture,
 -- notification number, Joy upload, business pods, business license,
--- business sites, anoBox, personal sites and keepers blocks further down.
--- The blocks between the last two of those alter no table.
+-- business sites, anoBox, personal sites and keepers blocks and of the
+-- block of the anoTools' script further down. The blocks between the last
+-- three of those alter no table.
 -- After changing this file, rebuild the local database from scratch with
 --
 --   npm run db:reset
@@ -3336,10 +3337,11 @@ COMMENT ON COLUMN keeper_tags.tag       IS 'The tag as the member typed it: 1 to
 -- three new tables. It alters no table. The design is in
 -- forclaude/anotools-plan-1.md.
 --
--- An anoTool, or a tool, is one page of HTML and CSS with no script, and
--- its buttons. Each button calls one anoSkill, such as "Save an entry",
--- and this server does that work. An entry is one thing that a tool saved
--- at one press of a button: one expense, one book, one card.
+-- An anoTool, or a tool, is one page of HTML and CSS, its buttons, and one
+-- script or none (the block of the anoTools' script, further down). Each
+-- button calls one anoSkill, such as "Save an entry", and this server
+-- does that work. An entry is one thing that a tool saved at one press of
+-- a button: one expense, one book, one card.
 --
 -- anotools is one row for each tool: whose it is, its title, icon and
 -- colour, its page as two texts, the fields that one entry of it holds,
@@ -3410,10 +3412,11 @@ CREATE TABLE IF NOT EXISTS anotools (
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
   deleted_at   TIMESTAMPTZ,
   shop_tool_id BYTEA       CHECK (octet_length(shop_tool_id) = 32),
+  script       TEXT        NOT NULL DEFAULT '' CHECK (octet_length(script) <= 40000),
   UNIQUE (anopod_id, created_at, tool_id)
 );
 
-COMMENT ON TABLE  anotools              IS 'The anoTools, one row per tool: a small app of a member''s own, which is one page of HTML and CSS with no script, and its buttons. Everything in a row is in the clear. No route carries a tool. A row is written by this server when Joy, the wallet''s AI, hands a tool over in the tool maker and the check has taken it: as the pod''s draft, which its row of anotool_drafts marks, and written anew at each later hand-over for that draft. When a member keeps a change of a kept tool, /keep-anotool writes the draft''s title, icon, colour, page, fields and two settings into the kept tool''s row; a row''s tool_id, anopod_id and created_at are never changed. /list-anotools hands a pod its own kept tools and /get-anotool one tool of its own, and nobody else''s, /press-anotool-button does the work of one button of one, and /delete-anotool deletes the row of one, with the rows of its buttons. A tool whose deleted_at is set is handed out by no route. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anotools              IS 'The anoTools, one row per tool: a small app of a member''s own, which is one page of HTML and CSS, its buttons, and one script or none. Everything in a row is in the clear. No route carries a tool. A row is written by this server when Joy, the wallet''s AI, hands a tool over in the tool maker and the check has taken it: as the pod''s draft, which its row of anotool_drafts marks, and written anew at each later hand-over for that draft. When a member keeps a change of a kept tool, /keep-anotool writes the draft''s title, icon, colour, page, script, fields and two settings into the kept tool''s row; a row''s tool_id, anopod_id and created_at are never changed. /list-anotools hands a pod its own kept tools and /get-anotool one tool of its own, and nobody else''s, /press-anotool-button does the work of one button of one, and /delete-anotool deletes the row of one, with the rows of its buttons. A tool whose deleted_at is set is handed out by no route. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anotools.tool_id      IS 'The tool''s id: 32 random bytes. The tool''s key, with which its entries are encrypted, belongs to this id: the pod''s wallet works the key out for this one tool, and this server is handed it with a request and keeps it nowhere.';
 COMMENT ON COLUMN anotools.anopod_id    IS 'The pod whose tool it is. A personal anoPod; a business pod is handed no tool.';
 COMMENT ON COLUMN anotools.title        IS 'The tool''s name, as its owner reads it: 1 to 40 characters.';
@@ -3850,7 +3853,7 @@ CREATE TABLE IF NOT EXISTS anotool_drafts (
 COMMENT ON TABLE  anotool_drafts            IS 'The drafts of the anoTools'' tool maker, one row per draft: a tool that Joy, the wallet''s AI, made for a pod and that the pod''s member has not kept yet. The tool itself lies where every tool lies, in anotools, anotool_buttons and anotool_layouts, and what its member saved while trying it lies where every tool''s lies; this row is what marks it as a draft. A pod has one draft at the most (the UNIQUE). Written by /ask-tool-maker, when a tool that Joy hands over has passed the check: a new row for a new draft, and the moment of the last change set anew when the pod''s draft is changed where it stands. /get-anotool-draft hands a pod its own draft, and /list-anotools leaves a draft out. The row is deleted by /keep-anotool, when the member keeps the tool or keeps the change; by /delete-anotool, when the member throws the draft away or deletes the kept tool that it changes; by a hand-over for another thing, which deletes the draft first; and by the timer of the anoTools, 24 hours after Joy''s last change (src/anotools/anotools.timer.js). In the clear; handed to nobody but its own pod. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anotool_drafts.tool_id    IS 'The draft''s id, which is a tool''s id: anotools.tool_id. 32 random bytes that this server makes when it writes a new draft. It stays when the draft is changed where it stands, and it is the kept tool''s id when a draft of a new tool is kept.';
 COMMENT ON COLUMN anotool_drafts.anopod_id  IS 'The pod whose draft it is: the session that sent the message to Joy, never a value of the request. A pod has one draft at the most.';
-COMMENT ON COLUMN anotool_drafts.changes    IS 'The kept tool that the draft is a change of, by its id: anotools.tool_id. Null for a draft of a new tool. A draft that changes a kept tool is a copy of that tool with the change, under an id of its own, and holds nothing of what the kept tool saved. When the member keeps the change, the kept tool takes the draft''s title, icon, colour, page, fields, two settings, buttons and layouts, and the draft is deleted.';
+COMMENT ON COLUMN anotool_drafts.changes    IS 'The kept tool that the draft is a change of, by its id: anotools.tool_id. Null for a draft of a new tool. A draft that changes a kept tool is a copy of that tool with the change, under an id of its own, and holds nothing of what the kept tool saved. When the member keeps the change, the kept tool takes the draft''s title, icon, colour, page, script, fields, two settings, buttons and layouts, and the draft is deleted.';
 COMMENT ON COLUMN anotool_drafts.changed_at IS 'The moment of Joy''s last change of the draft, by this server''s clock: when the draft was written, and each time a later hand-over changed it where it stands. A draft waits 24 hours from this moment; then the timer of the anoTools deletes it, with what its member saved while trying it. Trying the draft does not move it.';
 
 CREATE TABLE IF NOT EXISTS anotool_keeps (
@@ -3865,3 +3868,26 @@ COMMENT ON TABLE  anotool_keeps           IS 'The tools that pods kept in the la
 COMMENT ON COLUMN anotool_keeps.anopod_id IS 'The pod that kept the tool: the session that sent /keep-anotool, never a value of the request.';
 COMMENT ON COLUMN anotool_keeps.kept_at   IS 'When the tool was kept, by this server''s clock. Set when the row is written, never changed. The 24 hours are counted from it.';
 COMMENT ON COLUMN anotool_keeps.tool_id   IS 'The tool that was kept: anotools.tool_id. The tool''s row can be gone while this row is still there.';
+
+-- ---------------------------------------------------------------------------
+-- The block of the anoTools' script: a tool can have one script, which
+-- Joy, the wallet's AI, writes in the tool maker when a member asks for
+-- something that the parts of a tool's page cannot do by themselves.
+-- anotools.script holds it, in the clear, beside the page's HTML and CSS.
+-- The column is also inline in the CREATE TABLE of anotools above, for a
+-- fresh database, as the table's last column; its comment is here only,
+-- after the column exists on a live one. A tool that was made before the
+-- column holds an empty text, which is a tool with no script. No index:
+-- the column is read with its own row.
+--
+-- The code of before this block names its columns in every statement on
+-- anotools, so it runs on a database that has the block: a tool that it
+-- writes gets the empty text. The code of this block reads the column
+-- whenever a tool is read whole, so the block goes onto a database before
+-- that code runs. It alters one table and makes none. Idempotent: IF NOT
+-- EXISTS.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE anotools ADD COLUMN IF NOT EXISTS script TEXT NOT NULL DEFAULT '' CHECK (octet_length(script) <= 40000);
+
+COMMENT ON COLUMN anotools.script IS 'The tool''s one script as JavaScript, at most 40,000 bytes; an empty text for a tool that has none. Joy, the wallet''s AI, writes it in the tool maker. This server checks before it is written that it can be read as JavaScript (src/anotools/anotools.check.js), and never runs it. It hands it to the tool''s own pod as it lies here, with the page, and to OpenAI when Joy reads the tool in the tool maker. Running it is the wallet''s, in the frame that shows the tool''s page.';
