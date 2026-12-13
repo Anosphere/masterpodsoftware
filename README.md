@@ -37,6 +37,7 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | What a keeper's row holds: the member's tags, the day and time the photo was taken, the place, the model's tags and text about the photo, and SigLIP 2's numbers | in the clear | the day and the tags to the pod itself; the place, the model's words and the numbers to nobody; at a search the tags and the model's words go to the AI server |
 | A search of a pod's keepers: the sentence that was typed | it passes through in the clear and is stored nowhere | Anthropic, with the pod's own tags and the phone's date; the AI server gets the English words, or the sentence as it was typed |
 | An anoTool, a small app of a member's own: its title, icon, page, fields and buttons with their instructions | in the clear | the pod itself; with each question that a button asks a model, Anthropic or OpenAI gets that button's instruction and, of the fields that its answer fills, the names, labels, kinds and choices |
+| A tool's script: the JavaScript that Joy writes for a tool when the parts of its page cannot do what the member asked for | in the clear, as a tool's page; this server never runs it | the tool's own pod; OpenAI, when Joy writes the tool or reads it |
 | What an entry of a tool says | it arrives in the clear, in a press that carries the tool's key; this server encrypts it with that key and writes ciphertext, which it cannot open without the key | the pod itself: this server opens it during a press that carries the key |
 | A tool's key | it arrives in a signed press, is used in memory for that press and is written nowhere | nobody |
 | Which tool and which pod an entry belongs to, when it was saved and when it ends | in the clear | nobody |
@@ -387,7 +388,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | Route | Level | What it does |
 | --- | --- | --- |
 | `/list-anotools` | setup | The caller's kept anoTools in the order in which they were made, each with its id, title, icon and colour; a draft is left out. |
-| `/get-anotool` | setup | One anoTool of the caller's, whole: its title, icon, colour, two settings, fields, buttons and page, and beside it the names of its layouts and its typed words. |
+| `/get-anotool` | setup | One anoTool of the caller's, whole: its title, icon, colour, two settings, fields, buttons, page and script, and beside it the names of its layouts and its typed words. |
 | `/press-anotool-button` | setup | One press of a button of the caller's tool, which runs the button's anoSkill: on entries, a keeper, a document, a layout, a picture, or a question to a model. |
 | `/get-anotool-photos` | setup | One size of the photos of up to 30 entries of the caller's tool, each encrypted, as it lies in the photo's file. |
 | `/get-anotool-photo-heads` | setup | The first 1,601 bytes of each size of the photos of up to 30 entries: the wallet works a size's key out from them. |
@@ -524,7 +525,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `joy_files` | one of the files that Joy reads with her tool: its name and its whole text, in the clear. |
 | `keepers` | one keeper, a photo that a pod keeps: the name of its encrypted file, the day and the place of the photo, and what the two models made of it. |
 | `keeper_tags` | one tag that a member put on one keeper, in the clear. |
-| `anotools` | one anoTool, a small app of a member's own: its title, icon and colour, its page as HTML and CSS, its fields and its two settings. |
+| `anotools` | one anoTool, a small app of a member's own: its title, icon and colour, its page as HTML and CSS, its script, its fields and its two settings. |
 | `anotool_buttons` | one button of a tool: the name that it carries in the page, the anoSkill that it calls and that anoSkill's settings. |
 | `anotool_entries` | one entry that a tool saved: what it says as ciphertext under the tool's key, and whose it is, when it was saved and when it ends. |
 | `anotool_photo_saves` | one photo, or one picture of a tool's own, that a pod saved into a tool in the last 24 hours: the day's count of photos is read from these rows. |

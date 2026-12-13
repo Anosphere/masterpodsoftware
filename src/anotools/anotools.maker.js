@@ -92,11 +92,13 @@ const MAX_CONVERSATION_BYTES = 120_000;
  * Joy takes 4 requests and answers of 16,000 tokens: here she reads her
  * guide and the tool, hands the tool over, is told what the check
  * found, and a whole tool at its bounds does not fit into 16,000
- * tokens. They stand here and are no settings: another number would
+ * tokens. The 48,000 leave room for one hand-over of a tool whose page,
+ * CSS and script are each at their bound, 20,000, 20,000 and 40,000
+ * bytes. They stand here and are no settings: another number would
  * change what the tool maker is.
  */
 const MAX_REQUESTS = 8;
-const MAX_TOKENS = 32_000;
+const MAX_TOKENS = 48_000;
 
 /** The most sentences of this server's own that one hand-over is answered: the check's number (anotools.check.js). The sentences of the AI server's builder about a layout come after them. */
 const SENTENCES_MAX = 20;
@@ -107,7 +109,7 @@ const CHECK_MS = 5_000;
 /** The most bytes of a layout's HTML and of its CSS, as the AI server's builder holds them. */
 const LAYOUT_MAX_BYTES = 20_000;
 
-/** The character with the number 0, which PostgreSQL takes in no text. The check of a tool looks for it in the nine keys and in the layouts' names; a hand-over looks for it in the layouts' HTML and CSS. */
+/** The character with the number 0, which PostgreSQL takes in no text. The check of a tool looks for it in the ten keys and in the layouts' names; a hand-over looks for it in the layouts' HTML and CSS. */
 const NULL_CHARACTER = String.fromCharCode(0);
 
 /** What Joy is told for the tool maker. It follows the shared memory file, which says who she is. */
@@ -132,9 +134,11 @@ function asFunction(name, description, parameters) {
 /**
  * Joy's three tools in the tool maker, in every request of a message,
  * in this order. read_file is her own, with its own words. save_tool
- * asks for the whole form of a tool: the nine keys, a field's four keys
+ * asks for the whole form of a tool: the ten keys, a field's four keys
  * and a row's sixteen, and beside them the layouts that are new or
- * changed and the names of layouts to take away.
+ * changed and the names of layouts to take away. OpenAI holds Joy to
+ * that form, in which every key is required, so a tool that has no
+ * script carries an empty text under `script`.
  */
 const TOOLS = Object.freeze([
   asFunction(READ_FILE_TOOL.name, READ_FILE_TOOL.description, { ...READ_FILE_TOOL.input_schema, additionalProperties: false }),
@@ -149,7 +153,7 @@ const TOOLS = Object.freeze([
     {
       type: 'object',
       additionalProperties: false,
-      required: ['title', 'icon', 'colour', 'keeps', 'full_photo', 'fields', 'buttons', 'html', 'css', 'layouts', 'remove_layouts'],
+      required: ['title', 'icon', 'colour', 'keeps', 'full_photo', 'fields', 'buttons', 'html', 'css', 'script', 'layouts', 'remove_layouts'],
       properties: {
         title: { type: 'string' },
         icon: { type: 'string', enum: [...ICONS] },
@@ -193,6 +197,7 @@ const TOOLS = Object.freeze([
         },
         html: { type: 'string' },
         css: { type: 'string' },
+        script: { type: 'string' },
         layouts: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['name', 'html', 'css'], properties: { name: { type: 'string' }, html: { type: 'string' }, css: { type: 'string' } } } },
         remove_layouts: { type: 'array', items: { type: 'string' } },
       },
@@ -206,7 +211,7 @@ const ANSWERS = Object.freeze({
   noSuchTool: 'There is no such tool here. Your tools are read_file, read_tool and save_tool.',
   notRead: 'The tool could not be read right now. Tell the member that this did not work right now and that they can try again in a few minutes.',
   toolGone: "The tool that the member wanted changed is no longer in their anoPod: it was deleted. Tell the member so, and do not hand a tool over for it.",
-  noObject: 'Not saved. What was handed over could not be read as a tool. Hand the whole tool over again: the nine keys, layouts and remove_layouts.',
+  noObject: 'Not saved. What was handed over could not be read as a tool. Hand the whole tool over again: the ten keys, layouts and remove_layouts.',
   notChecked:
     'Not saved. This tool makes documents, and the layouts of a tool cannot be checked right now, so a tool that makes documents cannot be saved at this moment. Do not hand it over again now. Tell the member that a tool that makes documents cannot be made or changed right now, and that they can try again in a few minutes.',
   moved: 'Not saved. The tool changed while you were handing it over. Call read_tool, and hand the whole tool over again.',
@@ -367,7 +372,7 @@ function makerPart(memory) {
  *
  * It reads the tool that the message is about (standingTool in
  * anotools.drafts.js). With no layout named, the answer is one JSON
- * text: `what`, a sentence that says which tool it is; `tool`, the nine
+ * text: `what`, a sentence that says which tool it is; `tool`, the ten
  * keys; `layouts`, the names of its layouts; and `holds`, how many
  * entries and documents it holds. For a change those two counts are the
  * kept tool's, so that Joy knows that a change touches a tool which
@@ -419,10 +424,12 @@ function named(value) {
 
 /**
  * A tool that the check has taken, as it is written: the title, the
- * icon, the colour, the page, the fields with their four keys, the two
- * settings, and the rows of the buttons, each with its name, its
- * anoSkill and its fourteen settings in their forms: a name or null, a
- * list of names, or true or false.
+ * icon, the colour, the page, the script, the fields with their four
+ * keys, the two settings, and the rows of the buttons, each with its
+ * name, its anoSkill and its fourteen settings in their forms: a name
+ * or null, a list of names, or true or false. A script that holds
+ * nothing but spaces is written as the empty text, which is what a tool
+ * with no script holds.
  */
 function asWritten(tool) {
   return {
@@ -431,6 +438,7 @@ function asWritten(tool) {
     colour: tool.colour,
     html: tool.html,
     css: typeof tool.css === 'string' ? tool.css : '',
+    script: typeof tool.script === 'string' && tool.script.trim() !== '' ? tool.script : '',
     fields: (Array.isArray(tool.fields) ? tool.fields : []).map((field) => ({ name: field.name, label: field.label, kind: field.kind, choices: Array.isArray(field.choices) ? field.choices : [] })),
     keeps: tool.keeps,
     fullPhoto: tool.full_photo,
@@ -464,7 +472,7 @@ function grouped(number) {
 
 /**
  * Carries out one call of save_tool: a hand-over. `input` is the call's
- * input, as the model wrote it: the nine keys of a tool, `layouts`, the
+ * input, as the model wrote it: the ten keys of a tool, `layouts`, the
  * layouts that are new or changed, each { name, html, css }, and
  * `remove_layouts`, the names of layouts to take away. Returns
  * { answer, toolId }: the text that Joy is answered, and the draft's id

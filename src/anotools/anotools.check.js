@@ -1,3 +1,5 @@
+import vm from 'node:vm';
+
 /**
  * The check of an anoTool. Joy, the wallet's AI, hands a whole tool over
  * in the tool maker (anotools.maker.js), and this file reads it before
@@ -7,17 +9,18 @@
  * the tool: each says what is wrong and where, so that the model can
  * correct it in the same message. The member does not read them.
  *
- * A tool is one JSON object with nine keys: title, icon, colour, keeps,
- * full_photo, fields, buttons, html and css. The check holds it to what
- * a tool is: the nine keys and their bounds; a field's name, label, kind
- * and choices; the elements and attributes that a page may hold; the
- * parts of a page that the wallet knows; the plain CSS; a row for every
- * button of the page and a button for every row; for each anoSkill the
- * form, the list and the boxes that it needs; and the names of the
- * tool's layouts. It also refuses a page that the rules allow and that
- * breaks itself in the wallet, such as a length that goes by the
- * window's height, or a button whose answer has no place within its
- * reach: each such rule says at its place what happens otherwise.
+ * A tool is one JSON object with ten keys: title, icon, colour, keeps,
+ * full_photo, fields, buttons, html, css and script. The check holds it
+ * to what a tool is: the ten keys and their bounds; a field's name,
+ * label, kind and choices; the elements and attributes that a page may
+ * hold; the parts of a page that the wallet knows; the plain CSS; a
+ * script that can be read as JavaScript; a row for every button of the
+ * page and a button for every row; for each anoSkill the form, the list
+ * and the boxes that it needs; and the names of the tool's layouts. It
+ * also refuses a page that the rules allow and that breaks itself in
+ * the wallet, such as a length that goes by the window's height, or a
+ * button whose answer has no place within its reach: each such rule
+ * says at its place what happens otherwise.
  *
  * It reads the page with a small reader of its own (parsePage) and no
  * package. The reader takes only a page that is written plainly: every
@@ -29,21 +32,41 @@
  * hands back the names that the tool's layouts may use, read from the
  * same page.
  *
- * The check is one of three things that keep a script out of a tool.
- * The other two are the wallet's: its page policy, and its removal of
- * the elements that can carry a script before it shows a page.
+ * A tool's one script is a text of its own, under the key script, and
+ * a tool that has none carries an empty text there. It is the only
+ * script that a tool has: the page still holds no script element and no
+ * handler in an attribute, and the CSS no script, and the wallet has two
+ * guards of its own against a script in a page, its page policy and its
+ * removal of the elements that can carry one. The check reads the
+ * script with Node's own reader of JavaScript (node:vm), which compiles
+ * a text and never runs it. So the check says whether a script can be
+ * read, and nothing about what it does: no check can judge that, and
+ * nothing in this server leans on a script being friendly.
+ *
+ * In a tool that has a script, two rules are eased. A button of the
+ * page may stand without data-button, because the script can handle it.
+ * And a row that no button of the page carries is taken, because the
+ * script can press it: such a row needs no form, no list and no place
+ * for an answer. One row keeps its form also then, a row that makes a
+ * document: the form's boxes say which boxes a document has, and the
+ * tool's layouts are held against them. Every row still holds what this
+ * server reads from it at a press, such as a model's instruction, a
+ * layout's name or a picture's name.
  *
  * The check's time is held by the bounds on a tool. A page of more than
  * 20,000 bytes gets its sentence and is not read, and no look at a page
  * or at a style sheet goes back over what it has read, but for two
  * things that those bounds keep small: an end tag that closes nothing
  * looks through the elements that are open, and each row of a button is
- * held against the page's buttons of its name. A piece of the tool that
- * a sentence quotes is cut at 60 characters, a list or an object in
- * such a place is not looked into, and a sentence never holds half of a
+ * held against the page's buttons of its name. A script of more than
+ * 40,000 bytes gets its sentence and is not read either, so the time of
+ * Node's reader is held by that bound. A piece of the tool that a
+ * sentence quotes is cut at 60 characters, a list or an object in such
+ * a place is not looked into, and a sentence never holds half of a
  * character.
  *
- * The file imports nothing: it reads no setting and no table.
+ * The file imports Node's reader of JavaScript and nothing else: it
+ * reads no setting and no table.
  */
 
 /** The anoSkills, by their names in code: what a button's row can name. */
@@ -58,14 +81,14 @@ export const ICONS = Object.freeze(['photo_camera', 'menu_book', 'receipt_long',
 /** The colours of the square behind a tool's icon. */
 export const COLOURS = Object.freeze(['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'grey']);
 
-/** The nine keys of a tool. */
-const TOOL_KEYS = Object.freeze(['title', 'icon', 'colour', 'keeps', 'full_photo', 'fields', 'buttons', 'html', 'css']);
+/** The ten keys of a tool. */
+const TOOL_KEYS = Object.freeze(['title', 'icon', 'colour', 'keeps', 'full_photo', 'fields', 'buttons', 'html', 'css', 'script']);
 
 /** The sixteen keys of a button's row. */
 export const ROW_KEYS = Object.freeze(['name', 'skill', 'form', 'list', 'instruction', 'fills', 'answer', 'web_search', 'with_photo', 'sort_by', 'newest_first', 'delete', 'layout', 'stays', 'picture', 'keeps_form']);
 
 /** The bounds of a tool. They stand here and are no settings: another number would change what a tool is. */
-export const LIMITS = Object.freeze({ fields: 12, buttons: 20, htmlBytes: 20_000, cssBytes: 20_000, title: 40, label: 40, instruction: 2000, choices: 30, choice: 40, layouts: 20, layoutName: 40, pictures: 5, askBoxes: 20, documentBoxes: 20 });
+export const LIMITS = Object.freeze({ fields: 12, buttons: 20, htmlBytes: 20_000, cssBytes: 20_000, scriptBytes: 40_000, title: 40, label: 40, instruction: 2000, choices: 30, choice: 40, layouts: 20, layoutName: 40, pictures: 5, askBoxes: 20, documentBoxes: 20 });
 
 /** The most sentences that one check answers, and the most of them that the reader of the page says. */
 const SENTENCES_MAX = 20;
@@ -416,6 +439,37 @@ function withoutComments(css) {
   return kept.join(' ');
 }
 
+/**
+ * What is wrong with a tool's one script as JavaScript, as one sentence,
+ * or null. The script is compiled and never run: Node's own reader takes
+ * the text as the body of the function in which the wallet runs it,
+ * `(async (anotool) => { ... })`, so `await` and `return` may stand at
+ * its top. A fault is told in the reader's own words, with the number
+ * of the script's line and the line itself, cut short. A fault that the
+ * reader meets only where the script ends, such as a bracket that is
+ * never closed, is told with the line after the script's last one,
+ * which reads `})`: the end of the function around the script. A fault
+ * that the reader places in the line before the script's first, the
+ * head of that function, is told without a place. A text that the
+ * reader gives up on with another error than a fault of the text, such
+ * as brackets nested thousands deep, gets the sentence with no words of
+ * the reader.
+ */
+function scriptProblem(script) {
+  try {
+    new vm.Script(`(async (anotool) => {\n${script}\n})`, { filename: 'script' });
+    return null;
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) return 'The script cannot be read as JavaScript.';
+    // Node writes the place in front of the error: "script:LINE", the line itself, and a mark under it. The script begins on the second line of what was compiled.
+    const place = /^script:(\d+)\n([^\n]*)/.exec(typeof err.stack === 'string' ? err.stack : '');
+    const line = place === null ? 0 : Number(place[1]) - 1;
+    const where = line < 1 ? '' : ` Line ${line}: "${shown(place[2].trim())}".`;
+    // Some of the reader's sentences end with a full stop of their own.
+    return `The script cannot be read as JavaScript: ${shown(String(err.message).replace(/\.$/, ''))}.${where} Correct it and hand the whole tool over again.`;
+  }
+}
+
 /** The sentences that say what is wrong with the CSS, or none. */
 function cssProblems(css) {
   const problems = [];
@@ -427,7 +481,7 @@ function cssProblems(css) {
   if (low.includes('@font-face')) problems.push('The CSS holds @font-face. A tool loads no font: use system-ui or sans-serif.');
   if (css.includes('\\')) problems.push('The CSS holds a backslash. Write the CSS without backslash escapes.');
   if (css.includes('<')) problems.push('The CSS holds the sign "<". The CSS is CSS alone, with no tag in it.');
-  if (low.includes('expression(') || low.includes('javascript:')) problems.push('The CSS holds a script (expression( or javascript:). No script comes with a tool.');
+  if (low.includes('expression(') || low.includes('javascript:')) problems.push('The CSS holds a script (expression( or javascript:). CSS holds no script: take it out.');
   // The wallet makes the page's frame as tall as the page. A height that goes by the window makes the frame grow without end, or shrink until nothing shows.
   // These looks read the CSS as a browser reads it, without its comments.
   const read = withoutComments(low);
@@ -440,7 +494,7 @@ function cssProblems(css) {
 }
 
 /**
- * The check. `tool` is what a hand-over brings, an object with the nine
+ * The check. `tool` is what a hand-over brings, an object with the ten
  * keys. `layoutNames` is the names of the layouts that the tool has once
  * this hand-over is written. Returns { problems, names }.
  *
@@ -455,7 +509,7 @@ function cssProblems(css) {
  * buttons save a picture of the tool's own. It is null when the page was
  * not read, because it is longer than a page may be.
  *
- * Never throws, whatever JSON can carry in the nine keys, in the place
+ * Never throws, whatever JSON can carry in the ten keys, in the place
  * of a tool or in the place of the layouts' names.
  */
 export function checkTool(given, givenNames = []) {
@@ -464,7 +518,7 @@ export function checkTool(given, givenNames = []) {
   const say = (sentence) => {
     if (problems.length < SENTENCES_MAX) problems.push(sentence.isWellFormed() ? sentence : sentence.toWellFormed());
   };
-  if (given === null || typeof given !== 'object' || Array.isArray(given)) return { problems: ['What was handed over is no tool: a tool is an object with the nine keys.'], names: null };
+  if (given === null || typeof given !== 'object' || Array.isArray(given)) return { problems: ['What was handed over is no tool: a tool is an object with the ten keys.'], names: null };
   const tool = given;
   const layoutNames = Array.isArray(givenNames) ? givenNames : [];
   const isText = (v) => typeof v === 'string';
@@ -525,6 +579,17 @@ export function checkTool(given, givenNames = []) {
   const htmlBytes = Buffer.byteLength(html, 'utf8');
   if (htmlBytes > LIMITS.htmlBytes) say(`The page has ${htmlBytes} bytes of HTML. It may have ${LIMITS.htmlBytes} at the most: make it shorter.`);
   for (const sentence of cssProblems(css)) say(sentence);
+  // The tool's one script. A tool that has none carries an empty text.
+  const script = isText(tool.script) ? tool.script : '';
+  if (!isText(tool.script)) say('"script" is a text: the tool\'s one script, or an empty text for a tool that has none.');
+  const scriptBytes = Buffer.byteLength(script, 'utf8');
+  if (scriptBytes > LIMITS.scriptBytes) say(`The script has ${scriptBytes} bytes. It may have ${LIMITS.scriptBytes} at the most: make it shorter.`);
+  else if (script.trim() !== '') {
+    const wrong = scriptProblem(script);
+    if (wrong !== null) say(wrong);
+  }
+  // In a tool with a script, a button of the page can be the script's own, and a row can be one that only the script presses.
+  const scripted = script.trim() !== '';
   // A page that is too long is not read: its length is its problem.
   if (htmlBytes > LIMITS.htmlBytes) return { problems, names: null };
   const { nodes, problems: pageProblems } = parsePage(html);
@@ -560,7 +625,7 @@ export function checkTool(given, givenNames = []) {
   for (const node of nodes) {
     if (!ELEMENTS.has(node.tag)) {
       const why =
-        node.tag === 'script' ? 'No script comes with a tool: the wallet makes the buttons work.'
+        node.tag === 'script' ? 'A tool\'s page holds no script element: the tool\'s one script goes into "script".'
         : node.tag === 'style' ? 'The CSS goes into the tool\'s "css", not into the page.'
         : node.tag === 'a' ? "A tool's page holds no link. For parts of a page use tabs made with radio inputs and labels."
         : ['html', 'head', 'body', 'title', 'meta', 'link', 'base'].includes(node.tag) ? "Write only what stands inside the page's body."
@@ -570,7 +635,7 @@ export function checkTool(given, givenNames = []) {
       continue;
     }
     for (const [name, value] of node.attributes) {
-      if (name.startsWith('on')) say(`<${node.tag}> has the attribute ${shown(name)}. No script comes with a tool: take it out. A button works through data-button.`);
+      if (name.startsWith('on')) say(`<${node.tag}> has the attribute ${shown(name)}. No handler is written into an attribute: take it out. A button works through data-button, or the tool's script listens to it with addEventListener.`);
       else if (name === 'style') sayOnce('style attribute', `<${node.tag}> has a style attribute. Write the CSS into the tool's "css" and give the element a class.`);
       else if (name.startsWith('aria-')) continue;
       else if (name.startsWith('data-')) {
@@ -596,7 +661,7 @@ export function checkTool(given, givenNames = []) {
       else if (photo && !node.inTemplate) say("<img data-photo> stands outside a <template>. An entry's photo is shown inside the <template> of a list.");
     }
     if (node.tag === 'button' && a('type') !== undefined && a('type') !== 'button') say('A button is <button type="button" data-button="...">.');
-    if (node.tag === 'button' && !node.attributes.has('data-button')) say('A <button> has no data-button. Every button names its row: <button type="button" data-button="name">.');
+    if (node.tag === 'button' && !node.attributes.has('data-button') && !scripted) say('A <button> has no data-button. Every button names its row: <button type="button" data-button="name">. (Only a tool with a script has buttons without it: the script handles those.)');
     if (node.attributes.has('data-button')) {
       if (node.tag !== 'button') say(`data-button stands on a <${node.tag}>. It belongs on a <button>.`);
       usedButtons.add(a('data-button'));
@@ -732,11 +797,13 @@ export function checkTool(given, givenNames = []) {
       return null;
     };
     const used = buttonNodes.get(row.name) ?? [];
+    // A row that no button of the page carries is the script's own in a tool with a script: the script hands over what a form and a list would give.
+    const own = scripted && used.length === 0;
     const usedInside = used.filter((n) => n.inTemplate);
     const usedOutside = used.filter((n) => !n.inTemplate);
     if (row.keeps_form === true && !['save_entry', 'make_document'].includes(row.skill)) say(`The button "${row.name}" has keeps_form true. Only a button that saves an entry or makes a document keeps its form: set it to false.`);
     if (row.skill === 'save_entry') {
-      const form = needsForm('It saves the boxes of a form: set "form" to that form\'s name.');
+      const form = own && !filled(row.form) ? null : needsForm('It saves the boxes of a form: set "form" to that form\'s name.');
       if (form !== null) {
         const boxes = boxesOf(form);
         if (boxes.length === 0) say(`The form "${shown(row.form)}" of the button "${row.name}" has no box to save.`);
@@ -744,7 +811,7 @@ export function checkTool(given, givenNames = []) {
       }
       if (usedInside.length > 0) say(`The button "${row.name}" (save_entry) stands inside a list's <template>. A button that saves stands outside the lists, with its form.`);
     } else if (row.skill === 'find_entries') {
-      const list = needsList('It fills a list: set "list" to that list\'s name.');
+      const list = own && !filled(row.list) ? null : needsList('It fills a list: set "list" to that list\'s name.');
       if (filled(row.form)) {
         const form = needsForm('');
         if (form !== null) {
@@ -764,11 +831,11 @@ export function checkTool(given, givenNames = []) {
       if (list !== null && usedInside.length > 0) say(`The button "${row.name}" (find_entries) stands inside a list's <template>. A button that fills a list stands outside it.`);
       if (list !== null && list.holdsTitle === true) say(`The list "${shown(row.list)}" is filled with entries by the button "${row.name}", and its <template> holds data-title, which shows a document's title. A list holds entries or documents, not both.`);
     } else if (row.skill === 'change_entries') {
-      const list = needsList('It changes or deletes the ticked entries of a list: set "list" to that list\'s name.');
+      const list = own && !filled(row.list) ? null : needsList('It changes or deletes the ticked entries of a list: set "list" to that list\'s name.');
       if (row.delete === true) {
         if (filled(row.form)) say(`The button "${row.name}" deletes entries and names a form. A button that deletes names no form: set "form" to null.`);
       } else {
-        const form = needsForm('It writes the values of a form\'s boxes into the ticked entries: set "form" to that form\'s name, or set "delete" to true for a button that deletes.');
+        const form = own && !filled(row.form) ? null : needsForm('It writes the values of a form\'s boxes into the ticked entries: set "form" to that form\'s name, or set "delete" to true for a button that deletes.');
         if (form !== null) for (const box of boxesOf(form)) if (!fieldByName.has(box.name)) say(`In the form "${shown(row.form)}" of the button "${row.name}", the box "${shown(box.name)}" is no field of the tool.`);
       }
       if (list !== null && usedOutside.length > 0 && list.holdsTick !== true) say(`The button "${row.name}" works on the ticked entries of the list "${shown(row.list)}", and that list's <template> has no tick box. Add <input type="checkbox" data-tick> to the template, or put the button inside the template to work on that one entry.`);
@@ -777,12 +844,12 @@ export function checkTool(given, givenNames = []) {
       if (usedOutside.length > 0) say(`The button "${row.name}" (make_keeper) stands outside a list's <template>. It makes one entry's photo a keeper, so it stands inside the <template>.`);
       if (!savesPhoto) say(`The button "${row.name}" makes an entry's photo a keeper, and no form of the tool saves a photo.`);
     } else if (row.skill === 'ask_small_model' || row.skill === 'ask_large_model') {
-      const form = needsForm('It sends a form\'s boxes to the model: set "form" to that form\'s name.');
+      const form = own && !filled(row.form) ? null : needsForm('It sends a form\'s boxes to the model: set "form" to that form\'s name.');
       if (!isText(row.instruction) || row.instruction.trim() === '') say(`The button "${row.name}" asks a model and has no instruction. Write into "instruction" what the model is to do with what the member typed or picked.`);
       else if (Array.from(row.instruction).length > LIMITS.instruction) say(`The instruction of the button "${row.name}" is longer than ${LIMITS.instruction} characters.`);
       const fills = Array.isArray(row.fills) ? row.fills : [];
       const hasAnswer = filled(row.answer);
-      if (fills.length === 0 && !hasAnswer) say(`The button "${row.name}" asks a model, and its answer goes nowhere. Either list in "fills" the boxes of the form that the answer fills, or set "answer" to the name of a place in the page (data-answer="...").`);
+      if (fills.length === 0 && !hasAnswer && !own) say(`The button "${row.name}" asks a model, and its answer goes nowhere. Either list in "fills" the boxes of the form that the answer fills, or set "answer" to the name of a place in the page (data-answer="...").`);
       // A place that is not within the button's reach takes no answer, and the question would be sent and counted all the same.
       if (hasAnswer && fills.length === 0) {
         if (usedOutside.length > 0 && !answersOutside.has(row.answer)) say(`The button "${row.name}" stands outside the lists and writes its answer to "${shown(row.answer)}", and the page has no data-answer="${shown(row.answer)}" outside the lists. A button outside the lists writes to a place outside the lists.`);
@@ -819,7 +886,7 @@ export function checkTool(given, givenNames = []) {
       }
       if (filled(row.list)) {
         const list = needsList('');
-        if (list !== null && list.holdsTick !== true) say(`The button "${row.name}" puts the ticked entries of the list "${shown(row.list)}" into a document, and that list's <template> has no tick box. Add <input type="checkbox" data-tick> to the template.`);
+        if (list !== null && list.holdsTick !== true && !own) say(`The button "${row.name}" puts the ticked entries of the list "${shown(row.list)}" into a document, and that list's <template> has no tick box. Add <input type="checkbox" data-tick> to the template.`);
       }
       if (filled(row.layout)) {
         if (!layoutNames.includes(row.layout)) say(`The button "${row.name}" names the layout "${shown(row.layout)}", and the tool has no layout of that name. Its layouts are: ${listed(layoutNames) || '(none)'}. Hand the layout over in "layouts".`);
@@ -827,19 +894,19 @@ export function checkTool(given, givenNames = []) {
       if (typeof row.stays !== 'boolean') say(`The button "${row.name}" (make_document) needs "stays": true when a finished document stays as it was made, false when it follows later changes.`);
       if (usedInside.length > 0) say(`The button "${row.name}" (make_document) stands inside a list's <template>. It stands outside the lists, with its form.`);
     } else if (row.skill === 'list_documents') {
-      const list = needsList('It fills a list with the tool\'s documents: set "list" to that list\'s name.');
+      const list = own && !filled(row.list) ? null : needsList('It fills a list with the tool\'s documents: set "list" to that list\'s name.');
       if (list !== null && list.holdsTitle !== true) say(`The list "${shown(row.list)}" is filled with documents by the button "${row.name}", and its <template> has no data-title. A list of documents shows <span data-title></span> and <span data-day></span>.`);
       if (list !== null && list.holdsEntryPart === true) say(`The list "${shown(row.list)}" is a list of documents, and its <template> holds data-field, data-photo or data-tick, which belong to a list of entries.`);
       if (list !== null && usedInside.length > 0) say(`The button "${row.name}" (list_documents) stands inside a list's <template>. A button that fills a list stands outside it.`);
     } else if (row.skill === 'make_layout') {
-      const form = needsForm('It takes a layout\'s description and name from a form: set "form" to that form\'s name.');
+      const form = own && !filled(row.form) ? null : needsForm('It takes a layout\'s description and name from a form: set "form" to that form\'s name.');
       if (form !== null) {
         const names = new Set(boxesOf(form).map((b) => b.name));
         for (const name of ['description', 'name']) if (!names.has(name)) say(`The form "${shown(row.form)}" of the button "${row.name}" (make_layout) has no box named "${name}". Its form has the boxes description and name.`);
       }
       if (documentRows.length === 0) say(`The button "${row.name}" makes a layout, and the tool has no button that makes a document.`);
     } else if (row.skill === 'save_picture') {
-      const form = needsForm('It takes the picture from a form with the photo box: set "form" to that form\'s name.');
+      const form = own && !filled(row.form) ? null : needsForm('It takes the picture from a form with the photo box: set "form" to that form\'s name.');
       if (form !== null && !boxesOf(form).some((box) => box.name === 'photo')) say(`The form "${shown(row.form)}" of the button "${row.name}" (save_picture) has no <input type="file" name="photo" accept="image/*">.`);
       if (!isText(row.picture) || !NAME.test(row.picture)) say(`The button "${row.name}" (save_picture) needs "picture": the picture's name, 1 to 20 small letters, digits or underscores, the first a letter, such as logo.`);
       else if (pictureNames.has(row.picture)) say(`Two buttons save the picture "${row.picture}". Each picture has one button.`);
@@ -848,7 +915,7 @@ export function checkTool(given, givenNames = []) {
     if (row.skill !== 'make_document' && (filled(row.layout) || row.stays === true)) say(`The button "${row.name}" (${row.skill}) has "layout" or "stays" set. Only a make_document button has them: set layout to null and stays to false.`);
     if (row.skill !== 'save_picture' && filled(row.picture)) say(`The button "${row.name}" (${row.skill}) has "picture" set. Only a save_picture button names a picture: set it to null.`);
     // A row that the page never uses. A list is also filled by its button when the tool opens, so a button of the page is not needed for it.
-    if (used.length === 0 && !['find_entries', 'list_documents'].includes(row.skill)) say(`The button "${row.name}" has a row, and the page has no <button data-button="${row.name}">.`);
+    if (used.length === 0 && !scripted && !['find_entries', 'list_documents'].includes(row.skill)) say(`The button "${row.name}" has a row, and the page has no <button data-button="${row.name}">.`);
   }
   if (pictureNames.size > LIMITS.pictures) say(`The tool has ${pictureNames.size} pictures of its own. A tool has ${LIMITS.pictures} at the most.`);
   for (const name of usedButtons) if (!rowByName.has(name)) say(`The page has <button data-button="${shown(name)}">, and the buttons have no row named "${shown(name)}". Every button of the page needs a row that says which anoSkill it calls.`);

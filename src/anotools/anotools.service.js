@@ -20,9 +20,11 @@ import { saveEntry } from './anotools.save.js';
 
 /**
  * anoTools: the small apps that a member has in their anoPod. A tool is
- * one page of HTML and CSS with no script, and its buttons. The wallet
- * shows the page and makes the buttons work, each button calls one
- * anoSkill, and this server does the anoSkill's work. Fourteen routes.
+ * one page of HTML and CSS, its buttons, and one script or none. The
+ * wallet shows the page and makes the buttons work, each button calls
+ * one anoSkill, and this server does the anoSkill's work. A tool's
+ * script is the wallet's to run: this server keeps it and hands it out
+ * with the page, and never runs it. Fourteen routes.
  * Four are here: the list of a pod's tools, one tool whole, one press of
  * a button, and the delete of a tool. The two that hand a pod's wallet
  * the photos of a tool are in anotools.photos.js, the three of one
@@ -177,11 +179,11 @@ function buttonOut(row) {
 
 /**
  * A tool whole, in the form in which it is handed out: an object with
- * the nine keys title, icon, colour, keeps, full_photo, fields, buttons,
- * html and css. `tool` is the tool's row as findTool() reads it, and
- * `buttons` are the rows of its buttons in their order. It is the form
- * in which Joy hands a tool over, too, so her read_tool answers a tool
- * through here (anotools.maker.js).
+ * the ten keys title, icon, colour, keeps, full_photo, fields, buttons,
+ * html, css and script. `tool` is the tool's row as findTool() reads it,
+ * and `buttons` are the rows of its buttons in their order. It is the
+ * form in which Joy hands a tool over, too, so her read_tool answers a
+ * tool through here (anotools.maker.js).
  */
 export function toolOut(tool, buttons) {
   return {
@@ -194,6 +196,7 @@ export function toolOut(tool, buttons) {
     buttons: buttons.map(buttonOut),
     html: tool.html,
     css: tool.css,
+    script: tool.script,
   };
 }
 
@@ -213,7 +216,7 @@ export async function list(anopod) {
 /**
  * POST /get-anotool (setup). Body { toolId }: a tool of the caller's
  * own. 200 { toolId, tool, layouts, typed }. `tool` is the tool whole,
- * in the form in which it is handed out, an object with nine keys:
+ * in the form in which it is handed out, an object with ten keys:
  *
  *   title, icon, colour  the tool's name, the name of one of the
  *                        wallet's icons, and the colour of its square
@@ -228,6 +231,8 @@ export async function list(anopod) {
  *                        with_photo, sort_by, newest_first, delete,
  *                        layout, stays, picture, keeps_form
  *   html, css            the page and its look
+ *   script               the tool's one script, as JavaScript; an empty
+ *                        text for a tool that has none
  *
  * Beside the tool stand two things that the wallet needs when a tool
  * opens:

@@ -141,12 +141,13 @@ export async function listTools(anopodId, db = pool) {
 
 /**
  * One tool of the pod: { toolId, title, icon, colour, keeps, fullPhoto,
- * fields, html, css }, `fields` as the list that the row holds; or null
- * when the pod has no such tool.
+ * fields, html, css, script }, `fields` as the list that the row holds
+ * and `script` as the tool's one script, an empty text for a tool that
+ * has none; or null when the pod has no such tool.
  */
 export async function findTool(anopodId, toolId, db = pool) {
   const { rows } = await db.query(
-    `SELECT tool_id, title, icon, colour, keeps, full_photo, fields, html, css FROM anotools
+    `SELECT tool_id, title, icon, colour, keeps, full_photo, fields, html, css, script FROM anotools
      WHERE tool_id = $2 AND anopod_id = $1 AND deleted_at IS NULL`,
     [anopodId, toolId],
   );
@@ -162,6 +163,7 @@ export async function findTool(anopodId, toolId, db = pool) {
     fields: row.fields,
     html: row.html,
     css: row.css,
+    script: row.script,
   };
 }
 
@@ -881,25 +883,26 @@ export async function deleteOldKeeps(db = pool) {
 
 /**
  * Writes a new tool's row on `client`: { toolId, anopodId, title, icon,
- * colour, html, css, fields, keeps, fullPhoto }, `fields` as the list
- * that the row holds. The moment at which the tool was made is the
- * database's clock at the start of the transaction, and it is never
- * changed.
+ * colour, html, css, script, fields, keeps, fullPhoto }, `fields` as the
+ * list that the row holds, and `script` as the tool's one script, an
+ * empty text for a tool that has none. The moment at which the tool was
+ * made is the database's clock at the start of the transaction, and it
+ * is never changed.
  */
 export async function insertTool(client, tool) {
   await client.query(
-    `INSERT INTO anotools (tool_id, anopod_id, title, icon, colour, html, css, fields, keeps, full_photo, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, now())`,
-    [tool.toolId, tool.anopodId, tool.title, tool.icon, tool.colour, tool.html, tool.css, JSON.stringify(tool.fields), tool.keeps, tool.fullPhoto],
+    `INSERT INTO anotools (tool_id, anopod_id, title, icon, colour, html, css, script, fields, keeps, full_photo, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, now())`,
+    [tool.toolId, tool.anopodId, tool.title, tool.icon, tool.colour, tool.html, tool.css, tool.script, JSON.stringify(tool.fields), tool.keeps, tool.fullPhoto],
   );
 }
 
-/** Writes a tool's title, icon, colour, page, fields and two settings anew on `client`, into the row of the tool `toolId`: { title, icon, colour, html, css, fields, keeps, fullPhoto }. The tool's id, its pod and the moment at which it was made stay. */
+/** Writes a tool's title, icon, colour, page, script, fields and two settings anew on `client`, into the row of the tool `toolId`: { title, icon, colour, html, css, script, fields, keeps, fullPhoto }. The tool's id, its pod and the moment at which it was made stay. */
 export async function updateTool(client, toolId, tool) {
   await client.query(
-    `UPDATE anotools SET title = $2, icon = $3, colour = $4, html = $5, css = $6, fields = $7::jsonb, keeps = $8, full_photo = $9
+    `UPDATE anotools SET title = $2, icon = $3, colour = $4, html = $5, css = $6, script = $7, fields = $8::jsonb, keeps = $9, full_photo = $10
      WHERE tool_id = $1`,
-    [toolId, tool.title, tool.icon, tool.colour, tool.html, tool.css, JSON.stringify(tool.fields), tool.keeps, tool.fullPhoto],
+    [toolId, tool.title, tool.icon, tool.colour, tool.html, tool.css, tool.script, JSON.stringify(tool.fields), tool.keeps, tool.fullPhoto],
   );
 }
 

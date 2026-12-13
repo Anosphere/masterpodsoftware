@@ -62,10 +62,10 @@ import {
  * of what the kept tool saved, which is encrypted with a key that
  * belongs to the kept tool's id: the try-out of a change starts empty.
  * When its member keeps the change, the kept tool takes the draft's
- * title, icon, colour, page, fields, two settings, buttons and layouts,
- * and the draft is deleted with what its try-out saved. The kept tool
- * keeps its id, and so everything that it saved. A change counts toward
- * neither limit.
+ * title, icon, colour, page, script, fields, two settings, buttons and
+ * layouts, and the draft is deleted with what its try-out saved. The
+ * kept tool keeps its id, and so everything that it saved. A change
+ * counts toward neither limit.
  *
  * What a kept change does to what the tool saved. An entry is read
  * through the tool's fields as they are (anotools.values.js), so the
@@ -200,7 +200,7 @@ export async function getDraft(anopod) {
  * with what its member saved while trying it.
  *
  * A draft that is a change of a kept tool: the kept tool's row takes
- * the draft's title, icon, colour, page, fields and two settings; the
+ * the draft's title, icon, colour, page, script, fields and two settings; the
  * draft's rows of buttons and of layouts take the place of the kept
  * tool's; the ends of the kept tool's entries and documents are moved
  * when `keeps` changed; the kept tool's typed words are deleted; and
@@ -291,8 +291,8 @@ export async function standingTool(anopodId, changes) {
  *             none, and that tool's layouts as they were read then,
  *             each { name, html, css }, in the order of their names
  *   tool      the tool as it is written: { title, icon, colour, html,
- *             css, fields, keeps, fullPhoto, buttons }, the buttons
- *             each { name, skill, settings }
+ *             css, script, fields, keeps, fullPhoto, buttons }, the
+ *             buttons each { name, skill, settings }
  *   layouts   the layouts that the tool has from now on, each { name,
  *             html, css }: the ones that the check on the AI server
  *             took
