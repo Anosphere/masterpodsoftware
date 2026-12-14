@@ -25,6 +25,9 @@ export async function mustBeModerator(req, res, next) {
  * section 39), the list, the approval and the decline. And, of the
  * business sites (spec section 41), the list of reports, the closing of
  * one and the take-down of a post; and since spec section 44 the
- * take-down of a comment under a post.
+ * take-down of a comment under a post. And, of the help requests
+ * (src/help/), the moderators' list and the end of a help chat; the three
+ * routes by which a moderator comes into a help chat name requireSetup
+ * and then mustBeModerator, since that moderator needs chat keys.
  */
 export const requireModerator = [requireSession, mustBeModerator];

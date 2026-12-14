@@ -25,6 +25,25 @@ function optionalInteger(name, fallback) {
 }
 
 /**
+ * An optional variable that must be a positive integer of at most `max`
+ * when set; `fallback` when it is not set.
+ */
+function optionalIntegerAtMost(name, fallback, max) {
+  const value = optionalInteger(name, fallback);
+  if (value > max) throw new Error(`${name} must be at most ${max}, got "${value}"`);
+  return value;
+}
+
+/**
+ * The most days that HELP_CHAT_KEEP_DAYS takes. The SQL statements that
+ * use the setting turn its days into hours, and PostgreSQL holds those
+ * hours in a 4-byte integer: 89,478,485 days are the most whose hours fit
+ * into it. With a larger number every /list-chat-rooms would be answered
+ * with an error.
+ */
+const HELP_CHAT_KEEP_DAYS_MAX = 89_478_485;
+
+/**
  * An optional variable that must be 0 or a positive integer when set;
  * `fallback` when it is not set.
  */
@@ -408,7 +427,7 @@ export const env = Object.freeze({
   // the process that is started is the primary process, which answers no
   // request itself. It starts that many workers with Node.js's cluster
   // module, hands them the connections that come in on PORT, and runs the
-  // four timers. A worker has the settings of the primary process. Every
+  // five timers. A worker has the settings of the primary process. Every
   // one of those processes has a pool of its own (src/db/pool.js), so a
   // server holds up to ten database connections for each of them.
   workers: optionalCount('WORKERS', 0),
@@ -562,4 +581,12 @@ export const env = Object.freeze({
   // how many kept tools it has at the most. The tool maker is on where
   // OPENAI_API_KEY is set.
   anotools: readAnotools(),
+
+  // The help chats (src/help/): for how many days, of 24 hours each, a
+  // help chat can still be read after a moderator has ended it. The
+  // timer of the help chats deletes it after that
+  // (src/help/help.timer.js), and /list-chat-rooms tells the wallets of
+  // the people in it the moment. A whole number from 1 to
+  // HELP_CHAT_KEEP_DAYS_MAX.
+  helpChatKeepDays: optionalIntegerAtMost('HELP_CHAT_KEEP_DAYS', 30, HELP_CHAT_KEEP_DAYS_MAX),
 });

@@ -22,23 +22,25 @@ import { encodeImage } from '../util/images.js';
  * Writes a room on `client`: `name` is null unless `type` is 'public';
  * `listingId` is the listing a private room is about, null when absent;
  * `caseId` and `caseKind` are the attestor case a private room is about
- * and its kind ('trade', 'dispute' or 'recovery'), both null when absent.
+ * and its kind ('trade', 'dispute' or 'recovery'), both null when absent;
+ * `helpRequestId` is the help request that a private room is the help
+ * chat of, null when absent (/start-help-chat alone names one).
  */
 export async function insertRoom(
   client,
-  { chatRoomId, creatorAnopodId, type, name, listingId = null, caseId = null, caseKind = null },
+  { chatRoomId, creatorAnopodId, type, name, listingId = null, caseId = null, caseKind = null, helpRequestId = null },
 ) {
   await client.query(
-    `INSERT INTO chat_rooms (chat_room_id, creator_anopod_id, type, name, listing_id, case_id, case_kind)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [chatRoomId, creatorAnopodId, type, name, listingId, caseId, caseKind],
+    `INSERT INTO chat_rooms (chat_room_id, creator_anopod_id, type, name, listing_id, case_id, case_kind, help_request_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [chatRoomId, creatorAnopodId, type, name, listingId, caseId, caseKind, helpRequestId],
   );
 }
 
-/** The room with this id, as { chatRoomId, creatorAnopodId, type, name, listingId, caseId, caseKind, createdAt }, or null. */
+/** The room with this id, as { chatRoomId, creatorAnopodId, type, name, listingId, caseId, caseKind, helpRequestId, createdAt }, or null. */
 export async function findRoom(chatRoomId, db = pool) {
   const { rows } = await db.query(
-    `SELECT chat_room_id, creator_anopod_id, type, name, listing_id, case_id, case_kind, created_at
+    `SELECT chat_room_id, creator_anopod_id, type, name, listing_id, case_id, case_kind, help_request_id, created_at
      FROM chat_rooms WHERE chat_room_id = $1`,
     [chatRoomId],
   );
@@ -52,6 +54,7 @@ export async function findRoom(chatRoomId, db = pool) {
     listingId: row.listing_id,
     caseId: row.case_id,
     caseKind: row.case_kind,
+    helpRequestId: row.help_request_id,
     createdAt: row.created_at,
   };
 }
@@ -83,20 +86,24 @@ export async function roomAboutListingBy(listingId, creatorAnopodId, db = pool) 
 }
 
 /**
- * True when the room is a closed marketplace chat: a private room about a
- * listing whose status is closed. /send-message asks it before it writes,
- * and refuses a message in such a room. False for every other room, an old
- * marketplace room among them, and for an id that names no room.
+ * What /send-message has to know of a room before it writes a message
+ * into it, as { closed, helpRequestId }, by one statement. `closed` is
+ * true when the room is a closed marketplace chat: a private room about a
+ * listing whose status is closed. It is false for every other room, an old
+ * marketplace room among them. `helpRequestId` is the help request that
+ * the room is the help chat of, a Buffer, and null on every other room.
+ * Null for an id that names no room: a help chat that the timer of the
+ * help chats has deleted is such a room.
  */
-export async function isClosedChat(chatRoomId, db = pool) {
+export async function roomForMessage(chatRoomId, db = pool) {
   const { rows } = await db.query(
-    `SELECT EXISTS (SELECT 1
-                      FROM chat_rooms r
-                      JOIN listings l ON l.listing_id = r.listing_id
-                     WHERE r.chat_room_id = $1 AND r.type = 'private' AND l.status = 'closed') AS closed`,
+    `SELECT r.help_request_id, (r.type = 'private' AND l.status IS NOT DISTINCT FROM 'closed') AS closed
+     FROM chat_rooms r
+     LEFT JOIN listings l ON l.listing_id = r.listing_id
+     WHERE r.chat_room_id = $1`,
     [chatRoomId],
   );
-  return rows[0].closed;
+  return rows.length === 0 ? null : { closed: rows[0].closed, helpRequestId: rows[0].help_request_id };
 }
 
 // ---------------------------------------------------------------------------
@@ -129,7 +136,9 @@ export async function findRoomPicture(chatRoomId, db = pool) {
 
 // ---------------------------------------------------------------------------
 // Members and their wrapped keys. A member row and its chat_hpke row are
-// always written and deleted together, so both tables are touched here only.
+// always written and deleted together. Both tables are touched here, and in
+// src/help/help.queries.js, which deletes the rows of a whole help chat and
+// the rows of a moderator whose appointment is revoked.
 // ---------------------------------------------------------------------------
 
 /** Adds `anopodId` to the room on `client`, with `hpkeKey`, the room key wrapped to it. */
@@ -651,24 +660,33 @@ export async function listChangeNumbersFor(anopodId) {
  * gives it, and, for a room about an attestor case (chat_rooms.case_id: a
  * private room made with a caseId), the case's id and its kind ('trade',
  * 'dispute' or 'recovery'), both null on any other room: { chatRoomId,
- * type, name, pictureAt, listingId, listing, caseId, caseKind,
+ * type, name, pictureAt, listingId, listing, caseId, caseKind, help,
  * creatorAnopodId, hpkeKey, members, invited, lastMessage, lastPosition,
  * createdAt }. `pictureAt` is when the room's picture was last set, null
  * for a room without one (2026-11-22). `chatRoomIds`, when it is not null,
  * keeps the rooms with one of these ids (Buffers) and leaves the others
- * out (2026-11-24, spec section 29). A marketplace chat, which is a
+ * out (2026-11-24, spec section 29); null keeps them all. A marketplace chat, which is a
  * private room about a listing, carries two values more, and no other
  * room has them: `trades`, the transaction ids of the room's rows of
  * chat_room_trades in hex, the oldest first, and `tradeTextUntil`, the
  * number of chat_trade_text_cut, 0 when that table has no row. A wallet
  * shows in such a chat only a trade whose id is among `trades`, or is
  * named by a message of the chat whose position is at or below
- * `tradeTextUntil`.
+ * `tradeTextUntil`. A help chat carries `help`, which is null on every
+ * other room: { helpRequestId, status, member, deletedAfter }, the help
+ * request that the room is the help chat of, where it stands, current or
+ * ended, and the member who asked, as { anopodId, username }, who is
+ * named here also once that member has left the ended chat.
+ * `deletedAfter` is null while the help request is current; for an ended
+ * one it is the moment before which the timer of the help chats deletes
+ * nothing of the chat: `helpChatKeepDays` days of 24 hours after the end.
  */
-export async function listRoomsFor(anopodId, chatRoomIds = null) {
+export async function listRoomsFor(anopodId, chatRoomIds, helpChatKeepDays) {
   const { rows } = await pool.query(
     `SELECT r.chat_room_id, r.type, r.name, r.creator_anopod_id, r.created_at, h.hpke_key,
             r.listing_id, ${ROOM_LISTING_COLUMNS}, r.case_id, r.case_kind, rp.updated_at AS picture_at,
+            r.help_request_id, hr.status AS help_status, hr.anopod_id AS help_anopod_id, ha.username AS help_username,
+            hr.ended_at + make_interval(hours => $3::int * 24) AS help_deleted_after,
             ${LAST_MESSAGE_COLUMNS},
             CASE WHEN r.type = 'private' AND r.listing_id IS NOT NULL
                  THEN (SELECT COALESCE(json_agg(encode(t.transaction_id, 'hex') ORDER BY t.position), '[]'::json)
@@ -694,11 +712,13 @@ export async function listRoomsFor(anopodId, chatRoomIds = null) {
      LEFT JOIN listings l ON l.listing_id = r.listing_id
      LEFT JOIN anopods la ON la.anopod_id = l.anopod_id
      LEFT JOIN chat_room_pictures rp ON rp.chat_room_id = r.chat_room_id
+     LEFT JOIN help_requests hr ON hr.help_request_id = r.help_request_id
+     LEFT JOIN anopods ha ON ha.anopod_id = hr.anopod_id
      ${LAST_MESSAGE_JOINS}
      WHERE cm.anopod_id = $1
        AND ($2::bytea[] IS NULL OR r.chat_room_id = ANY($2::bytea[]))
      ORDER BY r.created_at DESC, r.chat_room_id`,
-    [anopodId, chatRoomIds],
+    [anopodId, chatRoomIds, helpChatKeepDays],
   );
   return rows.map((row) => ({
     chatRoomId: toHex(row.chat_room_id),
@@ -709,6 +729,15 @@ export async function listRoomsFor(anopodId, chatRoomIds = null) {
     listing: listingFromRow(row),
     caseId: toHex(row.case_id),
     caseKind: row.case_kind,
+    help:
+      row.help_request_id === null
+        ? null
+        : {
+            helpRequestId: toHex(row.help_request_id),
+            status: row.help_status,
+            member: { anopodId: toHex(row.help_anopod_id), username: row.help_username },
+            deletedAfter: row.help_deleted_after === null ? null : row.help_deleted_after.toISOString(),
+          },
     creatorAnopodId: toHex(row.creator_anopod_id),
     hpkeKey: toHex(row.hpke_key),
     members: row.members,

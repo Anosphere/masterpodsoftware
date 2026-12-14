@@ -3,8 +3,10 @@ import { REVIEW_STATUSES, findById as findTrade } from '../attesting/assisted-tr
 import { findById as findDispute } from '../attesting/escrow-disputes.queries.js';
 import { isAttestorPod } from '../auth/require-attestor.js';
 import { findCase as findBreakGlassCase } from '../break-glass/break-glass.queries.js';
+import { env } from '../config/env.js';
 import { decodeBytes } from '../crypto/bytes.js';
 import { isUniqueViolation, withTransaction } from '../db/transaction.js';
+import { findHelpRequest, lockChatRoomsForWrite, lockHelpRequest } from '../help/help.queries.js';
 import { findListing, findListingByRoom } from '../marketplace/listings.queries.js';
 import { notify } from '../notifications/notifications.queries.js';
 import { scanPicture, scannerIsOn } from '../pictures/scanner.js';
@@ -31,7 +33,6 @@ import {
   insertRoom,
   insertRoomTrade,
   inviteOpen,
-  isClosedChat,
   isMember,
   joinRequestOpen,
   listChangeNumbersFor,
@@ -49,6 +50,7 @@ import {
   raiseRoomPeopleSeq,
   raiseSeenPosition,
   roomAboutListingBy,
+  roomForMessage,
   upsertRoomPicture,
 } from './chat.queries.js';
 
@@ -61,7 +63,12 @@ import {
  * chat, which is a private room about a listing, has two rules that no
  * other room has: nobody who is in it can leave it (leave), and once its
  * listing is closed it takes no new message (sendMessage). Both are there
- * so that such a chat can be read as evidence in a dispute.
+ * so that such a chat can be read as evidence in a dispute. A help chat,
+ * which is the private room of a help request (src/help/help.service.js),
+ * has rules of its own in five routes here: nobody is invited into it
+ * (invite), no message of it is edited or deleted (changeMessage), nobody
+ * leaves it while its help request is current (leave), and it takes no
+ * message once its help request is ended (sendMessage).
  * The server never opens a wrapped room key or a message; it checks who
  * may do what and stores bytes. Each function runs its route's checks in
  * the spec's order (section 5) and returns ok(status, body) or
@@ -101,8 +108,8 @@ const MAX_KEY_LOOKUPS = 50;
 const PICTURE_MAX_SIDE = 320;
 const PICTURE_MAX_BYTES = 100_000;
 
-/** Decodes a wrapped room key from hex or base64; null when it is not one. */
-function decodeHpkeKey(value) {
+/** Decodes a wrapped room key from hex or base64; null when it is not one. /start-help-chat decodes its keys with it too. */
+export function decodeHpkeKey(value) {
   return decodeBytes(value, hpkeKeyLength);
 }
 
@@ -212,7 +219,10 @@ export async function createRoom(anopod, body) {
  * room's creator invites. Since 2026-11-11 a member of a listing chat (a
  * private room with a listing_id) who did not start it may invite too, an
  * appointed attestor and nobody else; and a case chat (a room with a
- * case_id) takes only a person on its case or an appointed attestor.
+ * case_id) takes only a person on its case or an appointed attestor. A
+ * help chat takes no invite from anybody: 403 a help chat takes no
+ * invite. The only ways into one are /start-help-chat and
+ * /join-help-chat.
  */
 export async function invite(anopod, body) {
   if (
@@ -227,6 +237,7 @@ export async function invite(anopod, body) {
   const room = chatRoomId === null ? null : await findRoom(chatRoomId);
   const anopodIdTo = decodeId(body.anopodIdTo);
   if (room === null) return refuse(403, 'only the creator invites');
+  if (room.helpRequestId !== null) return refuse(403, 'a help chat takes no invite');
   if (!room.creatorAnopodId.equals(anopod.anopodId)) {
     // Not the creator: a member of a listing chat, bringing an attestor in.
     const bringsAttestor =
@@ -383,18 +394,36 @@ export async function declineJoin(anopod, body) {
 }
 
 /**
- * POST /leave-chat-room. Body { chatRoomId }. The creator stays. And in a
+ * POST /leave-chat-room. Body { chatRoomId }. The creator stays, but for
+ * the creator of a help chat that has ended (below). And in a
  * marketplace chat, which is a private room about a listing, everybody
  * stays: the two traders and anybody who was invited into it, an attestor
  * among them. The answer to each of them is 409 nobody leaves a marketplace
  * chat, whether the listing is open or closed. An old marketplace room is
  * no such chat, and a member who did not make it can leave it.
+ *
+ * In a help chat everybody stays while its help request is current: 409
+ * nobody leaves a help chat before it has ended. Once the help request is
+ * ended, every person in the chat can leave it, the moderator who started
+ * it too, though that moderator made the room. An ended help request
+ * never changes again, so it is read before the write and not locked.
+ * The write takes the lock on chat_rooms first (lockChatRoomsForWrite,
+ * src/help/help.queries.js).
  */
 export async function leave(anopod, body) {
   if (!isObject(body) || typeof body.chatRoomId !== 'string') return refuse(400, BAD_SHAPE);
   const chatRoomId = decodeId(body.chatRoomId);
   if (chatRoomId === null || !(await isMember(chatRoomId, anopod.anopodId))) return refuse(404, 'not a member');
   const room = await findRoom(chatRoomId);
+  if (room !== null && room.helpRequestId !== null) {
+    const request = await findHelpRequest(room.helpRequestId);
+    if (request === null || request.status !== 'ended') return refuse(409, 'nobody leaves a help chat before it has ended');
+    await withTransaction(async (client) => {
+      await lockChatRoomsForWrite(client);
+      await deleteMember(client, chatRoomId, anopod.anopodId);
+    });
+    return ok(200, { chatRoomId: toHex(chatRoomId) });
+  }
   if (room !== null && room.creatorAnopodId.equals(anopod.anopodId)) return refuse(409, 'the creator cannot leave');
   if (room !== null && room.type === 'private' && room.listingId !== null) return refuse(409, 'nobody leaves a marketplace chat');
 
@@ -409,7 +438,8 @@ export async function leave(anopod, body) {
  * how many of each the caller has. With `since`, a number a wallet got as
  * `seq` before, the answer holds only what changed after it: a room whose
  * people, picture or listing changed, or for which a trade was recorded
- * (/record-chat-trade), whole, a room with only a new message
+ * (/record-chat-trade), or whose help request was ended (/end-help-chat),
+ * whole, a room with only a new message
  * as { chatRoomId, lastMessage, lastPosition }, and the invites and the
  * join requests written since. Without `since` it holds everything.
  * Since spec section 31 an edit or a delete of a message counts as a new
@@ -437,7 +467,7 @@ export async function listRooms(anopod, body) {
 
   if (since === null) {
     const [rooms, invites, joinRequests] = await Promise.all([
-      listRoomsFor(anopod.anopodId),
+      listRoomsFor(anopod.anopodId, null, env.helpChatKeepDays),
       listInvitesFor(anopod.anopodId),
       listJoinRequestsForCreator(anopod.anopodId),
     ]);
@@ -453,7 +483,7 @@ export async function listRooms(anopod, body) {
     .filter((request) => request.changeSeq > since)
     .map((request) => request.joinRequestId);
   const [whole, newest, invites, joinRequests] = await Promise.all([
-    wholeIds.length === 0 ? [] : listRoomsFor(anopod.anopodId, wholeIds),
+    wholeIds.length === 0 ? [] : listRoomsFor(anopod.anopodId, wholeIds, env.helpChatKeepDays),
     newestIds.length === 0 ? [] : listNewestMessagesFor(anopod.anopodId, newestIds),
     inviteIds.length === 0 ? [] : listInvitesFor(anopod.anopodId, inviteIds),
     joinRequestIds.length === 0 ? [] : listJoinRequestsForCreator(anopod.anopodId, joinRequestIds),
@@ -570,6 +600,16 @@ export async function listRoomMessages(anopod, body) {
  * listing is looked at before the message is written and not in the
  * write's transaction, so a message that is sent in the very moment in
  * which the listing is closed can still be written.
+ *
+ * A help chat whose help request is ended takes no message either: 409
+ * chat closed, the same answer. There the help request is looked at
+ * inside the write's transaction, with its row locked as a share, which
+ * /end-help-chat waits for: a message and an end that arrive together go
+ * one after the other, and no message is written into an ended help
+ * chat. That transaction takes the lock on chat_rooms before the message
+ * is written (lockChatRoomsForWrite, src/help/help.queries.js). A help
+ * chat that the timer of the help chats deletes while a message is on its
+ * way takes none: its room is gone, and the answer is 403 not a member.
  */
 export async function sendMessage(anopod, body) {
   if (!isObject(body) || typeof body.chatRoomId !== 'string' || typeof body.message !== 'string') {
@@ -580,9 +620,22 @@ export async function sendMessage(anopod, body) {
   const message = decodeBase64(body.message, MESSAGE_MAX_BYTES);
   if (message === null) return refuse(400, `message must be base64 of 1 to ${MESSAGE_MAX_BYTES} bytes`);
   if (!(await isMember(chatRoomId, anopod.anopodId))) return refuse(403, 'not a member');
-  if (await isClosedChat(chatRoomId)) return refuse(409, 'chat closed');
+  const room = await roomForMessage(chatRoomId);
+  // The room is gone: the timer of the help chats deleted this help chat after the check above. Nobody is a member of it.
+  if (room === null) return refuse(403, 'not a member');
+  if (room.closed) return refuse(409, 'chat closed');
 
   const messageId = randomId();
+  if (room.helpRequestId !== null) {
+    const written = await withTransaction(async (client) => {
+      const request = await lockHelpRequest(client, room.helpRequestId, 'share');
+      if (request === null || request.status !== 'current') return null;
+      await lockChatRoomsForWrite(client);
+      return insertMessage(client, { messageId, chatRoomId, senderAnopodId: anopod.anopodId, message });
+    });
+    if (written === null) return refuse(409, 'chat closed');
+    return ok(201, { messageId: toHex(messageId), position: written });
+  }
   const position = await withTransaction((client) =>
     insertMessage(client, { messageId, chatRoomId, senderAnopodId: anopod.anopodId, message }),
   );
@@ -658,9 +711,15 @@ export async function recordTrade(anopod, body) {
  */
 async function changeMessage(anopod, chatRoomId, targetMessageId, kind, message) {
   if (!(await isMember(chatRoomId, anopod.anopodId))) return refuse(403, 'not a member');
-  // Off where a chat can end up as evidence: about a listing, an old marketplace room, about an attestor case.
+  // Off where a chat can end up as evidence: about a listing, an old marketplace room, about an attestor case. And off in a help chat, which stays word for word what was said.
   const room = await findRoom(chatRoomId);
-  if (room === null || room.listingId !== null || room.type === 'marketplace' || room.caseId !== null) {
+  if (
+    room === null ||
+    room.listingId !== null ||
+    room.type === 'marketplace' ||
+    room.caseId !== null ||
+    room.helpRequestId !== null
+  ) {
     return refuse(403, EDITS_OFF);
   }
 
@@ -690,8 +749,9 @@ async function changeMessage(anopod, chatRoomId, targetMessageId, kind, message)
  * text's ciphertext base64, with the limits of /send-message (2026-11-24,
  * spec section 31). A member gives a message of their own a new text,
  * until EDIT_MINUTES minutes after it was sent, by the database's clock.
- * Off in a room about a listing, in an old marketplace room and in a room
- * about an attestor case. Answers the new row's id and position.
+ * Off in a room about a listing, in an old marketplace room, in a room
+ * about an attestor case and in a help chat. Answers the new row's id and
+ * position.
  */
 export async function editMessage(anopod, body) {
   if (
@@ -715,7 +775,7 @@ export async function editMessage(anopod, body) {
 /**
  * POST /delete-message. Body { chatRoomId, messageId } (2026-11-24, spec
  * section 31). A member deletes a message of their own, at any time. Off
- * in the same three kinds of room as /edit-message. Answers the new row's
+ * in the same four kinds of room as /edit-message. Answers the new row's
  * id and position.
  */
 export async function deleteMessage(anopod, body) {

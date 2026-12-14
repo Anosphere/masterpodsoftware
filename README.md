@@ -21,11 +21,14 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | Who is in which room, who wrote when and how much, how far each member has read | in the clear | the members of the room |
 | A public room's name, creator, number of members and picture | in the clear | every pod that has finished its setup |
 | Which escrow trade belongs to which marketplace chat | in the clear | the members of that chat |
+| A help request: who asked the moderators for help and when, where it stands, and which moderators started and ended the chat | in the clear, and an ended one for good | the pending and the current ones to every moderator, with how many are pending; a member's own, until it is ended, to that member; an ended one's id, state and member to the people in its chat |
+| Which room is the help chat of which help request | in the clear | the people in that chat; every moderator while the help request is current |
+| Which moderators have a help invite to a help chat, and the room key wrapped for each | the names in the clear, the key as ciphertext that the server cannot open | each moderator is told of its own invite alone, and takes its key when it joins |
 | The stickers: the sets, the tags and the pictures | in the clear, the same for everybody | the lists to every pod that has finished its setup; a picture to anybody |
 | A listing: its side, quantity, currency, country, price, status and owner | in the clear | every pod that has finished its setup |
 | A DAO proposal, and every support and vote with the voter's username, weight and time | in the clear | every pod that has finished its setup |
 | Who vouched for whom | in the clear | nobody |
-| Who is appointed as a moderator or an attestor | in the clear | a pod's role to the pod itself and to anybody who asks by one of its anos accounts; every attestor to the attestors; the attestors on a dispute case to its two parties |
+| Who is appointed as a moderator or an attestor | in the clear | a pod's role to the pod itself and to anybody who asks by one of its anos accounts; every attestor to the attestors; the attestors on a dispute case to its two parties; every moderator to a moderator who starts a help chat |
 | Which pod made which anos account | in the clear | the validators, and anybody else who asks by the account's id, with whether that pod is vouched and its role |
 | An anos account's type and its signed creation | in the clear | the pod itself; the type also to the attestors, by lists of account ids |
 | A pod's notes on its transactions | the ledger's facts in the clear, the private part as ciphertext | the pod itself |
@@ -124,7 +127,7 @@ How a script works, what it refuses and how it ends is told in the comment at th
 | `npm run db:reset` | Drops the database and sets it up again: everything in it is lost. For a development machine. |
 | `npm run make-super-seed -- <id>` | Genesis: makes the pod with this id a super seed. |
 | `npm run appoint -- <id> <role>` | Appoints the pod with this id as `moderator` or `attestor`, or to stake for `validator` or `masterPod`. |
-| `npm run revoke -- <id>` | Ends the pod's appointment; its row stays on record. |
+| `npm run revoke -- <id>` | Ends the pod's appointment; its row stays on record. A moderator is also taken out of the help chats. |
 | `npm run small-selfies -- look` | The one-time job that makes the stored selfies small: `look` writes nothing, `write` in its place writes. |
 | `npm run stickers -- look <folder>` | Puts the stickers of a folder into the database: `look` says what it would write, `write` in its place writes, all or nothing. |
 | `npm run joy-files -- look <folder>` | Puts Joy's three files into the database: `look` says what is new or changed, `write` in its place writes, all or nothing. |
@@ -144,6 +147,8 @@ Every route is a `POST` with a JSON body, except four `GET`s: `GET /` and `GET /
 | recovery | Signed by a recovery pod's current session keys: the same envelope with the case's id in place of the pod's. |
 | moderator | session, and the pod holds a live appointment as a moderator. The stake is not checked here: the keyholders check it. |
 | attestor | session, and the pod holds a live appointment as an attestor. The stake is not checked here: the validators and the keyholders check it. |
+
+A row that names two levels asks for both: `setup and moderator` is a pod that has finished its setup and holds a live appointment as a moderator.
 
 Failing a level: `400` for an envelope of the wrong shape or a nonce of the wrong length, `401` for anything else wrong with the signature or the session, `403 anopod not vouched`, `403 setup not complete`, `403 not a moderator`, `403 not an attestor`. Other errors are `{ error: '<reason>' }` with `400` for a bad shape or value, `403` for a caller who may not do this, `404` for a thing that does not exist, `409` for a conflict with what is already there, `410` for a thing that can no longer be used (a code that ran out), `422` for a picture that the image scanner stopped, `429` for too many in a given time, and `503` for a part of the server that is not set up or cannot reach what it needs.
 
@@ -194,7 +199,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/check-username` | none | Says whether a username follows the rule and is free. |
 | `/get-anopod-id` | none | The id of the anoPod with a username, with no login: the wallet's page for a lost passkey asks it. |
 | `/get-anopod-session-keys` | none | A pod's current session public keys and when they run out, for the keyholders' check of who is asking. |
-| `/check-anopod-status` | session | The caller's own state: vouched, setup, role, what its buckets hold, its business facts, and how many posts are new in its anoBox. |
+| `/check-anopod-status` | session | The caller's own state: vouched, setup, role, buckets, business facts, new posts in its anoBox, and for a moderator how many help requests are pending. |
 | `/get-anopod-profile` | session | A pod's public profile with its selfie. |
 | `/complete-setup` | vouched | Stores the pod's key blobs, its backup code keys, its chat keys and its identity blob, once. |
 
@@ -309,24 +314,36 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | Route | Level | What it does |
 | --- | --- | --- |
 | `/create-chat-room` | setup | Makes a private or a public room, with the creator's own wrapped room key; a private one can be about a listing or an attestor case. |
-| `/invite-to-chat-room` | setup | Invites a pod into a room, with the room key wrapped to it. |
+| `/invite-to-chat-room` | setup | Invites a pod into a room, with the room key wrapped to it; a help chat takes no invite. |
 | `/accept-invite` | setup | The invited pod joins the room and takes its wrapped key. |
 | `/decline-invite` | setup | Drops an invite. |
 | `/request-to-join` | setup | The caller asks to join a public room, or an old marketplace room while its listing is open. |
 | `/approve-join` | setup | The room's creator lets a requester in, with the room key wrapped to it. |
 | `/decline-join` | setup | Drops a request to join. |
-| `/leave-chat-room` | setup | The caller leaves a room; its creator cannot, and nobody can leave a marketplace chat. |
+| `/leave-chat-room` | setup | The caller leaves a room. Not its creator, nobody in a marketplace chat, and nobody in a help chat until it has ended; then its creator too. |
 | `/list-chat-rooms` | setup | The caller's rooms, its open invites and the join requests on its rooms: all of it, or only what changed after a number. |
 | `/list-public-chat-rooms` | setup | The public rooms, those with the most members first, or those whose name holds a word. |
 | `/set-chat-room-picture` | setup | The creator of a public room gives it a picture, which is checked before it is stored. |
 | `/get-chat-room-picture` | setup | A public room's picture, for any pod at this level. |
 | `/list-messages` | setup | A room's messages after a position, or the newest before one, for its members; edits and deletes are rows among them. |
-| `/send-message` | setup | Stores a message of a member, as ciphertext; refused in a marketplace chat whose listing is closed. |
+| `/send-message` | setup | Stores a message of a member, as ciphertext; refused in a marketplace chat whose listing is closed and in a help chat that has ended. |
 | `/record-chat-trade` | setup | The seller of a marketplace chat records that an escrow trade belongs to this chat, before the trade's transfer is sent. |
 | `/edit-message` | setup | A member gives a message of its own a new text, until 15 minutes after it was sent. |
 | `/delete-message` | setup | A member deletes a message of its own. |
 | `/mark-messages-seen` | setup | Records how far the caller has read in a room. |
 | `/get-chat-public-keys` | setup | The chat public keys of up to 50 pods that have finished their setup. |
+
+### help/
+
+| Route | Level | What it does |
+| --- | --- | --- |
+| `/request-help` | setup | The caller asks the moderators for help: its help request is written as pending, unless it has one that is not ended. |
+| `/get-help-request` | setup | The caller's own help request that is not ended; for a current one, who started the chat, when, and the chat. |
+| `/list-help-requests` | moderator | How many help requests are pending and how many current, and the oldest of each, 20 unless the request names a number. |
+| `/list-help-chat-keys` | setup and moderator | The chat public keys of the member who asked and of every other pod on the moderator list, for the start of a help chat. |
+| `/start-help-chat` | setup and moderator | Starts a pending help request's chat: the caller and the member are in it, and every other moderator gets a help invite. |
+| `/join-help-chat` | setup and moderator | The caller, who has a help invite, joins the chat of a current help request. |
+| `/end-help-chat` | moderator | Ends the chat of a current help request: nobody writes in it any more, and the member can ask again. |
 
 ### stickers/
 
@@ -504,15 +521,17 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `notifications` | one event that a pod should hear about; read, never deleted. |
 | `security_images` | one encrypted image of a security bucket, with the id of its bucket key; never changed. |
 | `security_info` | one encrypted text of security bucket two, with the id of its bucket key; never changed. |
-| `chat_rooms` | one chat room: private, public or an old marketplace room; a private one can be about a listing or an attestor case. |
+| `chat_rooms` | one chat room: private, public or an old marketplace room; a private one can be about a listing or an attestor case, or be a help chat. |
 | `chat_room_members` | one member of one room, and how far it has read. |
 | `chat_hpke` | one member's wrapped key of one room. |
 | `chat_room_invites` | one open invite, carrying the wrapped room key. |
 | `chat_room_join_requests` | one open request to join a room. |
-| `chat_room_messages` | one message as ciphertext, or one edit or delete of a message; no row is ever changed or removed. |
+| `chat_room_messages` | one message as ciphertext, or one edit or delete of one; no row is ever changed, and none removed but with an ended help chat. |
 | `chat_room_pictures` | one public room's picture, in the clear. |
 | `chat_room_trades` | one escrow trade of a marketplace chat: the id of the trade's transfer and the chat it belongs to. |
 | `chat_trade_text_cut` | the table's one row: the message position up to which a chat's trade is still found by an id in a message's text. |
+| `help_requests` | one help request of a member to the moderators: who asked, where it stands, who started and ended its chat; never deleted. |
+| `help_invites` | one moderator's help invite to one help chat: the room key wrapped for it, until it joins, the chat ends or it is revoked. |
 | `sticker_sets` | one set of stickers, with its place in the row of sets. |
 | `stickers` | one sticker: its set, its number, its place in the set and its picture. |
 | `sticker_tags` | one tag of one sticker: a word that brings the sticker up while a person types. |
@@ -589,7 +608,7 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | --- | --- | --- |
 | `NODE_ENV` | `development` | Read at the start; nothing in this program acts on it. |
 | `PORT` | `3100` | The port that the server listens on. |
-| `WORKERS` | `0` | How many workers answer the requests. `0`, or not set: one process does everything. A number: a primary process starts that many workers and runs the four timers itself. |
+| `WORKERS` | `0` | How many workers answer the requests. `0`, or not set: one process does everything. A number: a primary process starts that many workers and runs the five timers itself. |
 | `PGHOST` | `127.0.0.1` | The host of PostgreSQL. |
 | `PGPORT` | `5432` | The port of PostgreSQL. |
 | `PGDATABASE` | none: required | The name of the database. |
@@ -661,6 +680,7 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `ANOTOOLS_LARGE_MODEL` | `gpt-6.2-sol` | OpenAI's model that a tool's button asks as the large model; its default is the default of `JOY_OPENAI_MODEL`. |
 | `ANOTOOLS_TOOLS_PER_DAY` | `4` | How many anoTools one pod keeps in any 24 hours: a tool that Joy made in the tool maker counts when its member keeps it. |
 | `ANOTOOLS_TOOLS_PER_POD` | `200` | How many kept anoTools one pod has at the most. |
+| `HELP_CHAT_KEEP_DAYS` | `30` | For how many days of 24 hours an ended help chat can still be read; then the timer of the help chats deletes it. A whole number from 1 to 89,478,485. |
 
 ## Genesis and appointments
 
@@ -685,7 +705,7 @@ inserts the `appointments` row with `appointed_by = 'operator'`, or ends the pod
 
 ```
 src/
-  server.js        starts the server, its workers when the setting WORKERS names a number, and its four timers, and shuts down cleanly
+  server.js        starts the server, its workers when the setting WORKERS names a number, and its five timers, and shuts down cleanly
   app.js           builds the Express app, sets the largest body and mounts the routers
   config/          the settings, read and checked once at the start
   db/              the shared connection pool, and the helper for a transaction
@@ -705,6 +725,7 @@ src/
   notifications/   the two routes of the notifications, and the write of a notification for every other folder
   security/        the two security buckets
   chat/            rooms, invites, join requests, messages, a room's picture, and which trade belongs to which marketplace chat
+  help/            the help requests: a member asks the moderators for help; their list, the start, the join and the end of a help chat, and the timer that deletes an ended one
   pictures/        the image scanner: the call to the redraw server and the call to the AI server
   stickers/        the stickers: the list, a picture, and the rules of a set's name and of a sticker's number
   marketplace/     the listings
@@ -731,7 +752,7 @@ docs/              old papers, frozen: see the last part
 
 Each feature folder has its router (the paths and their levels), its handlers (HTTP in and out only), its service (the checks, in order, which answer `ok(status, body)` or `refuse(status, reason)`) and its queries (the SQL). Every write of more than one row is one transaction through `src/db/transaction.js`.
 
-Four timers run in the process, each once at the start and then every minute: the DAO clock (`src/dao/dao-clock.js`), the alert sender (`src/alerts/alert-sender.js`), the payment clock (`src/site-payments/payment-clock.js`) and the timer of the anoTools (`src/anotools/anotools.timer.js`). With the setting `WORKERS` they run in the primary process alone; a worker runs none of them, and still sends at once a security alert that a request of its own raised. Three files call the validators: `src/dao/validators.client.js` for the DAO stakes, `src/license/fund-payments.client.js` for what an account paid into the fund, and `src/site-payments/confirm.client.js` for whether a transfer is written.
+Five timers run in the process, each once at the start and then every minute: the DAO clock (`src/dao/dao-clock.js`), the alert sender (`src/alerts/alert-sender.js`), the payment clock (`src/site-payments/payment-clock.js`), the timer of the anoTools (`src/anotools/anotools.timer.js`) and the timer of the help chats (`src/help/help.timer.js`). With the setting `WORKERS` they run in the primary process alone; a worker runs none of them, and still sends at once a security alert that a request of its own raised. Three files call the validators: `src/dao/validators.client.js` for the DAO stakes, `src/license/fund-payments.client.js` for what an account paid into the fund, and `src/site-payments/confirm.client.js` for whether a transfer is written.
 
 ## Not built, by decision
 
@@ -742,7 +763,7 @@ A change that builds one of these takes its line out.
 - Inside break-glass moves: notifications to the attestors when moves are filed, and to the person when the case is decided or dismissed; a move filed after a cancel on the ledger; a dismissal with an effect on the ledger; the owner's dispute path, forwarding and a repeat sweep for money that lands in an old account after the move.
 - Several live sessions per pod.
 - Purging pods that never got vouched, and their usernames.
-- Removing a member from a room and rotating the room key.
+- Removing a member from a room, but for a revoked moderator, whom `npm run revoke` takes out of the help chats; rotating a room key.
 - Editing a listing, a profile or a selfie.
 - Push delivery of notifications and messages: the phone polls. Only the security alerts also go to the phone and by email.
 - Generic encrypted object storage, anoSphere, the anos interface.
