@@ -1,5 +1,6 @@
 import { countNewPosts } from '../anobox/anobox.service.js';
 import { findLiveRole } from '../appointments/appointments.queries.js';
+import { countPendingHelpRequests } from '../help/help.queries.js';
 import { find as findChallenge, take as takeChallenge } from '../auth/challenges.queries.js';
 import { insertBusinessPod } from '../business/business-pods.queries.js';
 import { businessFactsOf, businessStatusOf, hasBusinessShape } from '../business/business.service.js';
@@ -344,7 +345,12 @@ export async function checkUsername(body) {
  * counted to 100 at the most: the number on the wallet's menu. A post
  * that the caller moved or deleted counts as seen with every post before
  * it, so the number is exactly how many posts of the anoBox have a
- * running number above the caller's mark.
+ * running number above the caller's mark. helpPending is there for a
+ * moderator alone, and no other caller's answer has the field: how many
+ * help requests are pending, which is how many members wait for a
+ * moderator (src/help/help.service.js). It is the number on the
+ * moderators' menu entry, the same for every moderator; it is read after
+ * the six reads, by a statement that only a moderator's request makes.
  */
 export async function status(anopod) {
   const [vouchCount, seeds, buckets, role, business, anoBoxNew] = await Promise.all([
@@ -355,6 +361,7 @@ export async function status(anopod) {
     businessStatusOf(anopod),
     countNewPosts(anopod),
   ]);
+  const help = role === 'moderator' ? { helpPending: await countPendingHelpRequests() } : {};
   return ok(200, {
     anopodId: toHex(anopod.anopodId),
     vouched: anopod.vouched,
@@ -368,6 +375,7 @@ export async function status(anopod) {
     bucketTwoInfos: buckets.bucketTwoInfos,
     business,
     anoBoxNew,
+    ...help,
   });
 }
 

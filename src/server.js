@@ -8,6 +8,7 @@ import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { startDaoClock, stopDaoClock } from './dao/dao-clock.js';
 import { closePool, query } from './db/pool.js';
+import { startHelpTimer, stopHelpTimer } from './help/help.timer.js';
 import { whoAnswersJoy } from './joy/joy.answer.js';
 import { whetherKeepersAreOn } from './keepers/keepers.service.js';
 import { whetherPicturesAreScanned } from './pictures/scanner.js';
@@ -19,14 +20,14 @@ import { startPaymentClock, stopPaymentClock } from './site-payments/payment-clo
  * (src/config/env.js) and Node.js's cluster module.
  *
  * WORKERS not set, or 0: one process does everything. It answers the
- * requests and runs the four timers.
+ * requests and runs the five timers.
  *
  * WORKERS a number: the process that is started is the primary process. It
  * answers no request. It starts that many workers, each a process of this
  * same file with the settings that the primary process read at its own
  * start, and the cluster module has it hold the port and hand each
  * connection that comes in to a worker, each worker in its turn. It runs
- * the four timers. When a worker has ended, it starts a new one
+ * the five timers. When a worker has ended, it starts a new one
  * WORKER_AGAIN_MS later.
  *
  * A worker answers requests and runs no timer. A security alert that one
@@ -116,6 +117,10 @@ function whenListening() {
   // of one of its tools come within 30 days of their end, and a draft of
   // the tool maker that is 24 hours old is deleted.
   startAnotoolsTimer();
+  // And the timer of the help chats (src/help/help.timer.js): once now,
+  // then every minute, the help chats whose help request was ended more
+  // than HELP_CHAT_KEEP_DAYS days ago are deleted.
+  startHelpTimer();
 }
 
 /** Starts one worker. */
@@ -182,6 +187,7 @@ async function shutdown(signal) {
   stopAlertSender();
   stopPaymentClock();
   stopAnotoolsTimer();
+  stopHelpTimer();
   // One line for a shutdown, from the process that was started first.
   if (!isWorker) console.log(`\n${signal} received, shutting down...`);
 

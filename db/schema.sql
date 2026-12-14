@@ -10,9 +10,9 @@
 -- attestation, marketplace, wallet memory, case chat, seen position,
 -- first key blob, chat change, message edit, Joy search, Joy picture,
 -- notification number, Joy upload, business pods, business license,
--- business sites, anoBox, personal sites and keepers blocks and of the
--- block of the anoTools' script further down. The blocks between the last
--- three of those alter no table.
+-- business sites, anoBox, personal sites and keepers blocks, of the block
+-- of the anoTools' script and of the help block further down. The blocks
+-- between the last four of those alter no table.
 -- After changing this file, rebuild the local database from scratch with
 --
 --   npm run db:reset
@@ -386,7 +386,8 @@ CREATE TABLE IF NOT EXISTS notifications (
                         'siteFollowRequest', 'siteFollowApproved', 'siteFollowRejected',
                         'sitePostCommented', 'siteCommentAnswered',
                         'sitePaymentReceived',
-                        'anotoolEntriesEnding')),
+                        'anotoolEntriesEnding',
+                        'helpChatStarted')),
   reference_id        BYTEA       NOT NULL CHECK (octet_length(reference_id) = 32),
   read_at             TIMESTAMPTZ,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -403,8 +404,8 @@ CREATE OR REPLACE TRIGGER notifications_set_updated_at
 COMMENT ON TABLE  notifications                     IS 'One row per event a pod should hear about, written inside the transaction of the event it reports. Read, never deleted.';
 COMMENT ON COLUMN notifications.notification_number IS 'Random id, 32 raw bytes.';
 COMMENT ON COLUMN notifications.anopod_id           IS 'The pod notified.';
-COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected, or, for the comments of a site''s post (spec section 44), sitePostCommented or siteCommentAnswered, or, for a payment on a business site (spec section 45), sitePaymentReceived, or, for the entries of an anoTool that come within 30 days of their end, anotoolEntriesEnding.';
-COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected), or, for the comments of a site''s post (spec section 44), the post_id of the site_posts row that has new comments (sitePostCommented), or the id of the pod whose site answered a comment (siteCommentAnswered), or, for a payment on a business site (spec section 45), the business pod''s own anopod_id (sitePaymentReceived), or, for the entries of an anoTool that come within 30 days of their end, the tool_id of the anotools row (anotoolEntriesEnding).';
+COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected, or, for the comments of a site''s post (spec section 44), sitePostCommented or siteCommentAnswered, or, for a payment on a business site (spec section 45), sitePaymentReceived, or, for the entries of an anoTool that come within 30 days of their end, anotoolEntriesEnding, or, for a member whose help chat a moderator has started, helpChatStarted.';
+COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected), or, for the comments of a site''s post (spec section 44), the post_id of the site_posts row that has new comments (sitePostCommented), or the id of the pod whose site answered a comment (siteCommentAnswered), or, for a payment on a business site (spec section 45), the business pod''s own anopod_id (sitePaymentReceived), or, for the entries of an anoTool that come within 30 days of their end, the tool_id of the anotools row (anotoolEntriesEnding), or, for a help chat that a moderator has started, the help_request_id of the member''s help_requests row (helpChatStarted).';
 COMMENT ON COLUMN notifications.read_at             IS 'When the phone marked it read; null while unread.';
 COMMENT ON COLUMN notifications.created_at          IS 'When the row was inserted. Set by default, never changed.';
 COMMENT ON COLUMN notifications.updated_at          IS 'When the row last changed. Maintained by the notifications_set_updated_at trigger.';
@@ -483,9 +484,12 @@ CREATE TABLE IF NOT EXISTS chat_rooms (
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   message_seq       BIGINT      NOT NULL DEFAULT 0 CHECK (message_seq >= 0),
   people_seq        BIGINT      NOT NULL DEFAULT 0 CHECK (people_seq >= 0),
+  help_request_id   BYTEA       CHECK (octet_length(help_request_id) = 32),
   CHECK ((type = 'public') = (name IS NOT NULL)),
   CONSTRAINT chat_rooms_case_check CHECK ((case_id IS NULL) = (case_kind IS NULL)
-    AND (case_id IS NULL OR (type = 'private' AND listing_id IS NULL)))
+    AND (case_id IS NULL OR (type = 'private' AND listing_id IS NULL))),
+  CONSTRAINT chat_rooms_help_check CHECK (help_request_id IS NULL
+    OR (type = 'private' AND listing_id IS NULL AND case_id IS NULL))
 );
 CREATE INDEX IF NOT EXISTS chat_rooms_type_created_at_idx ON chat_rooms (type, created_at DESC);
 
@@ -495,9 +499,9 @@ CREATE OR REPLACE TRIGGER chat_rooms_set_updated_at
   WHEN (OLD.* IS DISTINCT FROM NEW.*)
   EXECUTE FUNCTION set_updated_at();
 
-COMMENT ON TABLE  chat_rooms                   IS 'One row per chat room: private (invites only; about a listing when listing_id is set, one such room per person who connects, since 2026-11-06; a case chat when case_id is set, between an attestor and a person on that attestor case, since 2026-11-11), public (browsable by name, join requests) or marketplace (the old one-per-listing rooms, join requests; none made since 2026-11-06, the existing ones stay).';
+COMMENT ON TABLE  chat_rooms                   IS 'One row per chat room: private (invites only; about a listing when listing_id is set, one such room per person who connects, since 2026-11-06; a case chat when case_id is set, between an attestor and a person on that attestor case, since 2026-11-11; a help chat when help_request_id is set, between a member who asked the moderators for help and the moderators, which takes no invite: /start-help-chat and /join-help-chat write its members), public (browsable by name, join requests) or marketplace (the old one-per-listing rooms, join requests; none made since 2026-11-06, the existing ones stay).';
 COMMENT ON COLUMN chat_rooms.chat_room_id      IS 'Random id, 32 raw bytes.';
-COMMENT ON COLUMN chat_rooms.creator_anopod_id IS 'The pod that made the room. It invites, answers join requests and cannot leave.';
+COMMENT ON COLUMN chat_rooms.creator_anopod_id IS 'The pod that made the room. It invites, answers join requests and cannot leave. In a help chat it is the moderator who started the chat: it invites nobody, and it can leave once the help request is ended.';
 COMMENT ON COLUMN chat_rooms.type              IS 'private, public or marketplace.';
 COMMENT ON COLUMN chat_rooms.name              IS 'Plaintext name, 1 to 100 characters, public rooms only; the others have none.';
 COMMENT ON COLUMN chat_rooms.created_at        IS 'When the row was inserted. Set by default, never changed.';
@@ -603,7 +607,7 @@ CREATE TABLE IF NOT EXISTS chat_room_messages (
 );
 CREATE INDEX IF NOT EXISTS chat_room_messages_room_position_idx ON chat_room_messages (chat_room_id, position);
 
-COMMENT ON TABLE  chat_room_messages                  IS 'Messages, ciphertext under the room key, and since spec section 31 the edits and the deletes of a message, each a row of its own (kind, target_message_id). No row is ever updated or deleted. The sender is the verified caller; there is no per-message signature.';
+COMMENT ON TABLE  chat_room_messages                  IS 'Messages, ciphertext under the room key, and since spec section 31 the edits and the deletes of a message, each a row of its own (kind, target_message_id). No row is ever updated. No row is deleted either, but for the rows of a help chat, which the timer of the help chats deletes with their room HELP_CHAT_KEEP_DAYS days after the help request was ended, 30 unless the setting names another number (the help block). The sender is the verified caller; there is no per-message signature.';
 COMMENT ON COLUMN chat_room_messages.message_id       IS 'Random id, 32 raw bytes.';
 COMMENT ON COLUMN chat_room_messages.chat_room_id     IS 'The room.';
 COMMENT ON COLUMN chat_room_messages.sender_anopod_id IS 'The member who sent it.';
@@ -1081,7 +1085,8 @@ COMMENT ON COLUMN attestor_events.created_at IS 'When the row was inserted: the 
 -- siteFollowApproved and siteFollowRejected (spec section 43), and to
 -- sitePostCommented and siteCommentAnswered (spec section 44), and to
 -- sitePaymentReceived (spec section 45), and to anotoolEntriesEnding,
--- which the timer of the anoTools writes.
+-- which the timer of the anoTools writes, and to helpChatStarted, which
+-- /start-help-chat writes.
 -- Idempotent: a
 -- drop-and-add of the check under its one name, as the challenges check
 -- above.
@@ -1102,7 +1107,8 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check
                   'siteFollowRequest', 'siteFollowApproved', 'siteFollowRejected',
                   'sitePostCommented', 'siteCommentAnswered',
                   'sitePaymentReceived',
-                  'anotoolEntriesEnding'));
+                  'anotoolEntriesEnding',
+                  'helpChatStarted'));
 
 
 -- The marketplace block (2026-11-06): chat_rooms.listing_id, the listing a
@@ -1714,17 +1720,19 @@ COMMENT ON COLUMN sticker_tags.created_at IS 'When the row was inserted. Set by 
 -- its next value when a message is written in the room, and since spec
 -- section 31 when an edit or a delete of one is. chat_rooms.people_seq
 -- takes it when a member joins or leaves, an invite to the room is made or
--- answered, the room's picture is set, the room's listing is closed or a
--- trade is recorded for the room.
+-- answered, the room's picture is set, the room's listing is closed, a
+-- trade is recorded for the room or the room's help request is ended.
 -- chat_room_invites.change_seq and chat_room_join_requests.change_seq take
 -- it when the invite or the request is written, and
 -- chat_room_members.seen_seq when that member's seen_position changes.
 -- Triggers set all five, so the triggers also number the writes of a
--- server that still runs the code of before. One statement of the server
--- names one of them in a write: /record-chat-trade gives people_seq its
+-- server that still runs the code of before. Two statements of the server
+-- name one of them in a write: /record-chat-trade gives people_seq its
 -- next value itself, since chat_room_trades has no trigger (the chat trade
--- block at the end says why). The five columns are also inline in the four
--- CREATE TABLEs above, for a fresh database; their comments are here only.
+-- block further down says why), and so does /end-help-chat, since
+-- help_requests has none (the help block at the end). The five columns are
+-- also inline in the four CREATE TABLEs above, for a fresh database; their
+-- comments are here only.
 -- No index: message_seq changes with every message, and nothing looks a
 -- row up by one of the numbers. On its first run the block numbers once
 -- what is there: every open invite, every open join request and every
@@ -1856,9 +1864,9 @@ CREATE OR REPLACE TRIGGER listings_set_listing_rooms_people_seq
   WHEN (OLD.status IS DISTINCT FROM NEW.status)
   EXECUTE FUNCTION set_listing_rooms_people_seq();
 
-COMMENT ON SEQUENCE chat_change_seq IS 'The one counter of the changes of the chat lists (spec section 29). Triggers take its next value into chat_rooms.message_seq and people_seq, chat_room_invites.change_seq, chat_room_join_requests.change_seq and chat_room_members.seen_seq, and /record-chat-trade takes it into chat_rooms.people_seq by a statement of its own. A number is taken when the row is written, a moment before its transaction is committed. No route reads the counter itself.';
+COMMENT ON SEQUENCE chat_change_seq IS 'The one counter of the changes of the chat lists (spec section 29). Triggers take its next value into chat_rooms.message_seq and people_seq, chat_room_invites.change_seq, chat_room_join_requests.change_seq and chat_room_members.seen_seq, and /record-chat-trade and /end-help-chat each take it into chat_rooms.people_seq by a statement of their own. A number is taken when the row is written, a moment before its transaction is committed. No route reads the counter itself.';
 COMMENT ON COLUMN chat_rooms.message_seq               IS 'The counter''s value (chat_change_seq) when a message, or since spec section 31 an edit or a delete of one, was last written in the room (spec section 29); 0 until the first such row after the column was added. Set by the chat_room_messages_set_room_message_seq trigger. /list-chat-rooms hands a room''s newest message to a wallet whose `since` is below it.';
-COMMENT ON COLUMN chat_rooms.people_seq                IS 'The counter''s value (chat_change_seq) when the room last changed in another way than by a message: a member joined or left, an invite to it was made or answered, its picture was set, its listing was closed (spec section 29), or a trade was recorded for it (chat_room_trades); 0 until the first such change after the column was added. Set by triggers on chat_room_members, chat_room_invites, chat_room_pictures and listings, and by /record-chat-trade''s own statement. /list-chat-rooms hands the room whole to a wallet whose `since` is below it.';
+COMMENT ON COLUMN chat_rooms.people_seq                IS 'The counter''s value (chat_change_seq) when the room last changed in another way than by a message: a member joined or left, an invite to it was made or answered, its picture was set, its listing was closed (spec section 29), a trade was recorded for it (chat_room_trades), or its help request was ended (help_requests); 0 until the first such change after the column was added. Set by triggers on chat_room_members, chat_room_invites, chat_room_pictures and listings, and by a statement of their own of /record-chat-trade and of /end-help-chat. /list-chat-rooms hands the room whole to a wallet whose `since` is below it.';
 COMMENT ON COLUMN chat_room_invites.change_seq         IS 'The counter''s value (chat_change_seq) when the invite was written (spec section 29). Set by the chat_room_invites_set_change_seq trigger; an invite that was open when the column was added got its number then. /list-chat-rooms hands the invite to a wallet whose `since` is below it.';
 COMMENT ON COLUMN chat_room_join_requests.change_seq   IS 'The counter''s value (chat_change_seq) when the request was written (spec section 29). Set by the chat_room_join_requests_set_change_seq trigger; a request that was open when the column was added got its number then. /list-chat-rooms hands the request to a wallet whose `since` is below it.';
 COMMENT ON COLUMN chat_room_members.seen_seq           IS 'The counter''s value (chat_change_seq) when the member''s seen_position last changed (spec section 29); 0 while seen_position is 0. Set by the chat_room_members_set_seen_seq trigger; a row that held a seen_position when the column was added got its number then. /list-messages hands the member''s position to a wallet whose `seenSince` is below it.';
@@ -1921,8 +1929,10 @@ COMMENT ON COLUMN joy_usage.updated_at         IS 'When the row last changed. Ma
 
 -- The message edit block (2026-11-24, spec section 31): a person edits and
 -- deletes their own chat messages. An edit or a delete is a new row of
--- chat_room_messages, with a position of its own; no row is ever updated
--- or deleted. chat_room_messages.kind says what a row is, edit or delete,
+-- chat_room_messages, with a position of its own; no row is ever updated,
+-- and none is deleted but with its whole room, a help chat that the timer
+-- of the help chats deletes (the help block). chat_room_messages.kind says
+-- what a row is, edit or delete,
 -- and is null on a message. chat_room_messages.target_message_id is the
 -- message an edit or a delete is about, and is null on a message. message
 -- becomes nullable: an edit carries the new text's ciphertext and a delete
@@ -3891,3 +3901,139 @@ COMMENT ON COLUMN anotool_keeps.tool_id   IS 'The tool that was kept: anotools.t
 ALTER TABLE anotools ADD COLUMN IF NOT EXISTS script TEXT NOT NULL DEFAULT '' CHECK (octet_length(script) <= 40000);
 
 COMMENT ON COLUMN anotools.script IS 'The tool''s one script as JavaScript, at most 40,000 bytes; an empty text for a tool that has none. Joy, the wallet''s AI, writes it in the tool maker. This server checks before it is written that it can be read as JavaScript (src/anotools/anotools.check.js), and never runs it. It hands it to the tool''s own pod as it lies here, with the page, and to OpenAI when Joy reads the tool in the tool maker. Running it is the wallet''s, in the frame that shows the tool''s page.';
+
+-- ---------------------------------------------------------------------------
+-- The help block: a member asks the moderators for help, in two new
+-- tables and one new column. The design is in
+-- forclaude/help-button-plan-1.md.
+--
+-- A member whose anoPod is vouched and set up sends a help request, which
+-- holds no word of theirs. The moderators see the help requests that are
+-- pending and the ones that are current. One of them starts the help
+-- chat, a private chat room with the member, and every other moderator
+-- on the moderator list gets a help invite to it. A moderator ends the
+-- chat, and HELP_CHAT_KEEP_DAYS days later, 30 unless the setting names
+-- another number, the timer of the help chats deletes it
+-- (src/help/help.timer.js).
+--
+-- help_requests is one row for each help request: who asked and when,
+-- where it stands, which is pending, then current, then ended, which
+-- moderator started the chat and when, and which moderator ended it and
+-- when. help_requests_started_ended_check ties those four columns to the
+-- status, so no row says current and names no moderator, and
+-- help_requests_not_own_check holds that the member who asked neither
+-- started nor ended the chat. help_requests_one_open allows a member one
+-- row that is not ended. It is an exclusion constraint: a unique index
+-- over the rows that are not ended, which can be declared inside the
+-- table. An ended row is kept for good, as the record of who asked and
+-- which moderators started and ended the chat.
+--
+-- help_invites is one row for each moderator's help invite to one help
+-- chat: the chat's room key, wrapped for that moderator. It is written
+-- when the chat is started, and deleted when that moderator joins the
+-- chat, when the chat is ended, and when that moderator's appointment is
+-- revoked (scripts/revoke.js). It is no row of chat_room_invites: nobody
+-- accepts or declines it, and no notification is written for it.
+--
+-- chat_rooms.help_request_id is the help request that a room is the help
+-- chat of, and null on every other room. It is the only tie between a
+-- help request and its chat, and chat_rooms_help_request_id_key allows a
+-- help request one chat. chat_rooms_help_check holds that a help chat is
+-- a private room about no listing and no attestor case. The column and
+-- the check are also inline in the CREATE TABLE of chat_rooms above, for
+-- a fresh database, the column as the table's last; the index and the
+-- column's comment are here only, after the column exists on a live one.
+--
+-- The notifications check is widened by one kind, helpChatStarted, in
+-- the one drop-and-add above and in the CREATE TABLE.
+--
+-- What the two tables do not have, and why: no index by a statement of
+-- its own, no trigger and no updated_at. Each of those would make this
+-- file lock the table against writers at every update. Their indexes are
+-- made with the tables: by the primary keys, and by the exclusion
+-- constraint, whose index holds the rows that are not ended by the
+-- member who asked. Every read of the pending and the current help
+-- requests goes through that index.
+--
+-- The locks. Four requests lock the help request's row before anything
+-- else: /start-help-chat and /end-help-chat for an update, and
+-- /join-help-chat and /send-message in a help chat as a share. So for
+-- one help request a start, a join, an end and a message come one after
+-- the other where they have to: no message is written after the end, and
+-- nobody joins after it. A run of this file never locks the two tables,
+-- so it never waits for such a lock. After that lock, those transactions
+-- and the timer's take the tables that a run of this file does lock in
+-- this file's own order: appointments, then notifications, then
+-- chat_rooms, then the other chat tables. The triggers of the chat
+-- change block write to chat_rooms after a member row and after a
+-- message. So a transaction that writes one of those, and has no write
+-- to chat_rooms before it, first takes the lock on chat_rooms that an
+-- ordinary write takes (lockChatRoomsForWrite in src/help/help.queries.js):
+-- one that held chat_room_members while it waited for chat_rooms would
+-- hold what a run of this file asks for next, and the two would wait in
+-- a ring. A read of anopods stands after the lock on appointments, which
+-- a run of this file locks whole long before it locks anopods whole. And
+-- a read of a chat table stands after the lock on chat_rooms, or is the
+-- transaction's last statement.
+--
+-- For a later block: an ALTER TABLE of help_requests would lock it
+-- whole, and the transactions above hold a row of it while they wait for
+-- the other tables: the two could wait in a ring.
+--
+-- The code of before this block reads neither of the two tables, and it
+-- names its columns in every statement on chat_rooms, so it runs on a
+-- database that has the block: a room that it makes is no help chat. The
+-- code of this block reads help_requests at every read of a chat list,
+-- so the block goes onto a database before that code runs. Stand-alone:
+-- no foreign keys. Idempotent: IF NOT EXISTS, and a drop-and-add of the
+-- named check under its one name.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS help_requests (
+  help_request_id BYTEA       PRIMARY KEY CHECK (octet_length(help_request_id) = 32),
+  anopod_id       BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  status          TEXT        NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'current', 'ended')),
+  asked_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  started_by      BYTEA       CHECK (octet_length(started_by) = 32),
+  started_at      TIMESTAMPTZ,
+  ended_by        BYTEA       CHECK (octet_length(ended_by) = 32),
+  ended_at        TIMESTAMPTZ,
+  CONSTRAINT help_requests_started_ended_check CHECK (
+    (started_by IS NULL) = (status = 'pending') AND (started_at IS NULL) = (status = 'pending')
+    AND (ended_by IS NULL) = (status <> 'ended') AND (ended_at IS NULL) = (status <> 'ended')),
+  CONSTRAINT help_requests_not_own_check CHECK (
+    started_by IS DISTINCT FROM anopod_id AND ended_by IS DISTINCT FROM anopod_id),
+  CONSTRAINT help_requests_one_open EXCLUDE USING btree (anopod_id WITH =) WHERE (status <> 'ended')
+);
+
+COMMENT ON TABLE  help_requests                 IS 'The help requests, one row per help request: a member asked the moderators for help. Written by /request-help, by the member''s own pod, as pending. /start-help-chat sets it to current, with the moderator who started the help chat, and /end-help-chat sets it to ended, with the moderator who ended it. It holds no word of the member''s. In the clear: the pending and the current rows are handed to the moderators, a member''s own row that is not ended to that member, and an ended row to nobody but through its chat''s entry of a chat list. A row is never deleted: an ended one is the record of who asked and which moderators started and ended the chat. A member has one row that is not ended (help_requests_one_open). It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN help_requests.help_request_id IS 'Random id, 32 raw bytes, made by this server when the member asks.';
+COMMENT ON COLUMN help_requests.anopod_id       IS 'The member who asked: the session that sent /request-help, never a value of the request.';
+COMMENT ON COLUMN help_requests.status          IS 'pending: the member waits for a moderator. current: a moderator has started the help chat. ended: a moderator has ended it. A row only moves forward, and an ended row is never changed.';
+COMMENT ON COLUMN help_requests.asked_at        IS 'When the member asked. Set when the row is written, never changed. The moderators'' lists are in its order, the oldest first.';
+COMMENT ON COLUMN help_requests.started_by      IS 'The moderator who started the help chat: the session that sent /start-help-chat. Null while the row is pending. Never the member who asked (help_requests_not_own_check).';
+COMMENT ON COLUMN help_requests.started_at      IS 'When the help chat was started; null while the row is pending.';
+COMMENT ON COLUMN help_requests.ended_by        IS 'The moderator who ended the help chat: the session that sent /end-help-chat. Null until the row is ended. Never the member who asked.';
+COMMENT ON COLUMN help_requests.ended_at        IS 'When the help chat was ended; null until then. The timer of the help chats deletes the chat once this moment is HELP_CHAT_KEEP_DAYS days past.';
+
+CREATE TABLE IF NOT EXISTS help_invites (
+  help_request_id BYTEA       NOT NULL CHECK (octet_length(help_request_id) = 32),
+  anopod_id       BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  hpke_key        BYTEA       NOT NULL CHECK (octet_length(hpke_key) BETWEEN 1 AND 4096),
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (help_request_id, anopod_id)
+);
+
+COMMENT ON TABLE  help_invites                 IS 'The help invites, one row per moderator and help chat: the chat''s room key, wrapped for a moderator who was on the moderator list when the chat was started and did not start it. Written by /start-help-chat, in the transaction that makes the chat, one row for every other moderator. /join-help-chat deletes the caller''s row and writes the caller into the chat with its key; /end-help-chat deletes the rows that are left; scripts/revoke.js deletes the rows of a moderator whose appointment it ends. A moderator is told on its own line of /list-help-requests whether it has a row; nobody else is told. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN help_invites.help_request_id IS 'The help request whose chat the invite is to: help_requests.help_request_id.';
+COMMENT ON COLUMN help_invites.anopod_id       IS 'The moderator the room key is wrapped for.';
+COMMENT ON COLUMN help_invites.hpke_key        IS 'The room key wrapped to that moderator''s chat public keys (see chat_hpke.hpke_key), as the wallet of the moderator who started the chat sent it. This server cannot open it.';
+COMMENT ON COLUMN help_invites.created_at      IS 'When the row was written: when the help chat was started. Set by default, never changed.';
+
+ALTER TABLE chat_rooms ADD COLUMN IF NOT EXISTS help_request_id BYTEA CHECK (octet_length(help_request_id) = 32);
+ALTER TABLE chat_rooms DROP CONSTRAINT IF EXISTS chat_rooms_help_check;
+ALTER TABLE chat_rooms ADD CONSTRAINT chat_rooms_help_check
+  CHECK (help_request_id IS NULL OR (type = 'private' AND listing_id IS NULL AND case_id IS NULL));
+CREATE UNIQUE INDEX IF NOT EXISTS chat_rooms_help_request_id_key ON chat_rooms (help_request_id) WHERE help_request_id IS NOT NULL;
+
+COMMENT ON COLUMN chat_rooms.help_request_id IS 'The help request that the room is the help chat of: help_requests.help_request_id, 32 raw bytes. Null on every other room. Set by /start-help-chat when it makes the room, and never changed. A help request has one chat (chat_rooms_help_request_id_key), and a help chat is a private room about no listing and no attestor case (chat_rooms_help_check).';

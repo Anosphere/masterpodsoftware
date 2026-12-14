@@ -11,7 +11,9 @@ import { pool } from '../db/pool.js';
  * The gates in src/auth/require-moderator.js and require-attestor.js read
  * it, and so do the two answers that carry a pod's role (/get-anos-account,
  * /check-anopod-status). Each gate asks for its own role by name, so
- * 'validator' and 'masterPod' open no route.
+ * 'validator' and 'masterPod' open no route. The start of a help chat and
+ * the join of one read the table again inside their transaction, with the
+ * rows locked (src/help/help.queries.js).
  */
 
 /** The pod's live role: 'moderator', 'attestor', 'validator', 'masterPod' or null. */
@@ -64,12 +66,17 @@ export async function insertAppointment(client, anopodId, role, appointedBy) {
 
 /**
  * Ends the pod's live appointment on `client`, if it has one: revoked_at =
- * now(); the row stays. Returns the row count, 1 or 0.
+ * now(); the row stays. Returns the role that it ended, or null for a pod
+ * that held no appointment. The one statement is a write, and it reads
+ * nothing first: a transaction that read the row and wrote it afterwards
+ * could wait in a ring with a run of db/schema.sql, which stops the
+ * writers of appointments a few statements before it locks the table
+ * whole.
  */
 export async function revokeAppointment(client, anopodId) {
-  const { rowCount } = await client.query(
-    'UPDATE appointments SET revoked_at = now() WHERE anopod_id = $1 AND revoked_at IS NULL',
+  const { rows } = await client.query(
+    'UPDATE appointments SET revoked_at = now() WHERE anopod_id = $1 AND revoked_at IS NULL RETURNING role',
     [anopodId],
   );
-  return rowCount;
+  return rows.length === 0 ? null : rows[0].role;
 }
