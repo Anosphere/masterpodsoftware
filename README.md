@@ -400,7 +400,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/add-keeper` | setup | Saves one photo as a keeper: its file comes as bytes in a form upload, and its three sizes are drawn, encrypted to the pod's own key and written to two buckets. |
 | `/list-keepers` | setup | The caller's keepers, the newest first by the day each photo was taken, 30 at a time, each with its encrypted thumbnail. |
 | `/get-keeper` | setup | One size of one of the caller's keepers, encrypted, as it lies in the keeper's file. |
-| `/search-keepers` | setup | A search of the caller's keepers by a typed sentence, which Anthropic translates; "Show more" reads the next rows. |
+| `/search-keepers` | setup | A search of the caller's keepers by a typed sentence, which Anthropic translates; by words, ten keepers an answer, the model's picks first; "Show more" brings ten more. |
 
 ### anotools/
 
