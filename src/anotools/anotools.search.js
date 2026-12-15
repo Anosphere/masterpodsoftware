@@ -7,7 +7,7 @@ import { endianness } from 'node:os';
 import { isDay, searchFields, translatesSearches } from '../keepers/keepers.anthropic.js';
 import { NUMBERS, NUMBERS_BYTES, ROWS_MAX, WORDS_MAX_CHARS, numberWords, readRows } from '../keepers/keepers.servers.js';
 import { scannerIsOn } from '../pictures/scanner.js';
-import { toHex } from '../util/ids.js';
+import { decodeId, toHex } from '../util/ids.js';
 import { isObject } from '../util/is-object.js';
 import { ok, refuse } from '../util/result.js';
 import { BUSY, UNAVAILABLE, openNumbers, outOfTime, photoIn } from './anotools.photos.js';
@@ -41,14 +41,28 @@ import { WRONG_KEY, handedOut, openContent, valueOf, valuesIn } from './anotools
  *      taken.
  *   5. The AI server has its model read, for each of those, the model's
  *      own tags and text about the photo and the entry's own tags and
- *      choices, and the model names the ones that fit.
- *   6. The named entries are answered in the order of step 4, each as a
- *      list's entry is answered.
+ *      choices, and the model names the ones that fit. An entry whose
+ *      photo has no tags and text of the model is not sent to it.
+ *   6. No entry of those is dropped. The entries that the model named
+ *      come first, in the sequence in which it named them, and after
+ *      them the other entries, in the order of step 4. The first ten
+ *      are answered, each as a list's entry is answered.
  *
- * "Show more" does steps 2 to 6 for the next entries of the same order.
- * Haiku is not asked again: the first answer hands the wallet the words
- * and the days, with how far the reading came, and the wallet sends them
- * back.
+ * "Show more" brings the next ten. An answer hands the wallet, as
+ * `search`, the words and the days, how many entries of the order were
+ * looked through (`after`), the ids of the entries that were looked
+ * through and not answered yet, in the sequence in which they are
+ * answered (`rest`), and whether the order has entries that were not
+ * looked through (`unread`). The wallet sends `search` back as it came,
+ * and this server reads the entries of `rest` by their ids. While ten
+ * or more of them are there, it answers the first ten and asks nobody.
+ * When fewer are there and entries are unread, it first does steps 2 to
+ * 6 for the next entries of the order, and those go behind the ones
+ * that wait. Haiku is not asked again, and nothing of a search stays in
+ * this server.
+ *
+ * All of this is a search by words. A sentence that names only a time
+ * has none: the function below says how it is answered.
  *
  * An entry without a photo is never found by a sentence: it has no
  * numbers. The order of the button's row is not used. No photo travels
@@ -70,6 +84,17 @@ const READ_MS = 10_000;
 /** How many rows of a tool are read from the database at a time. */
 const ROWS_AT_A_TIME = 1000;
 
+/** How many entries one answer of a search by words holds. */
+const ANSWER = 10;
+
+/**
+ * How many ids `rest` holds at the most. The order is looked through
+ * only while fewer entries wait than an answer holds, that brings
+ * ROWS_MAX entries at the most, and the answer then takes ANSWER of
+ * them.
+ */
+const REST_MAX = ROWS_MAX - 1;
+
 /** How many of an entry's own tags and choices go into a reading, each of at most this many characters: what the AI server takes of a row. */
 const OWN_TAGS_MAX = 10;
 const OWN_TAG_MAX_CHARS = 40;
@@ -83,7 +108,7 @@ const OWN_TAG_MAX_CHARS = 40;
  * quarter of a token, and every other character as a whole one. A fixed
  * number stands for the AI server's instructions and one for the frame
  * of each row. So a reading can hold fewer than 35 rows, and the next
- * "Show more" goes on where it stopped.
+ * one goes on where it stopped.
  */
 const TEXT_CHARS_IN_A_READING = 400;
 const READING_MAX_TOKENS = 3400;
@@ -144,31 +169,47 @@ function dateOf(today) {
   return daysApart <= 1 ? today : own;
 }
 
-/** What a "Show more" sends back, from its field: the search's fields, or null when the field is not what this server hands out. */
+/**
+ * What a "Show more" sends back, from its field: the search's fields, or
+ * null when the field is not what this server hands out, which is six
+ * keys. `rest` comes back as ids, REST_MAX at the most, each once, and
+ * `unread` as true or false.
+ */
 function fieldsOfSearch(search) {
-  if (!isObject(search) || Object.keys(search).length !== 4) return null;
+  if (!isObject(search) || Object.keys(search).length !== 6) return null;
   const { words, firstDay, lastDay, after } = search;
   if (!isText(words, WORDS_MAX_CHARS) || words !== words.trim()) return null;
   const noDays = firstDay === '' && lastDay === '';
   if (!noDays && (!isDay(firstDay) || !isDay(lastDay) || firstDay > lastDay)) return null;
   if (!Number.isSafeInteger(after) || after < 0) return null;
-  return { words, days: noDays ? null : { first: firstDay, last: lastDay }, after };
+  if (!Array.isArray(search.rest) || search.rest.length > REST_MAX || typeof search.unread !== 'boolean') return null;
+  const ids = search.rest.map(decodeId);
+  if (ids.includes(null)) return null;
+  const rest = ids.map(toHex);
+  if (new Set(rest).size !== rest.length) return null;
+  return { words, days: noDays ? null : { first: firstDay, last: lastDay }, after, rest, unread: search.unread };
 }
 
-/** What the wallet sends back at "Show more": the search's fields, and how many entries of the order are behind it. */
-function searchOf(fields, after) {
-  return { words: fields.words, firstDay: fields.days === null ? '' : fields.days.first, lastDay: fields.days === null ? '' : fields.days.last, after };
+/**
+ * What the wallet sends back at "Show more": the search's fields, how
+ * many entries of the order are behind it, the ids of the entries that
+ * wait (`rest`), and whether entries of the order are unread. A search
+ * that names only a time has no entry that waits: its `rest` is empty,
+ * and its `unread` is true.
+ */
+function searchOf(fields, after, rest, unread) {
+  return { words: fields.words, firstDay: fields.days === null ? '' : fields.days.first, lastDay: fields.days === null ? '' : fields.days.last, after, rest, unread };
 }
 
 /** The fields of a new search: what Haiku made of the sentence, or the sentence as it was typed. Haiku is sent no tag and no value of the tool, and a tag that it names all the same is not looked at. */
 async function fieldsOfSentence(sentence, today, left) {
-  const asTyped = { words: sentence, days: null, after: 0 };
+  const asTyped = { words: sentence, days: null, after: 0, rest: [], unread: true };
   if (!translatesSearches()) return asTyped;
   const translateMs = left(TRANSLATE_MS);
   if (translateMs === 0) return asTyped;
   const found = await searchFields(sentence, [], today, translateMs);
   if (found === null) return asTyped;
-  return { words: found.words, days: found.firstDay === '' ? null : { first: found.firstDay, last: found.lastDay }, after: 0 };
+  return { words: found.words, days: found.firstDay === '' ? null : { first: found.firstDay, last: found.lastDay }, after: 0, rest: [], unread: true };
 }
 
 /** An entry's own tags and choices for a reading: the values of its fields of the kinds tags and choice, in the order of the tool's fields, each once, OWN_TAGS_MAX at the most. One that the AI server would not take in a row is left out. */
@@ -186,7 +227,7 @@ function ownTags(fields, values) {
   return tags;
 }
 
-/** The answer of a search by a sentence, in the form of a find's answer: no count, no sums and no kinds, and `search`, which is null when no entry is left to look through. */
+/** The answer of a search by a sentence, in the form of a find's answer: no count, no sums and no kinds, and `search`, which is null when no entry is left to answer. */
 function answerOf(entries, search) {
   return ok(200, { entries, found: null, sums: {}, kinds: {}, more: search !== null, search });
 }
@@ -201,20 +242,26 @@ function answerOf(entries, search) {
  * what the answer before handed out, unchanged, at "Show more". The
  * body's `offset` and `kinds` are not read.
  *
- * 200 { entries, found, sums, kinds, more, search }: `entries` is the
- * entries that fit, the closest first, each { entryId, savedAt, values,
- * photo }, as a list's entry is answered; `found` is null, and `sums`
- * and `kinds` are empty: a search by a sentence counts nothing; `more`
- * says whether entries are left to look through; and `search` is what
- * "Show more" sends back, { words, firstDay, lastDay, after }, or null
- * when none is left. `entries` can be empty while `more` is true: the
- * model named none of the entries that it read, and more are left.
+ * 200 { entries, found, sums, kinds, more, search }. For a sentence
+ * with words to search by, `entries` is ten entries at the most, each
+ * { entryId, savedAt, values, photo }, as a list's entry is answered:
+ * the entries that the model named first, then the other entries that
+ * were looked through; `found` is null, and `sums` and `kinds` are
+ * empty: a search by a sentence counts nothing; `more` says whether
+ * entries are left to answer; and `search` is what "Show more" sends
+ * back, { words, firstDay, lastDay, after, rest, unread }, or null when
+ * none is left. An answer holds fewer than ten entries while `more` is
+ * true when fewer than ten were looked through for it, or when one of
+ * them ended in that moment. An id of `rest` that names no entry of
+ * the tool, or one that has ended, is passed over.
  *
  * A sentence that names only a time has no words to search by: its
  * answer is the entries with a photo that was taken in those days, the
  * newest first by the day taken, 35 at a time, and neither SigLIP 2 nor
- * the model is asked. A sentence with nothing to search for, no words
- * and no time, is answered with no entry.
+ * the model is asked; its `search` has the same six keys, with nothing
+ * in `rest`, or is null when no entry of those days is left. A sentence
+ * with nothing to search for, no words and no time, is answered with no
+ * entry.
  *
  * The refusals: 400 invalid search, for a `search` that is not what
  * this server hands out; 400 invalid today; 409 wrong tool key when an
@@ -235,6 +282,43 @@ export async function searchBySentence({ tool, key, body, sentence, tests, left 
 
   // Nothing to search for.
   if (fields.words === '' && fields.days === null) return answerOf([], null);
+
+  /** One entry as a list's entry is answered, from its row and what it says. */
+  const handed = (one) => ({ entryId: toHex(one.row.entryId), savedAt: one.row.savedAt.toISOString(), values: handedOut(tool.fields, valuesIn(one.said)), photo: one.row.hasPhoto });
+
+  // The entries that were looked through and not answered yet, in the
+  // sequence in which they are answered: their rows are read by their
+  // ids, inside this tool. An id that names no entry of the tool, or one
+  // that has ended, finds no row and is passed over. A time alone has
+  // none.
+  const waitingRow = new Map();
+  let waiting = [];
+  if (fields.words !== '' && fields.rest.length > 0) {
+    for (const row of await findEntries(tool.toolId, fields.rest.map((id) => Buffer.from(id, 'hex')))) waitingRow.set(toHex(row.entryId), row);
+    waiting = fields.rest.filter((id) => waitingRow.has(id));
+  }
+
+  /**
+   * The answer of a search by words: the first ten of the entries that
+   * wait, each opened with the tool's key. The others go back to the
+   * wallet as `rest`, with how many entries of the order were looked
+   * through and whether entries are unread.
+   */
+  const answerWith = (after, unread) => {
+    const entries = [];
+    for (const id of waiting.slice(0, ANSWER)) {
+      const row = waitingRow.get(id);
+      const said = openContent(key, tool.toolId, row.entryId, row.content);
+      if (said === null) return refuse(409, WRONG_KEY);
+      entries.push(handed({ row, said }));
+    }
+    const rest = waiting.slice(ANSWER);
+    return answerOf(entries, rest.length > 0 || unread ? searchOf(fields, after, rest, unread) : null);
+  };
+
+  // As many entries wait as an answer holds, or the order has no entry
+  // that was not looked through: nobody is asked.
+  if (fields.words !== '' && (waiting.length >= ANSWER || !fields.unread)) return answerWith(fields.after, fields.unread);
 
   // The words' numbers. A time alone has no words, and asks nobody.
   const read = numbersReader();
@@ -291,7 +375,7 @@ export async function searchBySentence({ tool, key, body, sentence, tests, left 
   if (words !== null) order.sort((a, b) => b.closeness - a.closeness || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   else order.sort((a, b) => (a.takenAt < b.takenAt ? 1 : a.takenAt > b.takenAt ? -1 : a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
   const candidates = order.slice(fields.after, fields.after + ROWS_MAX);
-  if (candidates.length === 0) return answerOf([], null);
+  if (candidates.length === 0) return words === null ? answerOf([], null) : answerWith(fields.after, false);
 
   // The candidates, read again by their ids and opened. One that was
   // deleted between the two reads is passed over.
@@ -307,12 +391,11 @@ export async function searchBySentence({ tool, key, body, sentence, tests, left 
     if (said === null) return refuse(409, WRONG_KEY);
     opened.push({ row, said, photo: photoIn(said) });
   }
-  const handed = (one) => ({ entryId: toHex(one.row.entryId), savedAt: one.row.savedAt.toISOString(), values: handedOut(tool.fields, valuesIn(one.said)), photo: true });
 
   // A time alone: the entries of those days as they stand.
   if (words === null) {
     const after = fields.after + candidates.length;
-    return answerOf(opened.filter((one) => one !== null).map(handed), after < order.length ? searchOf(fields, after) : null);
+    return answerOf(opened.filter((one) => one !== null).map(handed), after < order.length ? searchOf(fields, after, [], true) : null);
   }
 
   // The reading: the rows of the candidates, in their order, as many as
@@ -333,14 +416,29 @@ export async function searchBySentence({ tool, key, body, sentence, tests, left 
     behind += 1;
   }
   const after = fields.after + behind;
-  const search = after < order.length ? searchOf(fields, after) : null;
-  if (sent.length === 0) return answerOf([], search);
-  const readMs = left(READ_MS);
-  if (readMs === 0) return outOfTime('read');
-  const answer = await readRows(reading, readMs);
-  if (answer.busy) return refuse(503, BUSY);
-  if (answer.failed) return refuse(503, UNAVAILABLE);
+  let fit = [];
+  if (sent.length > 0) {
+    const readMs = left(READ_MS);
+    if (readMs === 0) return outOfTime('read');
+    const answer = await readRows(reading, readMs);
+    if (answer.busy) return refuse(503, BUSY);
+    if (answer.failed) return refuse(503, UNAVAILABLE);
+    fit = answer.fit;
+  }
 
-  // The named entries, in the order of the rows.
-  return answerOf(sent.filter((one, index) => answer.fit.includes(index + 1)).map(handed), search);
+  // The entries that the model named, in the sequence in which it named
+  // them, then the other entries that were looked through, in their
+  // order: the ones that it did not name, and the ones that were not
+  // sent to it. They go behind the entries that wait. One that waits
+  // already, because the order has moved since it was looked through,
+  // is not taken a second time.
+  const named = fit.map((place) => sent[place - 1]);
+  const others = opened.slice(0, behind).filter((one) => one !== null && !named.includes(one));
+  for (const one of [...named, ...others]) {
+    const id = toHex(one.row.entryId);
+    if (waitingRow.has(id)) continue;
+    waitingRow.set(id, one.row);
+    waiting.push(id);
+  }
+  return answerWith(after, after < order.length);
 }

@@ -1,5 +1,5 @@
 import { endianness } from 'node:os';
-import { toHex } from '../util/ids.js';
+import { decodeId, toHex } from '../util/ids.js';
 import { isObject } from '../util/is-object.js';
 import { ok, refuse } from '../util/result.js';
 import { isDay, searchFields, translatesSearches } from './keepers.anthropic.js';
@@ -29,17 +29,31 @@ import { BUSY, UNAVAILABLE, closedTo, isTag, outOfTime, startClock, withThumbnai
  *      numbers. The first 35 are taken.
  *   5. The AI server has its model read what the rows of those hold, and
  *      the model names the ones that fit.
- *   6. The thumbnails of the named keepers are read from Cloudflare, and
- *      the keepers are answered in the order of step 4.
+ *   6. No keeper that the model read is dropped. The keepers that it
+ *      named come first, in the sequence in which it named them, and
+ *      after them the other keepers that it read, in the order of step
+ *      4. The first ten are answered, each with its thumbnail, which is
+ *      read from Cloudflare.
  *
  * A tag that a search names only moves a keeper to the front: it is
  * never a condition. The days are one: a search that names a time is
  * answered with keepers of that time alone.
  *
- * "Show more" does steps 3 to 6 for the next rows of the same order.
- * Haiku is not asked again: the first answer hands the wallet the words,
- * the days and the tags, with how far the reading came, and the wallet
- * sends them back.
+ * "Show more" brings the next ten. An answer hands the wallet, as
+ * `more`, the words, the days and the tags, how many rows of the order
+ * the model has read (`after`), the ids of the keepers that it has read
+ * and that were not answered yet, in the sequence in which they are
+ * answered (`rest`), and whether the order has rows that it has not
+ * read (`unread`). The wallet sends `more` back as it came, and this
+ * server reads the rows of `rest` by their ids. While ten or more of
+ * them are there, it answers the first ten and asks nobody. When fewer
+ * are there and rows are unread, it first does steps 3 to 6 for the
+ * next rows of the order, and their keepers go behind the ones that
+ * wait. Haiku is not asked again, and nothing of a search stays in this
+ * server.
+ *
+ * All of this is a search by words. A sentence that names only a time
+ * has none: the route's function below says how it is answered.
  */
 
 /**
@@ -65,6 +79,16 @@ const NUMBERS_PAGE = 1000;
 
 /** How far into a pod's order a "Show more" may reach. */
 const AFTER_MAX = 10_000_000;
+
+/** How many keepers one answer of a search by words holds. */
+const ANSWER = 10;
+
+/**
+ * How many ids `rest` holds at the most. A reading is made only while
+ * fewer keepers wait than an answer holds, it brings ROWS_MAX rows at
+ * the most, and the answer then takes ANSWER of them.
+ */
+const REST_MAX = ROWS_MAX - 1;
 
 /**
  * What keeps a reading short enough for the AI server's model, which
@@ -134,21 +158,37 @@ function dateOf(today) {
   return daysApart <= 1 ? today : own;
 }
 
-/** What a "Show more" sends back, from its field: the search's fields, or null when the field is not what this server hands out. */
+/**
+ * What a "Show more" sends back, from its field: the search's fields, or
+ * null when the field is not what this server hands out, which is seven
+ * keys. `rest` comes back as ids, REST_MAX at the most, each once, and
+ * `unread` as true or false.
+ */
 function fieldsOfMore(more) {
-  if (!isObject(more) || Object.keys(more).length !== 5) return null;
+  if (!isObject(more) || Object.keys(more).length !== 7) return null;
   const { words, firstDay, lastDay, tags, after } = more;
   if (!isText(words, WORDS_MAX_CHARS) || words !== words.trim()) return null;
   const noDays = firstDay === '' && lastDay === '';
   if (!noDays && (!isDay(firstDay) || !isDay(lastDay) || firstDay > lastDay)) return null;
   if (!Array.isArray(tags) || tags.length > NAMED_TAGS_MAX || !tags.every(isTag) || new Set(tags).size !== tags.length) return null;
   if (!Number.isInteger(after) || after < 0 || after > AFTER_MAX) return null;
-  return { words, days: noDays ? null : { first: firstDay, last: lastDay }, tags, after };
+  if (!Array.isArray(more.rest) || more.rest.length > REST_MAX || typeof more.unread !== 'boolean') return null;
+  const ids = more.rest.map(decodeId);
+  if (ids.includes(null)) return null;
+  const rest = ids.map(toHex);
+  if (new Set(rest).size !== rest.length) return null;
+  return { words, days: noDays ? null : { first: firstDay, last: lastDay }, tags, after, rest, unread: more.unread };
 }
 
-/** What the wallet sends back at "Show more": the search's fields, and how many rows of the order are behind it. */
-function moreOf(fields, after) {
-  return { words: fields.words, firstDay: fields.days === null ? '' : fields.days.first, lastDay: fields.days === null ? '' : fields.days.last, tags: fields.tags, after };
+/**
+ * What the wallet sends back at "Show more": the search's fields, how
+ * many rows of the order are behind it, the ids of the keepers that wait
+ * (`rest`), and whether rows of the order are unread. A search that
+ * names only a time has no keeper that waits: its `rest` is empty, and
+ * its `unread` is true.
+ */
+function moreOf(fields, after, rest, unread) {
+  return { words: fields.words, firstDay: fields.days === null ? '' : fields.days.first, lastDay: fields.days === null ? '' : fields.days.last, tags: fields.tags, after, rest, unread };
 }
 
 /**
@@ -158,7 +198,7 @@ function moreOf(fields, after) {
  * takes.
  */
 async function fieldsOfSentence(anopod, sentence, today, left) {
-  const asTyped = { words: sentence, days: null, tags: [], after: 0 };
+  const asTyped = { words: sentence, days: null, tags: [], after: 0, rest: [], unread: true };
   if (!translatesSearches()) return asTyped;
   const own = await listOwnTags(anopod.anopodId, TAGS_TO_HAIKU);
   const translateMs = left(TRANSLATE_MS);
@@ -169,7 +209,7 @@ async function fieldsOfSentence(anopod, sentence, today, left) {
   for (const tag of found.tags) {
     if (tags.length < NAMED_TAGS_MAX && own.includes(tag) && !tags.includes(tag)) tags.push(tag);
   }
-  return { words: found.words, days: found.firstDay === '' ? null : { first: found.firstDay, last: found.lastDay }, tags, after: 0 };
+  return { words: found.words, days: found.firstDay === '' ? null : { first: found.firstDay, last: found.lastDay }, tags, after: 0, rest: [], unread: true };
 }
 
 /**
@@ -178,17 +218,22 @@ async function fieldsOfSentence(anopod, sentence, today, left) {
  * date, YYYY-MM-DD. Or { more } at "Show more": what the answer before
  * handed out as `more`, unchanged.
  *
- * 200 { keepers, more }: the keepers that fit, in the form of
- * /list-keepers, each { keeperId, takenAt, takenKnown, tags, thumbnail };
- * and `more`, what "Show more" sends back, { words, firstDay, lastDay,
- * tags, after }, or null when no row is left to read. `keepers` can be
- * empty while `more` is not: the model named none of the rows it read,
- * and more rows are left.
+ * 200 { keepers, more }. For a sentence with words to search by,
+ * `keepers` is ten keepers at the most, in the form of /list-keepers,
+ * each { keeperId, takenAt, takenKnown, tags, thumbnail }: the keepers
+ * that the model named first, then the other keepers that it read; and
+ * `more` is what "Show more" sends back, { words, firstDay, lastDay,
+ * tags, after, rest, unread }, or null when no keeper is left to
+ * answer. An answer holds fewer than ten keepers while `more` is not
+ * null only when the reading that it made held fewer than ten rows. An
+ * id of `rest` that names no keeper of the pod is passed over.
  *
  * A sentence that names only a time has no words to search by: its
  * answer is the keepers of those days, the newest first, 35 at a time,
- * and neither SigLIP 2 nor the model is asked. A sentence with nothing
- * to search for, no words and no time, is answered with no keeper.
+ * and neither SigLIP 2 nor the model is asked; its `more` has the same
+ * seven keys, with nothing in `rest`, or is null when no keeper of
+ * those days is left. A sentence with nothing to search for, no words
+ * and no time, is answered with no keeper.
  *
  * The refusals: 503 keepers are off; 403 not for a business pod; 400
  * invalid sentence, invalid today, invalid more; 503 keepers busy when
@@ -223,8 +268,38 @@ export async function search(anopod, body) {
     if (page.length > 0 && thumbnailsMs === 0) return outOfTime('the thumbnails');
     const keepers = await withThumbnails(page, thumbnailsMs);
     if (keepers === null) return refuse(503, UNAVAILABLE);
-    return ok(200, { keepers, more: rows.length > ROWS_MAX ? moreOf(fields, fields.after + page.length) : null });
+    return ok(200, { keepers, more: rows.length > ROWS_MAX ? moreOf(fields, fields.after + page.length, [], true) : null });
   }
+
+  // The keepers that the model has read and that were not answered yet,
+  // in the sequence in which they are answered: their rows are read by
+  // their ids, inside this pod. An id that names no keeper of the pod
+  // finds no row and is passed over.
+  const rowById = new Map();
+  let waiting = [];
+  if (fields.rest.length > 0) {
+    for (const row of await findKeepersForReading(anopod.anopodId, fields.rest.map((id) => Buffer.from(id, 'hex')))) rowById.set(toHex(row.keeperId), row);
+    waiting = fields.rest.filter((id) => rowById.has(id));
+  }
+
+  /**
+   * The answer: the first ten of the keepers that wait, each with its
+   * thumbnail. The others go back to the wallet as `rest`, with how many
+   * rows of the order the model has read and whether rows are unread.
+   */
+  const answerWith = async (after, unread) => {
+    const first = waiting.slice(0, ANSWER).map((id) => rowById.get(id));
+    const rest = waiting.slice(ANSWER);
+    const thumbnailsMs = left(THUMBNAILS_MS);
+    if (first.length > 0 && thumbnailsMs === 0) return outOfTime('the thumbnails');
+    const keepers = await withThumbnails(first, thumbnailsMs);
+    if (keepers === null) return refuse(503, UNAVAILABLE);
+    return ok(200, { keepers, more: rest.length > 0 || unread ? moreOf(fields, after, rest, unread) : null });
+  };
+
+  // As many keepers wait as an answer holds, or the order has no row
+  // that the model has not read: nobody is asked.
+  if (waiting.length >= ANSWER || !fields.unread) return answerWith(fields.after, fields.unread);
 
   // The words' numbers.
   const wordsMs = left(WORDS_MS);
@@ -261,7 +336,7 @@ export async function search(anopod, body) {
   }
   order.sort((a, b) => Number(b.tagged) - Number(a.tagged) || b.closeness - a.closeness || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const candidates = order.slice(fields.after, fields.after + ROWS_MAX);
-  if (candidates.length === 0) return ok(200, { keepers: [], more: null });
+  if (candidates.length === 0) return answerWith(fields.after, false);
 
   // The reading: the rows of the candidates, in their order, as many as
   // stay under the estimate. The first row always goes.
@@ -284,12 +359,19 @@ export async function search(anopod, body) {
   if (answer.busy) return refuse(503, BUSY);
   if (answer.failed) return refuse(503, UNAVAILABLE);
 
-  // The named keepers, in the order of the rows, each with its thumbnail.
-  const named = sent.filter((row, index) => answer.fit.includes(index + 1));
-  const thumbnailsMs = left(THUMBNAILS_MS);
-  if (named.length > 0 && thumbnailsMs === 0) return outOfTime('the thumbnails');
-  const keepers = await withThumbnails(named, thumbnailsMs);
-  if (keepers === null) return refuse(503, UNAVAILABLE);
+  // The keepers that the model named, in the sequence in which it named
+  // them, then the other keepers that it read, in the order of the rows.
+  // They go behind the keepers that wait. One that waits already,
+  // because the order has moved since it was read, is not taken a second
+  // time.
+  const named = answer.fit.map((place) => sent[place - 1]);
+  const others = sent.filter((row, index) => !answer.fit.includes(index + 1));
+  for (const row of [...named, ...others]) {
+    const id = toHex(row.keeperId);
+    if (rowById.has(id)) continue;
+    rowById.set(id, row);
+    waiting.push(id);
+  }
   const after = fields.after + sent.length;
-  return ok(200, { keepers, more: after < order.length ? moreOf(fields, after) : null });
+  return answerWith(after, after < order.length);
 }
