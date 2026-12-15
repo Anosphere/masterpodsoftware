@@ -4,15 +4,15 @@ import { isUniqueViolation, withTransaction } from '../db/transaction.js';
 import { lockAnopod } from '../keepers/keepers.queries.js';
 import { decodeId, toHex } from '../util/ids.js';
 import { ok, refuse } from '../util/result.js';
-import { OFF, checkPhoto, dropFile, photosAreOn, sealNumbers, storePhoto } from './anotools.photos.js';
+import { OFF, checkPhoto, checkPhotoFacts, dropFile, photosAreOn, sealNumbers, storePhoto } from './anotools.photos.js';
 import { countEntries, deleteTyped, findEntryHolder, inTransaction, insertEntry, insertPhotoSave, lockTool, photosOfLastDay } from './anotools.queries.js';
 import { checkValues, sealContent, tooLong } from './anotools.values.js';
 
 /**
  * "Save an entry", the anoSkill save_entry: the values of a form's boxes
  * become one row of anotool_entries, encrypted with the tool's key. An
- * entry can hold one photo, which the press carries in the sizes that
- * the tool keeps (anotools.photos.js).
+ * entry can hold one photo, which the press brings as bytes, in a form
+ * upload (anotools.photos.js).
  */
 
 /** What a save is answered when another tool holds an entry with the id that the press carried, and when its tool was deleted while it was on its way. */
@@ -26,9 +26,10 @@ function tooMany(day) {
 
 /**
  * A press of a button of the anoSkill save_entry. `press` is { anopod,
- * tool, settings, key, body, left }: the caller, the tool, the settings
- * of the button's row, the tool's key, the press's body, and the
- * press's clock. Of the row's settings a save takes `form`, the name of
+ * tool, settings, key, body, left, file }: the caller, the tool, the
+ * settings of the button's row, the tool's key, the press's body, the
+ * press's clock, and for a press that came as a form upload its
+ * picture, { bytes, kind }. Of the row's settings a save takes `form`, the name of
  * the button's form, and `keeps_form`, whether that form stays as it is
  * after the press. Of the body this anoSkill takes
  * { entryId, values, photo }:
@@ -38,9 +39,14 @@ function tooMany(day) {
  *            by the field's name, each in the form of its kind
  *            (anotools.values.js); an empty object for a save of a photo
  *            alone
- *   photo    the photo of the form's photo box, when it holds one, in
- *            the form that checkPhoto (anotools.photos.js) says; absent
- *            or null for an entry without a photo
+ *   photo    for a press that came as a form upload, whose part
+ *            `photo` is the photo of the form's photo box: what the
+ *            wallet read from the photo's file, in the form that
+ *            checkPhotoFacts (anotools.photos.js) says. For a press with
+ *            a body as JSON: absent or null for an entry without a
+ *            photo; and from a wallet page that was loaded before the
+ *            upgrade, the photo in the sizes that the tool keeps, in the
+ *            form that checkPhoto says
  *
  * 201 { entryId, savedAt } when the entry is saved; 200 { entryId,
  * savedAt } when this tool has an entry with that id already, which is
@@ -53,13 +59,14 @@ function tooMany(day) {
  *   400 invalid value: <field>  a value that is not of its field's kind
  *   503 photos are off          the press carries a photo, and a tool's
  *                               photos are off
- *   400 invalid photo           the photo is no object with its parts,
- *                               or has not exactly the sizes that the
- *                               tool keeps
+ *   400 invalid photo           the photo is no object with its parts;
+ *                               in a body as JSON also a photo that has
+ *                               not exactly the sizes that the tool
+ *                               keeps
  *   400 invalid thumbnail | medium | original
- *                               a size is no JPEG within its bounds;
- *                               also a size that the redraw server
- *                               could not open
+ *                               in a body as JSON: a size is no JPEG
+ *                               within its bounds; also a size that the
+ *                               redraw server could not open
  *   400 invalid takenAt | takenKnown | place
  *   400 nothing to save         no value at all, and no photo
  *   400 entry too long          the values are over 8,000 bytes as JSON
@@ -70,6 +77,8 @@ function tooMany(day) {
  *                               with `nextAt` and `perDay`
  *   409 tool is full            the tool has ANOTOOLS_ENTRIES_PER_TOOL
  *                               entries that have not ended
+ *   400 photo unreadable        the redraw server could not read the
+ *                               picture of a form upload
  *   503 anotools busy           the AI server's line is full
  *   503 anotools unavailable    the redraw server, the AI server or a
  *                               bucket gave no answer that can be used,
@@ -106,14 +115,21 @@ function tooMany(day) {
  * row deletes the typed words of the row's form too, so that they
  * cannot come back after the entry is saved.
  */
-export async function saveEntry({ anopod, tool, settings, key, body, left }) {
+export async function saveEntry({ anopod, tool, settings, key, body, left, file }) {
   const entryId = decodeId(body.entryId);
   if (entryId === null) return refuse(400, 'invalid entryId');
   const checked = checkValues(tool.fields, body.values);
   if (checked.reason !== undefined) return refuse(400, checked.reason);
   const { values } = checked;
   let photo = null;
-  if (body.photo !== undefined && body.photo !== null) {
+  if (file !== undefined) {
+    // A form upload: the photo came as bytes, and the press's `photo` says what the wallet read from its file.
+    if (!photosAreOn()) return refuse(503, OFF);
+    const held = checkPhotoFacts(body.photo);
+    if (held.reason !== undefined) return refuse(400, held.reason);
+    photo = { file, ...held.facts };
+  } else if (body.photo !== undefined && body.photo !== null) {
+    // A body as JSON: the photo in the sizes that the tool keeps.
     if (!photosAreOn()) return refuse(503, OFF);
     const held = checkPhoto(tool, body.photo);
     if (held.reason !== undefined) return refuse(400, held.reason);

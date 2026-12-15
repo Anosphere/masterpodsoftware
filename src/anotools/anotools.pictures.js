@@ -10,7 +10,7 @@ import { decodeId, randomId, toHex } from '../util/ids.js';
 import { ok, refuse } from '../util/result.js';
 import { readRange } from './anotools.buckets.js';
 import { PICTURE_NAME } from './anotools.layouts.js';
-import { BUSINESS, OFF, ONE_READ_MS, UNAVAILABLE, decodePicture, dropFile, photosAreOn, redrawSizes, writeSizes } from './anotools.photos.js';
+import { BUSINESS, OFF, ONE_READ_MS, UNAVAILABLE, decodePicture, dropFile, photosAreOn, redrawFile, redrawSizes, writeSizes } from './anotools.photos.js';
 import { countPictures, findPictureHolder, findToolForPress, inTransaction, insertPhotoSave, insertPicture, listPictures, lockTool, photosOfLastDay } from './anotools.queries.js';
 
 /**
@@ -21,10 +21,14 @@ import { countPictures, findPictureHolder, findToolForPress, inTransaction, inse
  * pod's wallet what it needs to show a tool's pictures and to open them.
  *
  * A picture goes the way of a tool's photo (anotools.photos.js) but for
- * one step. The wallet sends it in two sizes, each a JPEG in the clear:
- * a small picture (the longer side at 320 pixels at the most) and a
- * picture of 720 pixels. This server has both drawn again by the redraw
- * server, encrypts each redrawn size to the pod's own public key and
+ * one step. The wallet sends it as one picture of 720 pixels that it
+ * drew, as bytes, in the clear, in a form upload
+ * (src/auth/photo-upload.js). This server has the redraw server draw
+ * the picture's two sizes from it, each a fresh JPEG: a small picture
+ * (the longer side at 320 pixels at the most) and a picture of 720
+ * pixels. A wallet page that was loaded before the upgrade sends the
+ * two sizes itself, in a body as JSON, and each of those is drawn
+ * again. This server encrypts each redrawn size to the pod's own public key and
  * writes them as one file, the small picture first, to the tools'
  * bucket at Cloudflare and then to the one at Google. The AI server is
  * not asked: no model writes about a picture of the tool's own. The
@@ -64,13 +68,16 @@ function tooMany(day) {
 
 /**
  * A press of a button of the anoSkill save_picture. `press` is { anopod,
- * tool, settings, body, left }: the caller, the tool, the settings of
- * the button's row, the press's body, and the press's clock. The row's
- * `picture` is the picture's name: 1 to 20 small letters, digits or
- * underscores, the first a letter. Of the body this anoSkill takes
- * { thumbnail, medium }: the small picture and the 720-pixel picture,
- * each a JPEG as base64, the longer side at most 320 and 720 pixels.
- * The press carries no tool's key.
+ * tool, settings, body, left, file }: the caller, the tool, the settings
+ * of the button's row, the press's body, the press's clock, and for a
+ * press that came as a form upload its picture, { bytes, kind }. The
+ * row's `picture` is the picture's name: 1 to 20 small letters, digits
+ * or underscores, the first a letter. The picture is the upload's part
+ * `photo`, and of the body this anoSkill then takes nothing. From a
+ * wallet page that was loaded before the upgrade the body, as JSON,
+ * holds { thumbnail, medium }: the small picture and the 720-pixel
+ * picture, each a JPEG as base64, the longer side at most 320 and 720
+ * pixels. The press carries no tool's key.
  *
  * 201 { name, pictureId, savedAt } when the picture is saved. The
  * tool's picture of that name, when there was one, has ended with it.
@@ -80,14 +87,16 @@ function tooMany(day) {
  *   503 anotools unavailable    the button's row names no picture; with
  *                               one line in the log
  *   400 invalid thumbnail | medium
- *                               a size is no JPEG within its bounds;
- *                               also a size that the redraw server could
- *                               not open
+ *                               in a body as JSON: a size is no JPEG
+ *                               within its bounds; also a size that the
+ *                               redraw server could not open
  *   409 too many pictures       the tool has its 5 pictures and none of
  *                               the row's name
  *   429 too many photos today   the pod saved ANOTOOLS_PHOTOS_PER_DAY
  *                               photos into its tools in the last 24
  *                               hours; with `nextAt` and `perDay`
+ *   400 photo unreadable        the redraw server could not read the
+ *                               picture of a form upload
  *   503 anotools unavailable    the redraw server or a bucket gave no
  *                               answer that can be used, in time
  *   404 tool not found          the tool was deleted while the press was
@@ -104,18 +113,21 @@ function tooMany(day) {
  * When the row is not written, the picture's file is deleted again in
  * both buckets.
  */
-export async function savePicture({ anopod, tool, settings, body, left }) {
+export async function savePicture({ anopod, tool, settings, body, left, file }) {
   if (!photosAreOn()) return refuse(503, OFF);
   const name = typeof settings.picture === 'string' && PICTURE_NAME.test(settings.picture) ? settings.picture : null;
   if (name === null) {
     console.log("anotools: save picture failed: the button's row names no picture");
     return refuse(503, UNAVAILABLE);
   }
+  // A body as JSON brings the two sizes; a form upload brought the one picture as bytes.
   const pictures = [];
-  for (const size of PICTURE_SIZES) {
-    const bytes = decodePicture(body[size.name], size);
-    if (bytes === null) return refuse(400, `invalid ${size.name}`);
-    pictures.push(bytes);
+  if (file === undefined) {
+    for (const size of PICTURE_SIZES) {
+      const bytes = decodePicture(body[size.name], size);
+      if (bytes === null) return refuse(400, `invalid ${size.name}`);
+      pictures.push(bytes);
+    }
   }
 
   // The tool's pictures and the day's photos, once before the slow work. They are asked again below, under the locks.
@@ -125,7 +137,7 @@ export async function savePicture({ anopod, tool, settings, body, left }) {
   if (day.saved >= env.anotools.photosPerDay) return tooMany(day);
 
   // The picture: drawn again, encrypted, and written to Cloudflare and then to Google.
-  const drawn = await redrawSizes(pictures, PICTURE_SIZES, left);
+  const drawn = file === undefined ? await redrawSizes(pictures, PICTURE_SIZES, left) : await redrawFile(file, PICTURE_SIZES, left);
   if (drawn.refusal) return drawn.refusal;
   const pictureId = randomId();
   const fileName = `${toHex(anopod.anopodId)}/${toHex(tool.toolId)}/${toHex(pictureId)}-${randomBytes(8).toString('hex')}`;

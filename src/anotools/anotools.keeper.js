@@ -39,8 +39,8 @@ import { WRONG_KEY, openContent } from './anotools.values.js';
  * the keeper's id, and writes the keeper as /add-keeper does: the file
  * to the keepers' bucket at Cloudflare, then to the keepers' bucket at
  * Google, and last the row. The redraw server and the AI server are not
- * asked again: the sizes were drawn again and described when the entry
- * was saved. The handed keys are written nowhere, and their bytes are
+ * asked again: the sizes were drawn by the redraw server and described
+ * when the entry was saved. The handed keys are written nowhere, and their bytes are
  * written over with zeros when the press is answered.
  *
  * What the keeper's row gets, readable as in every keeper's row: the

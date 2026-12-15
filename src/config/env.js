@@ -484,6 +484,16 @@ export const env = Object.freeze({
   maxImageBytes: optionalInteger('MAX_IMAGE_BYTES', 10_485_760),
   maxImagesPerRequest: optionalInteger('MAX_IMAGES_PER_REQUEST', 5),
 
+  // The largest photo's file that a form upload brings, in bytes
+  // (src/auth/photo-upload.js): a keeper's photo and a photo of an
+  // anoTool, as the phone has it. It is a number of its own, apart from
+  // MAX_IMAGE_BYTES, which is the largest picture inside a body as JSON
+  // and sizes that body's limit. MAX_IMAGE_BYTES also stays the most
+  // bytes of a kept picture that the redraw server hands back for a
+  // photo's file (the picture of 720 pixels has a smaller limit of its
+  // own), and of a question's picture in a form upload.
+  maxPhotoBytes: optionalInteger('MAX_PHOTO_BYTES', 20_971_520),
+
   // The validators that this server asks, a comma-separated list: the five
   // local validators by default, the doormen's URLs on the servers (the
   // wallet's list). A trailing slash is dropped. For the DAO stake list

@@ -7,8 +7,13 @@ import { isObject } from '../util/is-object.js';
  * addresses of its two settings (PICTURE_REDRAW_URL and
  * PICTURE_CHECK_URL), over the private network.
  *
- * The redraw server draws each of a keeper's three sizes again as a fresh
- * JPEG, by the route it has for every picture, /redraw.
+ * The redraw server draws the kept pictures of a photo from the photo's
+ * file, by its route /redraw-sizes: the file goes there as bytes, and one
+ * fresh JPEG for each kept size comes back as bytes (redrawPhoto). A
+ * keeper that a wallet page of before the upgrade sends arrives as three
+ * sizes that the wallet drew: each of those is drawn again as a fresh
+ * JPEG by the route that the redraw server has for every picture,
+ * /redraw (redrawPicture).
  *
  * The AI server has three routes for keepers. /describe-keeper takes the
  * redrawn 720-pixel picture: its model Gemma 4 writes a few tags and a
@@ -45,6 +50,8 @@ const NUMBERS_BASE64 = /^[A-Za-z0-9+/]{6144}$/;
 
 /** The most bytes of an answer that are read: the redraw server's is one picture as base64, the AI server's are a few words, the numbers, or a list of places. */
 const redrawAnswerMaxBytes = () => Math.ceil(env.maxImageBytes / 3) * 4 + 1024;
+/** And of the redraw server's answer with the kept pictures of a photo: each picture at the most bytes of its size, and 4,096 bytes for the lines between them. */
+const photoAnswerMaxBytes = (sizes) => sizes.reduce((sum, size) => sum + size.maxBytes, 0) + 4096;
 const DESCRIBE_ANSWER_MAX_BYTES = 32_768;
 const WORDS_ANSWER_MAX_BYTES = 8192;
 const READ_ANSWER_MAX_BYTES = 1024;
@@ -158,6 +165,82 @@ export async function redrawPicture(bytes, maxSide, maxBytes, timeoutMs) {
   if (redrawn === null) return unavailable('redraw', 'bad shape');
   if (pictureProblem({ contentType: 'image/jpeg', bytes: redrawn }, maxSide) !== null) return unavailable('redraw', 'not a JPEG within the limits');
   return { bytes: redrawn };
+}
+
+/**
+ * Has the redraw server draw the kept pictures of one photo from the
+ * photo's file. `bytes` is the file as it was uploaded, `contentType` its
+ * kind by its own first bytes, and `sizes` the kept sizes, the smallest
+ * first, each with its most pixels a side and its most bytes. One call:
+ * the file goes as the request's body, as bytes, with the sides in the
+ * address, and the answer brings one fresh JPEG for each size, as bytes,
+ * in the format of a form upload (multipart/form-data), each part named
+ * by its side. Returns { pictures }, the fresh JPEGs in the order of the
+ * sizes; { notAPicture: true } when the redraw server could not read the
+ * file as a picture, the one answer that says for certain that the file
+ * is at fault; or { failed: true } for anything else, after one line in
+ * the log. The redraw server is not believed: its answer is read only up
+ * to the length that a right answer can have, it has to hold exactly one
+ * part for each size, and each part is read as an upload is: a JPEG
+ * within its size's pixels and bytes.
+ */
+export async function redrawPhoto(bytes, contentType, sizes, timeoutMs) {
+  const maxBytes = photoAnswerMaxBytes(sizes);
+  let status;
+  let type;
+  let answer;
+  try {
+    const response = await fetch(`${env.scanner.redrawUrl}/redraw-sizes?sides=${sizes.map((size) => size.maxSide).join(',')}`, {
+      method: 'POST',
+      headers: { 'content-type': contentType },
+      body: bytes,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    status = response.status;
+    type = response.headers.get('content-type') ?? '';
+    const pieces = [];
+    let size = 0;
+    if (response.body !== null) {
+      for await (const piece of response.body) {
+        size += piece.length;
+        // Leaving the loop ends the reading: the rest of the answer is not taken.
+        if (size > maxBytes) return unavailable('redraw sizes', 'an answer that is too long');
+        pieces.push(piece);
+      }
+    }
+    answer = Buffer.concat(pieces);
+  } catch (err) {
+    return unavailable('redraw sizes', err.name === 'TimeoutError' ? `no answer in ${timeoutMs} ms` : `no answer (${typeof err.cause?.code === 'string' ? err.cause.code : err.name})`);
+  }
+  if (status === 422) return { notAPicture: true };
+  if (status !== 200) {
+    let body;
+    try {
+      body = JSON.parse(answer.toString('utf8'));
+    } catch {
+      body = undefined;
+    }
+    return unavailable('redraw sizes', told({ status, body }));
+  }
+  // The parts, by Node's own reading of a form upload.
+  let form;
+  try {
+    form = await new Response(answer, { headers: { 'content-type': type } }).formData();
+  } catch {
+    return unavailable('redraw sizes', 'bad shape');
+  }
+  if ([...form.keys()].length !== sizes.length) return unavailable('redraw sizes', 'bad shape');
+  const pictures = [];
+  for (const size of sizes) {
+    const part = form.get(String(size.maxSide));
+    if (!(part instanceof Blob)) return unavailable('redraw sizes', 'bad shape');
+    if (part.size < 1 || part.size > size.maxBytes) return unavailable('redraw sizes', 'not a JPEG within the limits');
+    const jpeg = Buffer.from(await part.arrayBuffer());
+    if (pictureProblem({ contentType: 'image/jpeg', bytes: jpeg }, size.maxSide) !== null) return unavailable('redraw sizes', 'not a JPEG within the limits');
+    pictures.push(jpeg);
+  }
+  return { pictures };
 }
 
 /**
