@@ -36,7 +36,7 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | A message to Joy: the conversation, the opened memory file, a picture sent with it | they pass through in the clear and are stored nowhere | Anthropic or OpenAI, whichever answers; the description of a picture that Joy has made goes to OpenAI; OpenAI also gets a hash of the pod's id with each request |
 | Joy's three files and her shared memory | in the clear, the same for every member | the company that answers |
 | How many messages, tokens, web searches and pictures a pod used with Joy on a day | in the clear, with no text and no picture | nobody |
-| A keeper's photo, in its three sizes | they arrive in the clear, are drawn again, and are then encrypted by this server to the pod's own key; the encrypted file lies at Cloudflare and at Google, and this server keeps no photo | the redraw server and the AI server, which keep nothing; the two companies hold the file, which only the pod opens; the pod itself |
+| A keeper's photo | the photo's file arrives in the clear, as bytes, with the notes that a camera wrote into it; the redraw server draws the three kept sizes from it, which carry none of those notes and which this server then encrypts to the pod's own key; the encrypted file lies at Cloudflare and at Google, and this server keeps no photo and nothing of the file that came. A request as JSON, with three drawings in the place of the file, is taken too, and its drawings are drawn again | the redraw server, which gets the file, and the AI server, which gets the picture of 720 pixels, and which keep nothing; the two companies hold the file, which only the pod opens; the pod itself |
 | What a keeper's row holds: the member's tags, the day and time the photo was taken, the place, the model's tags and text about the photo, and SigLIP 2's numbers | in the clear | the day and the tags to the pod itself; the place, the model's words and the numbers to nobody; at a search the tags and the model's words go to the AI server |
 | A search of a pod's keepers: the sentence that was typed | it passes through in the clear and is stored nowhere | Anthropic, with the pod's own tags and the phone's date; the AI server gets the English words, or the sentence as it was typed |
 | An anoTool, a small app of a member's own: its title, icon, page, fields and buttons with their instructions | in the clear | the pod itself; with each question that a button asks a model, Anthropic or OpenAI gets that button's instruction and, of the fields that its answer fills, the names, labels, kinds and choices |
@@ -44,7 +44,7 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | What an entry of a tool says | it arrives in the clear, in a press that carries the tool's key; this server encrypts it with that key and writes ciphertext, which it cannot open without the key | the pod itself: this server opens it during a press that carries the key |
 | A tool's key | it arrives in a signed press, is used in memory for that press and is written nowhere | nobody |
 | Which tool and which pod an entry belongs to, when it was saved and when it ends | in the clear | nobody |
-| The photo of a tool's entry, in its two or three sizes | they arrive in the clear in a press, are drawn again, and are then encrypted by this server to the pod's own key; the encrypted file lies at Cloudflare and at Google, and this server keeps no photo | the redraw server and the AI server, which keep nothing; the two companies hold the file, which only the pod's wallet can open; the pod itself |
+| The photo of a tool's entry | it arrives in the clear in a press, as bytes: the photo's file for a tool that keeps the full photo, and for every other tool the one drawing of 720 pixels that the wallet sends (this server takes any JPEG, PNG or WebP file within a photo's limits there); the redraw server draws the two or three kept sizes from it, which this server then encrypts to the pod's own key; the encrypted file lies at Cloudflare and at Google, and this server keeps no photo. A press as JSON, with the sizes as drawings, is taken too, and its drawings are drawn again | the redraw server and the AI server, which keep nothing; the two companies hold the file, which only the pod's wallet can open; the pod itself |
 | The day and the place of a tool's photo, the model's tags and text about it, and SigLIP 2's numbers | ciphertext under the tool's key, in the entry's row | at a search by a sentence, the model's words and the entry's tags and choices go to the AI server; nothing else to anybody |
 | A search of a tool's photos by a sentence | it passes through in the clear and is stored nowhere | Anthropic, with the phone's date and nothing that the tool saved; the AI server gets the English words, or the sentence as it was typed |
 | The keys of the sizes of a tool's photo, at "Make it a keeper" | they arrive in a signed press, open that photo's sizes in memory and are written nowhere | nobody |
@@ -58,7 +58,7 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | A description of a new layout, with the tool's title, the names, labels and kinds of its fields, and the names of its boxes, lists and pictures | they pass through in the clear and are stored nowhere | OpenAI, which also gets a hash of the pod's id; the AI server gets those names, and the fields' kinds, with the layout that it checks |
 | What a document says: its title, the boxes' texts, which entries go with it, its copy of the layout, and for a document that stays as it was made its entries' values | it arrives in the clear, in a press that carries the tool's key; this server encrypts it with that key and writes ciphertext | the pod itself; the AI server, during a download, in the clear |
 | A document's entries, their photos and a tool's own pictures, at a download | the entries' values are opened with the tool's key and the 720-pixel sizes with keys that the wallet hands over, in memory, and written nowhere | the AI server, which builds them into the Word file and keeps nothing; the pod itself, inside the file |
-| A picture of a tool's own, at its upload | it arrives in the clear, is drawn again by the redraw server, and is encrypted by this server to the pod's own key; the encrypted file lies at Cloudflare and at Google | the redraw server, which keeps nothing; the two companies hold the file |
+| A picture of a tool's own, at its upload | it arrives in the clear, as bytes: the wallet sends one drawing of 720 pixels, and this server takes any JPEG, PNG or WebP file within a photo's limits; the redraw server draws the two kept sizes from it, and they are encrypted by this server to the pod's own key; the encrypted file lies at Cloudflare and at Google | the redraw server, which keeps nothing; the two companies hold the file |
 | Which tool and which pod a document, a picture and a row of typed words belong to, their moments, a picture's name and file, and a typed row's form name and length | in the clear | nobody |
 | Typed words: what stands in a form of a tool's page, or which entries of a list are ticked, before a button is pressed | bytes that the wallet encrypted with a key that this server is never handed | the pod itself |
 | A message in the tool maker, where a member has Joy make or change a tool: the chat's words and the member's memory file | they pass through in the clear and are stored nowhere | OpenAI, which also gets a hash of the pod's id |
@@ -136,7 +136,7 @@ How a script works, what it refuses and how it ends is told in the comment at th
 
 ## Who may call what
 
-Every route is a `POST` with a JSON body, except four `GET`s: `GET /` and `GET /health`, and the two that each answer a picture. Each route's row in the part "Routes" names its level.
+Every route is a `POST` with a JSON body, except four `GET`s: `GET /` and `GET /health`, and the two that each answer a picture. Two of the `POST`s, `/add-keeper` and `/press-anotool-button`, also take a form upload, for a request that carries a photo (see "The request envelope"). Each route's row in the part "Routes" names its level.
 
 | Level | Meaning |
 | --- | --- |
@@ -150,7 +150,7 @@ Every route is a `POST` with a JSON body, except four `GET`s: `GET /` and `GET /
 
 A row that names two levels asks for both: `setup and moderator` is a pod that has finished its setup and holds a live appointment as a moderator.
 
-Failing a level: `400` for an envelope of the wrong shape or a nonce of the wrong length, `401` for anything else wrong with the signature or the session, `403 anopod not vouched`, `403 setup not complete`, `403 not a moderator`, `403 not an attestor`. Other errors are `{ error: '<reason>' }` with `400` for a bad shape or value, `403` for a caller who may not do this, `404` for a thing that does not exist, `409` for a conflict with what is already there, `410` for a thing that can no longer be used (a code that ran out), `422` for a picture that the image scanner stopped, `429` for too many in a given time, and `503` for a part of the server that is not set up or cannot reach what it needs.
+Failing a level: `400` for an envelope of the wrong shape or a nonce of the wrong length, `401` for anything else wrong with the signature or the session, `403 anopod not vouched`, `403 setup not complete`, `403 not a moderator`, `403 not an attestor`. Other errors are `{ error: '<reason>' }` with `400` for a bad shape or value, `403` for a caller who may not do this, `404` for a thing that does not exist, `409` for a conflict with what is already there, `410` for a thing that can no longer be used (a code that ran out), `413` for a photo of more bytes or more pixels than this server takes, `422` for a picture that the image scanner stopped, `429` for too many in a given time, and `503` for a part of the server that is not set up or cannot reach what it needs.
 
 ### The request envelope
 
@@ -168,6 +168,8 @@ A pod has one live session: the ephemeral P-256 and ML-DSA-87 key pair on its `a
   "signatures": { "ecdsa": "<hex 64>", "mldsa": "<hex 4627>" }
 }
 ```
+
+A request that carries a photo is a form upload (`multipart/form-data`) in the place of the JSON: its first part, `request`, is this envelope as JSON, and its second part, `photo`, the photo's bytes as they are. The envelope's `body` names the photo by `photoBytes`, its number of bytes, and `photoSha256`, the SHA-256 of those bytes as 64 hex characters, so the two signatures cover the photo. `/add-keeper` and `/press-anotool-button` take such a request, and no other route does. The checks below run when the part `photo` begins, and a photo of a request that fails them is not kept: its bytes are thrown away as they come. The answer comes when the whole request has arrived; a body whose type names no boundary between the parts, which no browser sends, is answered at once (`src/auth/photo-upload.js`, with the package `multer`).
 
 Both signatures are over the RFC 8785 canonical bytes of `payload` (`canonicalize` on both ends). `src/auth/require-session.js` checks, in order: the shape, the pod exists, the session has not expired (`EPHEMERAL_KEY_HOURS`), `path` is this route, `timestamp` is within `TIMESTAMP_WINDOW_SECONDS` of the server clock, both signatures verify, and `nonce` is new (`401 replay` otherwise). `body` is the route's own object, an empty object where a route has none. Who is asking always comes from the verified signature, never from the body.
 
@@ -394,8 +396,8 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 
 | Route | Level | What it does |
 | --- | --- | --- |
-| `/list-keeper-tags` | setup | The caller's own tags for its keepers, the most used first, the two limits, and how many keepers it can still save now. |
-| `/add-keeper` | setup | Saves one photo as a keeper: its three sizes are drawn again, encrypted to the pod's own key and written to two buckets. |
+| `/list-keeper-tags` | setup | The caller's own tags for its keepers, the most used first, the limits of keepers and of a photo's file, and how many keepers it can still save now. |
+| `/add-keeper` | setup | Saves one photo as a keeper: its file comes as bytes in a form upload, and its three sizes are drawn, encrypted to the pod's own key and written to two buckets. |
 | `/list-keepers` | setup | The caller's keepers, the newest first by the day each photo was taken, 30 at a time, each with its encrypted thumbnail. |
 | `/get-keeper` | setup | One size of one of the caller's keepers, encrypted, as it lies in the keeper's file. |
 | `/search-keepers` | setup | A search of the caller's keepers by a typed sentence, which Anthropic translates; "Show more" reads the next rows. |
@@ -405,7 +407,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | Route | Level | What it does |
 | --- | --- | --- |
 | `/list-anotools` | setup | The caller's kept anoTools in the order in which they were made, each with its id, title, icon and colour; a draft is left out. |
-| `/get-anotool` | setup | One anoTool of the caller's, whole: its title, icon, colour, two settings, fields, buttons, page and script, and beside it the names of its layouts and its typed words. |
+| `/get-anotool` | setup | One anoTool of the caller's, whole: title, icon, colour, two settings, fields, buttons, page and script; beside it its layouts' names, typed words and a photo's limits. |
 | `/press-anotool-button` | setup | One press of a button of the caller's tool, which runs the button's anoSkill: on entries, a keeper, a document, a layout, a picture, or a question to a model. |
 | `/get-anotool-photos` | setup | One size of the photos of up to 30 entries of the caller's tool, each encrypted, as it lies in the photo's file. |
 | `/get-anotool-photo-heads` | setup | The first 1,601 bytes of each size of the photos of up to 30 entries: the wallet works a size's key out from them. |
@@ -602,7 +604,7 @@ The counters, which are sequences. No route reads one itself.
 
 ## Settings
 
-One env file, `.env`, holds everything that the process needs. `npm start` loads it, `src/config/env.js` reads it once at the start, and a missing or wrong setting stops the start. The checks of a setting and why it is there are in the comment above it in that file. The largest JSON body that the server takes is worked out from `MAX_IMAGES_PER_REQUEST` and `MAX_IMAGE_BYTES` (`src/app.js`).
+One env file, `.env`, holds everything that the process needs. `npm start` loads it, `src/config/env.js` reads it once at the start, and a missing or wrong setting stops the start. The checks of a setting and why it is there are in the comment above it in that file. The largest JSON body that the server takes is worked out from `MAX_IMAGES_PER_REQUEST` and `MAX_IMAGE_BYTES` (`src/app.js`). A photo that travels as bytes in a form upload may have `MAX_PHOTO_BYTES`.
 
 | Setting | Default | What it sets |
 | --- | --- | --- |
@@ -623,6 +625,7 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `ADD_PASSKEY_CHALLENGE_SECONDS` | `600` | How long a challenge for adding a passkey may be used. |
 | `TIMESTAMP_WINDOW_SECONDS` | `120` | How far the time of a signed request may be from the server's clock, each way. |
 | `MAX_IMAGE_BYTES` | `10485760` | The largest image, decoded. |
+| `MAX_PHOTO_BYTES` | `20971520` | The largest photo that travels as bytes in a form upload. The redraw server's setting of this name has the same number. |
 | `MAX_IMAGES_PER_REQUEST` | `5` | How many images one request to a security bucket may carry. |
 | `VALIDATOR_URLS` | `http://localhost:3001` to `3005` | The validators that this server asks, with commas between; three or more. |
 | `DAO_PROPOSE_MIN_VOTES` | `1` | The least DAO votes that a pod needs in the snapshot to post a proposal. |
@@ -713,7 +716,7 @@ src/
   util/            ids, the checks of an image, and the shape of an answer and of a refusal
   middleware/      the answer to an unknown path, and the handler of an error
   health/          the health check
-  auth/            the challenge, the session's signed envelope, the levels, and the check of a passkey
+  auth/            the challenge, the session's signed envelope, the levels, the check of a passkey, and the form upload that carries a photo
   anopods/         a pod: made, unlocked, its status, its profile and its setup
   passkeys/        more than one passkey on a pod, and the signing servers' check of a passkey
   vouching/        finding a pod by its username, asking a seed to vouch, and the seed's answers
@@ -726,7 +729,7 @@ src/
   security/        the two security buckets
   chat/            rooms, invites, join requests, messages, a room's picture, and which trade belongs to which marketplace chat
   help/            the help requests: a member asks the moderators for help; their list, the start, the join and the end of a help chat, and the timer that deletes an ended one
-  pictures/        the image scanner: the call to the redraw server and the call to the AI server
+  pictures/        the image scanner: the call to the redraw server and the call to the AI server; and the checks of a photo's file
   stickers/        the stickers: the list, a picture, and the rules of a set's name and of a sticker's number
   marketplace/     the listings
   anos-accounts/   the anos accounts that a pod made, and the validators' read of one

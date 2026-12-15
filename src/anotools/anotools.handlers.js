@@ -155,10 +155,12 @@ export async function getAnotool(req, res) {
  * POST /press-anotool-button. A press that asks a model, or that has a
  * layout made, and passed its checks is answered as a stream
  * (streamAnswer). Every other press, and every refusal, is answered as
- * JSON with its status.
+ * JSON with its status. A press that came as a form upload brings a
+ * picture as bytes, in req.photo (src/auth/photo-upload.js); a press
+ * with a body as JSON brings none.
  */
 export async function pressAnotoolButton(req, res) {
-  const result = await attempt('/press-anotool-button', () => press(req.anopod, req.body));
+  const result = await attempt('/press-anotool-button', () => press(req.anopod, req.body, req.formUpload ? req.photo : undefined));
   if (result.ok && result.question !== undefined) {
     const { question } = result;
     await streamAnswer(res, (calls) => answerQuestion(question, calls), () => recordQuestion(question));

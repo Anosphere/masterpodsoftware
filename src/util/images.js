@@ -28,6 +28,22 @@ import { isObject } from './is-object.js';
 export const IMAGE_CONTENT_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 /**
+ * The kind of a picture by its own first bytes: one of the three content
+ * types, or null for anything else. A JPEG begins FF D8 FF, a PNG with its
+ * eight signature bytes, and a WebP with "RIFF", four bytes of length and
+ * "WEBP". For a photo's file that a form upload brought as bytes, with no
+ * type that this server goes by (src/pictures/photo-file.js). Nothing
+ * else is read here.
+ */
+export function pictureKind(bytes) {
+  const begins = (at, expected) => bytes.length >= at + expected.length && expected.every((byte, index) => bytes[at + index] === byte);
+  if (begins(0, [0xff, 0xd8, 0xff])) return 'image/jpeg';
+  if (begins(0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
+  if (begins(0, [0x52, 0x49, 0x46, 0x46]) && begins(8, [0x57, 0x45, 0x42, 0x50])) return 'image/webp';
+  return null;
+}
+
+/**
  * Decodes one image object from a request. Returns { contentType, bytes }
  * when the content type is one of the three and the image is base64 of 1 to
  * MAX_IMAGE_BYTES bytes; otherwise { reason }, safe to send back.

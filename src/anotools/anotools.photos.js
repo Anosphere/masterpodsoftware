@@ -4,12 +4,14 @@ import { encryptToAnopodKey } from '../crypto/anopod-key.js';
 import { HEAD_BYTES } from '../crypto/handed-key.js';
 import { decryptWithToolKey, encryptWithToolKey } from '../crypto/tool-key.js';
 // The keepers' own pieces, used as they are: the day and time of a photo
-// as a camera writes them, and the bounds of a photo's three sizes.
-import { SIZES, isTakenAt } from '../keepers/keepers.service.js';
+// as a camera writes them, the bounds of a photo's three sizes, and how
+// long the redraw server gets for the kept pictures of one file.
+import { REDRAW_PHOTO_MS, SIZES, isTakenAt } from '../keepers/keepers.service.js';
 // And the keepers' calls to the redraw server and to the AI server. A
 // line that they write to the log begins "keepers:", also when it is a
 // tool's photo that they were called for.
-import { describeKeeper, redrawPicture } from '../keepers/keepers.servers.js';
+import { describeKeeper, redrawPhoto, redrawPicture } from '../keepers/keepers.servers.js';
+import { UNREADABLE } from '../pictures/photo-file.js';
 import { scannerIsOn } from '../pictures/scanner.js';
 import { decodeId, toHex } from '../util/ids.js';
 import { decodeBase64, pictureProblem } from '../util/images.js';
@@ -24,12 +26,17 @@ import { findEntryFiles, findToolForPress } from './anotools.queries.js';
  * wallet what it needs to show a tool's photos and to open them.
  *
  * An entry can hold one photo. The wallet sends it with the press that
- * saves the entry, in the sizes that the tool keeps, each a JPEG in the
- * clear: a small picture (the longer side at 320 pixels at the most) and
- * a picture of 720 pixels, and for a tool that keeps the full photo also
- * the full photo, at 4,096 pixels at the most. They are a keeper's three
- * sizes, and a tool's photo goes the way of a keeper's (src/keepers/):
- * this server has each size drawn again by the redraw server, has the AI
+ * saves the entry, as bytes, in the clear, in a form upload
+ * (src/auth/photo-upload.js): for a tool that keeps the full photo the
+ * photo's file as the phone has it, and for every other tool one picture
+ * of 720 pixels that the wallet drew, because such a tool keeps nothing
+ * larger. This server has the redraw server draw the sizes that the tool
+ * keeps from that one picture, each a fresh JPEG: a small picture (the
+ * longer side at 320 pixels at the most) and a picture of 720 pixels,
+ * and for a tool that keeps the full photo also the full photo, at 4,096
+ * pixels at the most. They are a keeper's three sizes, and a tool's
+ * photo goes the way of a keeper's (src/keepers/): this server
+ * has the AI
  * server's two models write about the redrawn 720-pixel picture,
  * encrypts each redrawn size to the pod's own public key
  * (src/crypto/anopod-key.js) and joins them into one file, the small
@@ -38,7 +45,10 @@ import { findEntryFiles, findToolForPress } from './anotools.queries.js';
  * rules of the picture check are not asked: no other pod is handed a
  * tool's photo. A company is handed one size of it when the pod itself
  * presses a button that asks a model about a saved photo: Anthropic or
- * OpenAI then gets the photo's 720-pixel picture (anotools.ask.js).
+ * OpenAI then gets the photo's 720-pixel picture (anotools.ask.js). A
+ * wallet page that was loaded before the upgrade sends the sizes
+ * itself, drawn by the wallet, in a body as JSON: each of those is
+ * drawn again by the redraw server, and the rest is the same.
  *
  * What stays of a photo. In the two buckets, the file, which only the
  * pod's wallet can open. In the entry's row, readable: the file's name
@@ -55,10 +65,11 @@ import { findEntryFiles, findToolForPress } from './anotools.queries.js';
  *
  * A picture of a tool's own, such as a logo (anotools.pictures.js), goes
  * the same way in its two sizes, without the AI server: what the two
- * share is here. The check of one size (decodePicture), the redraw of
- * the sizes (redrawSizes), and their encryption and the two writes
- * (writeSizes), which take the picture's id in the place of the entry's
- * id.
+ * share is here. The drawing of the sizes from the one picture of a
+ * form upload (redrawFile); for a body as JSON the check of one size
+ * (decodePicture) and the redraw of the sizes (redrawSizes); and their
+ * encryption and the two writes (writeSizes), which take the picture's
+ * id in the place of the entry's id.
  *
  * A tool's photos are on when the seven settings of the tools' two
  * buckets are there and the image scanner is on, whose two settings name
@@ -93,8 +104,11 @@ const PHOTO_LABEL_BYTES = Buffer.from(PHOTO_LABEL, 'utf8');
 /** The name of the column that holds SigLIP 2's numbers of an entry's photo, as it is bound into their encryption. */
 const NUMBERS = 'numbers';
 
-/** The parts of a photo in a press: the sizes by the names of a keeper's three, and the three facts that the wallet read from the photo's file. */
-const PHOTO_PARTS = ['thumbnail', 'medium', 'original', 'takenAt', 'takenKnown', 'place'];
+/** The three facts that the wallet read from the photo's file: what a press that came as a form upload says of its photo. */
+const PHOTO_FACTS = ['takenAt', 'takenKnown', 'place'];
+
+/** The parts of a photo in a press with a body as JSON: the sizes by the names of a keeper's three, and the three facts. */
+const PHOTO_PARTS = ['thumbnail', 'medium', 'original', ...PHOTO_FACTS];
 
 /** How many entries one request for photos names at the most. */
 const ENTRIES_MAX = 30;
@@ -104,7 +118,9 @@ const ENTRIES_MAX = 30;
  * wait 30 seconds for its answer, so a press gets 25, counted from the
  * moment this server has it, and each call its own limit or what is
  * left of the 25 seconds, whichever is less (the press's clock, `left`).
- * They are the keepers' limits: one size at the redraw server, a photo's
+ * They are the keepers' limits: one size at the redraw server, or a
+ * photo's whole file there, which has the keepers' longer limit
+ * (REDRAW_PHOTO_MS of keepers.service.js); a photo's
  * words and numbers at the AI server, up to 30 small pictures or the
  * heads of some photos read from Cloudflare at the same moment, and one
  * 720-pixel picture or one whole file read from there. A press that
@@ -175,8 +191,36 @@ function decodePlace(value) {
 }
 
 /**
- * The photo that a press carries, held against the tool: { photo }, or
- * { reason }, the words of the refusal. `sent` is the press's `photo`:
+ * What a press that came as a form upload says of its photo: { facts },
+ * or { reason }, the words of the refusal. The photo itself came as
+ * bytes, in the upload's part `photo`. `sent` is the press's `photo`:
+ *
+ *   takenAt     the day and time the photo was taken, as the camera
+ *               wrote them, YYYY-MM-DDTHH:MM:SS with no time zone; the
+ *               phone's own day and time when the file named none
+ *   takenKnown  whether the photo's file named that day and time
+ *   place       { latitude, longitude } when the file named a place;
+ *               absent or null otherwise
+ *
+ * `facts` is { takenAt, takenKnown, place }. The reasons, in the order
+ * of the checks: `invalid photo` when what came is no object or holds
+ * another part; `invalid takenAt`, `invalid takenKnown`, `invalid
+ * place`.
+ */
+export function checkPhotoFacts(sent) {
+  if (!isObject(sent) || !Object.keys(sent).every((name) => PHOTO_FACTS.includes(name))) return { reason: 'invalid photo' };
+  if (!isTakenAt(sent.takenAt)) return { reason: 'invalid takenAt' };
+  if (typeof sent.takenKnown !== 'boolean') return { reason: 'invalid takenKnown' };
+  const place = decodePlace(sent.place);
+  if (place === undefined) return { reason: 'invalid place' };
+  return { facts: { takenAt: sent.takenAt, takenKnown: sent.takenKnown, place } };
+}
+
+/**
+ * The photo that a press with a body as JSON carries, held against the
+ * tool: { photo }, or { reason }, the words of the refusal. A wallet
+ * page that was loaded before the upgrade sends a photo so. `sent` is
+ * the press's `photo`:
  *
  *   thumbnail, medium  the small picture and the 720-pixel picture, each
  *                      a JPEG as base64, the longer side at most 320 and
@@ -231,10 +275,14 @@ export function dropFile(fileName, atGoogle) {
 }
 
 /**
- * Brings the photo of a save into the two buckets. `photo` is what
- * checkPhoto made of the press's photo, `left` is the press's clock.
- * The steps: the sizes go to the redraw server at the same moment, one
- * call each; the redrawn 720-pixel picture goes to the AI server, whose
+ * Brings the photo of a save into the two buckets. `photo` is the photo
+ * of the press and `left` is the press's clock. For a form upload,
+ * `photo` is { file, takenAt, takenKnown, place }, the file as
+ * { bytes, kind }; for a body as JSON it is what checkPhoto made of the
+ * press's photo, with the sizes as `pictures`.
+ * The steps: the redraw server draws the sizes that the tool keeps from
+ * the file, in one call (the sizes of a body as JSON go there at the
+ * same moment, one call each); the redrawn 720-pixel picture goes to the AI server, whose
  * model writes its tags and text and whose second model, SigLIP 2, makes
  * its numbers; each redrawn size is encrypted to the pod's own public
  * key and they are joined into one file, the small picture first; the
@@ -247,8 +295,11 @@ export function dropFile(fileName, atGoogle) {
  * { refusal }, with nothing left in a bucket that this server can take
  * away again:
  *
- *   400 invalid thumbnail | medium | original   the redraw server could
- *                                               not open that size
+ *   400 photo unreadable       the redraw server could not read the
+ *                              file as a picture
+ *   400 invalid thumbnail | medium | original
+ *                              for a body as JSON: the redraw server
+ *                              could not open that size
  *   503 anotools busy          the AI server's line is full
  *   503 anotools unavailable   the redraw server, the AI server or a
  *                              bucket gave no answer that can be used,
@@ -264,7 +315,7 @@ export async function storePhoto({ anopod, tool, entryId, photo, left }) {
   const sizes = sizesOf(tool);
 
   // The redraw server.
-  const drawn = await redrawSizes(photo.pictures, sizes, left);
+  const drawn = photo.file === undefined ? await redrawSizes(photo.pictures, sizes, left) : await redrawFile(photo.file, sizes, left);
   if (drawn.refusal) return { refusal: drawn.refusal };
   const { redrawn } = drawn;
 
@@ -283,8 +334,26 @@ export async function storePhoto({ anopod, tool, entryId, photo, left }) {
 }
 
 /**
+ * Has the redraw server draw the sizes that a tool keeps from the one
+ * picture that a form upload brought: a photo's file, or a picture of
+ * 720 pixels that the wallet drew. `file` is { bytes, kind }, `sizes`
+ * the sizes, the smallest first, and `left` the press's clock. One
+ * call. Returns { redrawn }, the fresh JPEGs in the order of the sizes,
+ * or { refusal }: 400 photo unreadable when the redraw server could not
+ * read the picture; 503 anotools unavailable when it gave no answer
+ * that can be used, in time.
+ */
+export async function redrawFile(file, sizes, left) {
+  const drawn = await redrawPhoto(file.bytes, file.kind, sizes, left(REDRAW_PHOTO_MS));
+  if (drawn.notAPicture) return { refusal: refuse(400, UNREADABLE) };
+  if (drawn.failed) return { refusal: refuse(503, UNAVAILABLE) };
+  return { redrawn: drawn.pictures };
+}
+
+/**
  * Has the redraw server draw the sizes of one photo, or of one picture
- * of a tool's own, again: the sizes at the same moment, one call each.
+ * of a tool's own, again, as a body as JSON brought them: the sizes at
+ * the same moment, one call each.
  * `pictures` are the JPEGs as they came, in the order of `sizes`, and
  * `left` is the press's clock. Returns { redrawn }, the fresh JPEGs in
  * that order, or { refusal }: 400 invalid thumbnail | medium | original

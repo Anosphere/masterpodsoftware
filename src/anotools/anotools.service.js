@@ -1,3 +1,4 @@
+import { env } from '../config/env.js';
 import { decodeBytes } from '../crypto/bytes.js';
 import { TOOL_KEY_BYTES } from '../crypto/tool-key.js';
 import { withTransaction } from '../db/transaction.js';
@@ -5,6 +6,7 @@ import { withTransaction } from '../db/transaction.js';
 import { lockAnopod } from '../keepers/keepers.queries.js';
 // The keepers' own clock of a request, used as it is.
 import { startClock } from '../keepers/keepers.service.js';
+import { PHOTO_MAX_PIXELS, checkPhotoFile } from '../pictures/photo-file.js';
 import { decodeId, toHex } from '../util/ids.js';
 import { ok, refuse } from '../util/result.js';
 import { askLargeModel, askSmallModel } from './anotools.ask.js';
@@ -113,23 +115,26 @@ const PRESS_MS = 25_000;
 
 /**
  * The anoSkills that a press runs, by their names in code, each with
- * its function and with whether it takes the tool's key: an anoSkill
- * that reads or writes what the tool saved does, an entry or a
- * document, and the two that ask a model, the one that has a layout
- * made and the one that saves a picture of the tool's own do not. A
- * button's row can name others, which this server does not run.
+ * its function, with whether it takes the tool's key and with whether
+ * its press can bring a picture. An anoSkill that reads or writes what
+ * the tool saved takes the key, an entry or a document, and the two
+ * that ask a model, the one that has a layout made and the one that
+ * saves a picture of the tool's own do not. A press brings a picture
+ * for four: a save, whose entry can hold a photo, the two that ask a
+ * model, and the save of a picture of the tool's own. A button's row
+ * can name others, which this server does not run.
  */
 const SKILLS = new Map([
-  ['save_entry', { run: saveEntry, takesKey: true }],
-  ['find_entries', { run: findEntriesOf, takesKey: true }],
-  ['change_entries', { run: changeEntries, takesKey: true }],
-  ['make_keeper', { run: makeKeeper, takesKey: true }],
-  ['ask_small_model', { run: askSmallModel, takesKey: false }],
-  ['ask_large_model', { run: askLargeModel, takesKey: false }],
-  ['make_document', { run: makeDocument, takesKey: true }],
-  ['list_documents', { run: listDocumentsOf, takesKey: true }],
-  ['make_layout', { run: makeLayout, takesKey: false }],
-  ['save_picture', { run: savePicture, takesKey: false }],
+  ['save_entry', { run: saveEntry, takesKey: true, takesPicture: true }],
+  ['find_entries', { run: findEntriesOf, takesKey: true, takesPicture: false }],
+  ['change_entries', { run: changeEntries, takesKey: true, takesPicture: false }],
+  ['make_keeper', { run: makeKeeper, takesKey: true, takesPicture: false }],
+  ['ask_small_model', { run: askSmallModel, takesKey: false, takesPicture: true }],
+  ['ask_large_model', { run: askLargeModel, takesKey: false, takesPicture: true }],
+  ['make_document', { run: makeDocument, takesKey: true, takesPicture: false }],
+  ['list_documents', { run: listDocumentsOf, takesKey: true, takesPicture: false }],
+  ['make_layout', { run: makeLayout, takesKey: false, takesPicture: false }],
+  ['save_picture', { run: savePicture, takesKey: false, takesPicture: true }],
 ]);
 
 /**
@@ -215,7 +220,8 @@ export async function list(anopod) {
 
 /**
  * POST /get-anotool (setup). Body { toolId }: a tool of the caller's
- * own. 200 { toolId, tool, layouts, typed }. `tool` is the tool whole,
+ * own. 200 { toolId, tool, layouts, typed, maxPhotoBytes,
+ * maxPhotoPixels }. `tool` is the tool whole,
  * in the form in which it is handed out, an object with ten keys:
  *
  *   title, icon, colour  the tool's name, the name of one of the
@@ -234,7 +240,7 @@ export async function list(anopod) {
  *   script               the tool's one script, as JavaScript; an empty
  *                        text for a tool that has none
  *
- * Beside the tool stand two things that the wallet needs when a tool
+ * Beside the tool stand four things that the wallet needs when a tool
  * opens:
  *
  *   layouts  the names of the tool's layouts, in the order of the
@@ -244,6 +250,11 @@ export async function list(anopod) {
  *            `kind` is form or list, `name` is that form's or list's
  *            name, and `bytes` is what the wallet encrypted, as base64
  *            (anotools.typed.js)
+ *   maxPhotoBytes, maxPhotoPixels
+ *            the most bytes and the most pixels that a photo's file may
+ *            have (MAX_PHOTO_BYTES, and PHOTO_MAX_PIXELS of
+ *            src/pictures/photo-file.js): the wallet refuses a file of
+ *            more bytes before it sends it
  *
  * The pod's draft is handed out as any tool of the pod is: the wallet
  * reads it here to show its try-out.
@@ -266,6 +277,8 @@ export async function get(anopod, body) {
     tool: toolOut(tool, buttons),
     layouts,
     typed: typed.map((row) => ({ kind: row.kind, name: row.name, bytes: row.bytes.toString('base64') })),
+    maxPhotoBytes: env.maxPhotoBytes,
+    maxPhotoPixels: PHOTO_MAX_PIXELS,
   });
 }
 
@@ -280,6 +293,24 @@ export async function get(anopod, body) {
  *            whose anoSkill asks a model, has a layout made or saves a
  *            picture of the tool's own carries none, and what stands
  *            under this name in such a press is not read
+ *
+ * A press that brings a picture is a form upload
+ * (src/auth/photo-upload.js): the signed request in its part `request`,
+ * and the picture, as bytes, in its part `photo`. Its body then also
+ * names the picture, as an /add-keeper names its photo:
+ *
+ *   photoBytes, photoSha256
+ *            the picture's number of bytes and the SHA-256 of its bytes,
+ *            which the part `photo` is held against
+ *            (src/pictures/photo-file.js checkPhotoFile)
+ *
+ * `photo` is the bytes of the part `photo`, null for a form upload that
+ * brought none, and undefined for a press with a body as JSON. The
+ * picture is handed to the anoSkill as `file`, { bytes, kind }, the
+ * kind by the bytes themselves: an anoSkill that takes one says what it
+ * does with it. A wallet page that was loaded before the upgrade sends
+ * a picture inside a body as JSON, in the form that each of those
+ * anoSkills still takes.
  *
  * The button's row names the anoSkill, and the anoSkill's own function
  * says what else the body holds and what is answered: saveEntry
@@ -300,13 +331,20 @@ export async function get(anopod, body) {
  *   404 button not found      the tool has no button of that name
  *   400 anoskill not built    the button's row names an anoSkill that
  *                             this server does not run
+ *   400 invalid photo         a form upload for an anoSkill whose press
+ *                             brings no picture; and the refusals of a
+ *                             form upload's picture, as checkPhotoFile
+ *                             lists them: invalid photoBytes, invalid
+ *                             photoSha256, invalid photo, wrong photo
+ *                             kind, photo unreadable, and 413 photo too
+ *                             large
  *   400 invalid toolKey       for an anoSkill that takes the tool's
  *                             key: the key is not 32 bytes
  *
  * The key's bytes are written over with zeros when the anoSkill has
  * answered or thrown.
  */
-export async function press(anopod, body) {
+export async function press(anopod, body, photo) {
   const left = startClock(PRESS_MS);
   if (anopod.business) return refuse(403, BUSINESS);
   const toolId = decodeId(body.toolId);
@@ -320,11 +358,19 @@ export async function press(anopod, body) {
   if (button === null) return refuse(404, (await findToolForPress(anopod.anopodId, toolId)) === null ? 'tool not found' : 'button not found');
   const skill = SKILLS.get(button.skill);
   if (skill === undefined) return refuse(400, 'anoskill not built');
-  if (!skill.takesKey) return skill.run({ anopod, tool, settings: button.settings, body, left });
+  // The picture of a form upload, held against what the signed request names.
+  let file;
+  if (photo !== undefined) {
+    if (!skill.takesPicture) return refuse(400, 'invalid photo');
+    const checked = checkPhotoFile(photo, body);
+    if (checked.refusal) return checked.refusal;
+    file = { bytes: photo, kind: checked.kind };
+  }
+  if (!skill.takesKey) return skill.run({ anopod, tool, settings: button.settings, body, left, file });
   const key = decodeBytes(body.toolKey, [TOOL_KEY_BYTES]);
   if (key === null) return refuse(400, 'invalid toolKey');
   try {
-    return await skill.run({ anopod, tool, settings: button.settings, key, body, left });
+    return await skill.run({ anopod, tool, settings: button.settings, key, body, left, file });
   } finally {
     key.fill(0);
   }

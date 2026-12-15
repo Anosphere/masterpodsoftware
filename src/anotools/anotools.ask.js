@@ -23,8 +23,11 @@ import { addQuestionTokens, countQuestion, findEntryPhoto } from './anotools.que
  * anotools.models.js.
  *
  * The photo is one of two. A photo that the member just picked travels
- * in the press as the picture itself, a JPEG of 1,568 pixels at the
- * most. A photo that is saved already is named by its entry's id: the
+ * with the press as the picture itself, a JPEG of 1,568 pixels at the
+ * most that the wallet drew: as bytes, in a form upload
+ * (src/auth/photo-upload.js), and from a wallet page that was loaded
+ * before the upgrade as base64 inside a body as JSON. A photo that is
+ * saved already is named by its entry's id: the
  * file of a tool's photo is encrypted to the pod's own key, so the press
  * carries the key of that one photo's 720-pixel picture, which the pod's
  * wallet worked out from the head of that size
@@ -102,8 +105,10 @@ function readBoxes(sent) {
 /**
  * A press of a button of the anoSkill ask_small_model or
  * ask_large_model. `model` is 'small' or 'large', and `press` is
- * { anopod, tool, settings, body, left }: the caller, the tool, the
- * settings of the button's row, the press's body, and the press's clock.
+ * { anopod, tool, settings, body, left, file }: the caller, the tool,
+ * the settings of the button's row, the press's body, the press's
+ * clock, and for a press that came as a form upload its picture,
+ * { bytes, kind }.
  * Of the row's settings a question takes:
  *
  *   instruction  what the model is told to do, as the tool's maker
@@ -120,9 +125,11 @@ function readBoxes(sent) {
  *             box's name: at most 20 boxes, and at most 20,000
  *             characters together. A box that holds nothing but spaces
  *             counts as empty
- *   picture   for a row with a photo: a photo that the member just
+ *   picture   for a row with a photo, from a wallet page that was
+ *             loaded before the upgrade: a photo that the member just
  *             picked, a JPEG as base64, 1,568 pixels wide and high at
- *             the most
+ *             the most. A press that came as a form upload names no
+ *             `picture`: its part `photo` is that JPEG, as bytes
  *   entryId   for a row with a photo: an entry of this tool that has
  *             not ended, whose saved photo goes along in its 720-pixel
  *             size. A press that names an entry is a question about a
@@ -146,8 +153,9 @@ function readBoxes(sent) {
  *                                or more than 20 boxes
  *   400 question too long        the boxes' texts have more than 20,000
  *                                characters together
- *   400 invalid picture          no JPEG as base64 of 1,568 pixels at
- *                                the most
+ *   400 invalid picture          no JPEG of 1,568 pixels at the most
+ *                                and of MAX_IMAGE_BYTES bytes at the
+ *                                most
  *   400 invalid entryId
  *   400 invalid photoKey         not 32 bytes
  *   503 photos are off           the settings of the tools' two buckets
@@ -169,7 +177,7 @@ function readBoxes(sent) {
  *                                `nextAt`, the moment at which the day
  *                                ends, and `perDay`, the number
  */
-async function ask(model, { anopod, tool, settings, body, left }) {
+async function ask(model, { anopod, tool, settings, body, left, file }) {
   if (!modelIsOn(model)) return refuse(503, OFF_WORDS[model]);
   const read = readBoxes(body.values);
   if (read === null) return refuse(400, 'invalid values');
@@ -179,7 +187,11 @@ async function ask(model, { anopod, tool, settings, body, left }) {
   const saved = withPhoto && body.entryId !== undefined && body.entryId !== null;
   if (!saved) {
     let picture = null;
-    if (withPhoto && body.picture !== undefined && body.picture !== null) {
+    if (withPhoto && file !== undefined) {
+      // A form upload brought the picture as bytes.
+      if (file.kind !== 'image/jpeg' || file.bytes.length > env.maxImageBytes || pictureProblem({ contentType: 'image/jpeg', bytes: file.bytes }, PICTURE_MAX_SIDE) !== null) return refuse(400, 'invalid picture');
+      picture = file.bytes;
+    } else if (withPhoto && body.picture !== undefined && body.picture !== null) {
       picture = decodeBase64(body.picture, env.maxImageBytes);
       if (picture === null || pictureProblem({ contentType: 'image/jpeg', bytes: picture }, PICTURE_MAX_SIDE) !== null) return refuse(400, 'invalid picture');
     }

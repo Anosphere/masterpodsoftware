@@ -28,9 +28,9 @@ export async function listKeeperTags(req, res) {
   send(res, await attempt('/list-keeper-tags', () => listTags(req.anopod)));
 }
 
-/** POST /add-keeper */
+/** POST /add-keeper. A form upload brings the photo's file as bytes, in req.photo (src/auth/photo-upload.js); a body as JSON brings none. */
 export async function addKeeper(req, res) {
-  send(res, await attempt('/add-keeper', () => add(req.anopod, req.body)));
+  send(res, await attempt('/add-keeper', () => add(req.anopod, req.body, req.formUpload ? req.photo : undefined)));
 }
 
 /** POST /list-keepers */
