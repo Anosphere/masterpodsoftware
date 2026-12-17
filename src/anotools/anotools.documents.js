@@ -345,7 +345,7 @@ function saidOf(text) {
   return said;
 }
 
-/** The sum of each field of the kind number over these entries, each { values }: { <the field's name>: <the sum> }, a number as text with as many digits after the point as the entry with the most. Amounts are added as whole millionths, never as floating numbers, as a find adds them. */
+/** The sum of each field of the kind number over these entries, each { values }: { <the field's name>: <the sum> }, a number as text with as many digits after the point as the entry with the most. Amounts are added as whole millionths, never as floating numbers, so the sum is the one that PostgreSQL makes for a list of the same entries. */
 function sumsOf(fields, entries) {
   const sums = {};
   for (const field of fields) {

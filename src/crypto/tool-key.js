@@ -9,7 +9,9 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
  * request and writes it nowhere: not to the database, not to a log, not
  * to a disk. So what this file makes cannot be opened from the database,
  * and this server opens it only while a request that carries the key
- * runs.
+ * runs. What it opened of a tool's entries for a list stands readable in
+ * the database until the tool was not used for five minutes
+ * (src/anotools/anotools.readable.js).
  *
  * Of this server's three encryptions it is the one that this server also
  * opens. The other two, hybrid.js and anopod-key.js, encrypt to a public

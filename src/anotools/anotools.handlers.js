@@ -33,8 +33,10 @@ const BEAT_MS = 10_000;
  * of the day, a new layout among them, is told `nextAt`, the moment at
  * which the day ends, and `perDay`, the number. A pod that has kept its
  * tools of 24 hours is told `nextAt`, the moment at which it can keep
- * the next one, and `perDay`, the number. And a pod that has its kept
- * tools in all is told `perPod`, that number.
+ * the next one, and `perDay`, the number. A pod that has its kept
+ * tools in all is told `perPod`, that number. And a pod whose tool is
+ * full is told `megabytes`, how many megabytes of entries a tool holds
+ * at the most.
  */
 function send(res, result) {
   if (!result.ok && result.nextAt !== undefined) {
@@ -45,6 +47,11 @@ function send(res, result) {
   if (!result.ok && result.perPod !== undefined) {
     console.log('failed:', result.reason);
     res.status(result.status).json({ error: result.reason, perPod: result.perPod });
+    return;
+  }
+  if (!result.ok && result.megabytes !== undefined) {
+    console.log('failed:', result.reason);
+    res.status(result.status).json({ error: result.reason, megabytes: result.megabytes });
     return;
   }
   answer(res, result);

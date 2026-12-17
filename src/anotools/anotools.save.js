@@ -5,7 +5,8 @@ import { lockAnopod } from '../keepers/keepers.queries.js';
 import { decodeId, toHex } from '../util/ids.js';
 import { ok, refuse } from '../util/result.js';
 import { OFF, checkPhoto, checkPhotoFacts, dropFile, photosAreOn, sealNumbers, storePhoto } from './anotools.photos.js';
-import { countEntries, deleteTyped, findEntryHolder, inTransaction, insertEntry, insertPhotoSave, lockTool, photosOfLastDay } from './anotools.queries.js';
+import { ROW_BYTES, deleteTyped, findEntryHolder, inTransaction, insertEntry, insertPhotoSave, lockTool, photosOfLastDay, sizeOfEntries } from './anotools.queries.js';
+import { addToCopy, copyFor } from './anotools.readable.js';
 import { checkValues, sealContent, tooLong } from './anotools.values.js';
 
 /**
@@ -18,6 +19,24 @@ import { checkValues, sealContent, tooLong } from './anotools.values.js';
 /** What a save is answered when another tool holds an entry with the id that the press carried, and when its tool was deleted while it was on its way. */
 const ID_TAKEN = 'entry id taken';
 const TOOL_GONE = 'tool not found';
+
+/** One megabyte, in bytes. */
+const MEGABYTE = 1_000_000;
+
+/**
+ * Whether the tool cannot take `more` bytes of entries: its entries that
+ * have not ended would be more than ANOTOOLS_MEGABYTES_PER_TOOL
+ * megabytes with them, each counted as the length of its content and
+ * ROW_BYTES for its row. `more` is counted the same way.
+ */
+export async function isFull(toolId, more, db) {
+  return (await sizeOfEntries(toolId, db)) + more > env.anotools.megabytesPerTool * MEGABYTE;
+}
+
+/** The refusal of a tool that is full: with `megabytes`, how many megabytes of entries a tool holds at the most. */
+export function toolIsFull() {
+  return { ...refuse(409, 'tool is full'), megabytes: env.anotools.megabytesPerTool };
+}
 
 /** The refusal of a pod that has saved its photos of 24 hours: with `nextAt`, the moment at which it can save one more, and `perDay`, the limit. */
 function tooMany(day) {
@@ -75,8 +94,11 @@ function tooMany(day) {
  *                               saved ANOTOOLS_PHOTOS_PER_DAY photos
  *                               into its tools in the last 24 hours;
  *                               with `nextAt` and `perDay`
- *   409 tool is full            the tool has ANOTOOLS_ENTRIES_PER_TOOL
- *                               entries that have not ended
+ *   409 tool is full            the entries of the tool that have not
+ *                               ended would be more than
+ *                               ANOTOOLS_MEGABYTES_PER_TOOL megabytes
+ *                               with this one (isFull); with
+ *                               `megabytes`, that number
  *   400 photo unreadable        the redraw server could not read the
  *                               picture of a form upload
  *   503 anotools busy           the AI server's line is full
@@ -85,26 +107,32 @@ function tooMany(day) {
  *                               in time
  *   404 tool not found          the tool was deleted while the press was
  *                               on its way
+ *   409 wrong tool key          the tool has a readable copy, which was
+ *                               made with another key than the press's;
+ *                               told when the row is written
  *
  * An entry without a photo is written in one transaction, with the
  * tool's row locked: whether the tool is still there, the id and the
- * count are looked at under that lock. Two saves of one tool come one
- * after the other there, so the bound holds for saves that are sent at
- * the same moment too, and a save and the delete of its tool come one
- * after the other, so no entry is written into a tool that is gone.
+ * size of the tool's entries are looked at under that lock. Two saves of
+ * one tool come one after the other there, so the bound holds for saves
+ * that are sent at the same moment too, and a save and the delete of its
+ * tool come one after the other, so no entry is written into a tool that
+ * is gone. When the tool has a readable copy (anotools.readable.js), the
+ * same transaction writes the entry into it. A save makes no copy.
  *
  * An entry with a photo follows the saving of a keeper step by step
  * (src/keepers/keepers.service.js add). The id, the day's photos and the
- * tool's entries are looked at once before the slow work; then the
- * photo is brought into the two buckets (storePhoto); and the row is
- * written last, in one transaction that locks the pod's row and then
- * the tool's row and looks at all three once more. That transaction
- * also writes one row of anotool_photo_saves, from which the day's
- * photos are counted, so that a photo still counts after its entry is
- * deleted. The entry's content then holds the photo's facts beside the
- * values, and SigLIP 2's numbers are encrypted with the tool's key into
- * a column of their own. When the row is not written, the photo's file
- * is deleted again in both buckets.
+ * size of the tool's entries are looked at once before the slow work;
+ * then the photo is brought into the two buckets (storePhoto); and the
+ * row is written last, in one transaction that locks the pod's row and
+ * then the tool's row and looks at all three once more. That transaction
+ * writes into the tool's readable copy as above, and it also writes one
+ * row of anotool_photo_saves, from which the day's photos are counted,
+ * so that a photo still counts after its entry is deleted. The entry's
+ * content then holds the photo's facts beside the values, and SigLIP 2's
+ * numbers are encrypted with the tool's key into a column of their own.
+ * When the row is not written, the photo's file is deleted again in both
+ * buckets.
  *
  * An entry of a tool that keeps one year gets its end one year after
  * the save; an entry of a tool with no end gets none.
@@ -150,8 +178,12 @@ export async function saveEntry({ anopod, tool, settings, key, body, left, file 
         if (!(await lockTool(client, tool.toolId))) return refuse(404, TOOL_GONE);
         const holder = await findEntryHolder(entryId, client);
         if (holder !== null) return answered(holder);
-        if ((await countEntries(tool.toolId, client)) >= env.anotools.entriesPerTool) return refuse(409, 'tool is full');
-        const savedAt = await insertEntry(client, { entryId, toolId: tool.toolId, anopodId: anopod.anopodId, content: sealContent(key, tool.toolId, entryId, { values }), endsAfterOneYear });
+        const content = sealContent(key, tool.toolId, entryId, { values });
+        if (await isFull(tool.toolId, content.length + ROW_BYTES, client)) return toolIsFull();
+        const { copy, refusal } = await copyFor(client, tool.toolId, key);
+        if (refusal) return refusal;
+        const savedAt = await insertEntry(client, { entryId, toolId: tool.toolId, anopodId: anopod.anopodId, content, endsAfterOneYear });
+        if (copy !== null) await addToCopy(client, copy, entryId, { values });
         if (emptied !== null) await deleteTyped(tool.toolId, 'form', emptied, client);
         return ok(201, { entryId: toHex(entryId), savedAt: savedAt.toISOString() });
       });
@@ -163,23 +195,25 @@ export async function saveEntry({ anopod, tool, settings, key, body, left, file 
     }
   }
 
-  // With a photo. The id, the day's photos and the tool's entries, once
-  // before the slow work. They are asked again below, under the locks.
+  // With a photo. The id, the day's photos and the size of the tool's
+  // entries are looked at once before the slow work, with the new entry
+  // counted without the words that the model will write about its photo.
+  // They are asked again below, under the locks.
   const holder = await findEntryHolder(entryId);
   if (holder !== null) return answered(holder);
   const day = await photosOfLastDay(anopod.anopodId, env.anotools.photosPerDay);
   if (day.saved >= env.anotools.photosPerDay) return tooMany(day);
-  if ((await countEntries(tool.toolId)) >= env.anotools.entriesPerTool) return refuse(409, 'tool is full');
+  if (await isFull(tool.toolId, sealContent(key, tool.toolId, entryId, { values }).length + ROW_BYTES)) return toolIsFull();
 
   // The photo: drawn again, described, encrypted, and written to Cloudflare and then to Google.
   const stored = await storePhoto({ anopod, tool, entryId, photo, left });
   if (stored.refusal) return stored.refusal;
 
-  // The row. The slow work can take its seconds, so the tool, the id and
-  // the two counts are read once more here, with the pod's row and then
-  // the tool's row locked: two photos of one pod come one after the
-  // other at the first lock, and two entries of one tool at the second.
-  // The database can have gone away during the slow work, so this
+  // The row. The slow work can take its seconds, so the tool, the id, the
+  // day's photos and the size are read once more here, with the pod's row
+  // and then the tool's row locked: two photos of one pod come one after
+  // the other at the first lock, and two entries of one tool at the
+  // second. The database can have gone away during the slow work, so this
   // transaction's client listens for that (inTransaction).
   const said = { values, photo: { takenAt: photo.takenAt, takenKnown: photo.takenKnown, place: photo.place, gemmaTags: stored.gemmaTags, gemmaText: stored.gemmaText } };
   let outcome;
@@ -191,17 +225,21 @@ export async function saveEntry({ anopod, tool, settings, key, body, left, file 
       if (now !== null) return answered(now);
       const again = await photosOfLastDay(anopod.anopodId, env.anotools.photosPerDay, client);
       if (again.saved >= env.anotools.photosPerDay) return tooMany(again);
-      if ((await countEntries(tool.toolId, client)) >= env.anotools.entriesPerTool) return refuse(409, 'tool is full');
+      const content = sealContent(key, tool.toolId, entryId, said);
+      if (await isFull(tool.toolId, content.length + ROW_BYTES, client)) return toolIsFull();
+      const { copy, refusal } = await copyFor(client, tool.toolId, key);
+      if (refusal) return refusal;
       const savedAt = await insertEntry(client, {
         entryId,
         toolId: tool.toolId,
         anopodId: anopod.anopodId,
-        content: sealContent(key, tool.toolId, entryId, said),
+        content,
         endsAfterOneYear,
         numbers: sealNumbers(key, tool.toolId, entryId, stored.numbers),
         fileName: stored.fileName,
         sizeBytes: stored.sizeBytes,
       });
+      if (copy !== null) await addToCopy(client, copy, entryId, said);
       await insertPhotoSave(client, anopod.anopodId, entryId);
       if (emptied !== null) await deleteTyped(tool.toolId, 'form', emptied, client);
       return ok(201, { entryId: toHex(entryId), savedAt: savedAt.toISOString() });

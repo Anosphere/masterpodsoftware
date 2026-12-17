@@ -55,9 +55,10 @@ import { findEntryFiles, findToolForPress } from './anotools.queries.js';
  * and the lengths of the encrypted sizes. And encrypted with the tool's
  * key, beside the entry's values: the day and time the photo was taken,
  * whether its file named them, the place, the model's tags and text
- * about it, and, in a column of their own, SigLIP 2's numbers. This
- * server keeps no photo: the sizes are in its memory while the press
- * runs.
+ * about it, and, in a column of their own, SigLIP 2's numbers. The day
+ * and time lie in the tool's readable copy too, while the tool is in use
+ * (anotools.readable.js). This server keeps no photo: the sizes are in
+ * its memory while the press runs.
  *
  * A photo belongs to its entry. It is saved with the entry and deleted
  * with it, by the timer (anotools.timer.js), and no press puts another

@@ -56,12 +56,20 @@ import { saveEntry } from './anotools.save.js';
  * (src/crypto/tool-key.js). The key is 32 bytes that the pod's wallet
  * works out for that one tool. It arrives in the signed body of a press
  * that reads or writes what the tool saved, and of no other press, and
- * is held in the memory of that one request: nothing writes it or a
- * value that was opened with it to the database, to a log or to a disk,
- * and when the press is answered its bytes are written over with zeros.
- * The request's own text, in which the key stands as letters, is not
- * this program's to write over; Node.js gives that memory up with the
- * request.
+ * is held in the memory of that one request: nothing writes it to the
+ * database, to a log or to a disk, and when the press is answered its
+ * bytes are written over with zeros. The request's own text, in which
+ * the key stands as letters, is not this program's to write over;
+ * Node.js gives that memory up with the request.
+ *
+ * While a tool is in use, its entries also lie in the database as text
+ * that PostgreSQL can read, so that PostgreSQL can make the tool's
+ * lists: that is its readable copy (anotools.readable.js), in a table
+ * that is in no backup. The first list of a tool makes it, and the timer
+ * deletes it five minutes after the tool was last used. One other thing
+ * that was opened with a tool's key is written readable: "Make it a
+ * keeper" writes a photo's facts into the keeper's row
+ * (anotools.keeper.js).
  *
  * An entry can hold one photo. Its file lies in two buckets of the
  * tools' own, encrypted to the pod's own public key, so this server
@@ -381,14 +389,14 @@ export async function press(anopod, body, photo) {
  * own. 200 { toolId } when the tool is deleted. In one transaction, with
  * the pod's row and then the tool's row locked: every entry of the tool
  * that has not ended gets its end at this moment, and so does every
- * picture of the tool's own; the tool's layouts, its documents and its
- * typed words are deleted; and the rows of the tool's buttons and the
- * tool's own row are deleted. From then on the id names no tool, so
- * every later request for it is answered 404 tool not found, and no
- * read finds an entry of it. The entries' rows and the files of their
- * photos, and the pictures' files and rows, are deleted by the timer
- * (anotools.timer.js). A keeper that was made from a photo of the tool
- * stays.
+ * picture of the tool's own; the tool's layouts, its documents, its
+ * typed words and its readable copy are deleted; and the rows of the
+ * tool's buttons and the tool's own row are deleted. From then on the id
+ * names no tool, so every later request for it is answered 404 tool not
+ * found, and no read finds an entry of it. The entries' rows and the
+ * files of their photos, and the pictures' files and rows, are deleted
+ * by the timer (anotools.timer.js). A keeper that was made from a photo
+ * of the tool stays.
  *
  * The pod's draft is deleted here too. A member throws a draft away
  * with this request and the draft's id: the draft is deleted as any

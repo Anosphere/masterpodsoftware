@@ -11,8 +11,9 @@
 -- first key blob, chat change, message edit, Joy search, Joy picture,
 -- notification number, Joy upload, business pods, business license,
 -- business sites, anoBox, personal sites and keepers blocks, of the block
--- of the anoTools' script and of the help block further down. The blocks
--- between the last four of those alter no table.
+-- of the anoTools' script, of the help block and of the block of the
+-- anoTools' readable copies further down. The blocks between the last
+-- five of those alter no table.
 -- After changing this file, rebuild the local database from scratch with
 --
 --   npm run db:reset
@@ -3366,8 +3367,10 @@ COMMENT ON COLUMN keeper_tags.tag       IS 'The tag as the member typed it: 1 to
 -- for that one tool, and that arrive in every signed request which reads
 -- or writes an entry. This server encrypts and opens with that key while
 -- the request runs and writes the key nowhere (src/crypto/tool-key.js),
--- so what an entry says cannot be read from the database. Readable beside
--- it are whose entry it is, when it was saved and when it ends.
+-- so what an entry says cannot be read from this table. While a tool is
+-- in use its entries stand readable in a table of their own (the block of
+-- the anoTools' readable copies, further down). Readable here are whose
+-- entry it is, when it was saved and when it ends.
 --
 -- No route carries a tool. A member makes a tool, and changes one, by
 -- writing to Joy, the wallet's AI, in the tool maker: this server checks
@@ -3397,9 +3400,10 @@ COMMENT ON COLUMN keeper_tags.tag       IS 'The tag as the member typed it: 1 to
 -- tools in the order in which they were made; anotool_buttons (tool_id,
 -- name) is the button that a press names, and no tool has two buttons of
 -- one name; anotool_entries (tool_id, saved_at, entry_id) is a tool's
--- entries in the order in which they were saved, which is how a search of
--- a tool reads them and how they are counted; anotool_entries (ends_at,
--- entry_id) is the entries by the moment at which they end.
+-- entries in the order in which they were saved, which is how they are
+-- read for the tool's readable copy and how they are counted;
+-- anotool_entries (ends_at, entry_id) is the entries by the moment at
+-- which they end.
 --
 -- The code of before this block reads none of the three tables, so it
 -- runs on a database that has the block. The code of this block reads
@@ -3472,7 +3476,7 @@ CREATE TABLE IF NOT EXISTS anotool_entries (
   UNIQUE (ends_at, entry_id)
 );
 
-COMMENT ON TABLE  anotool_entries            IS 'The entries of the anoTools, one row per entry: one thing that a tool saved at one press of a button. What the entry says is ciphertext under the tool''s key, which this server is handed with a press and writes nowhere, so it opens a row only during a press that carries the key. Whose entry it is, when it was saved and when it ends are in the clear. Written by /press-anotool-button, by the tool''s own pod: a button of the anoSkill save_entry writes a row, one of change_entries writes a row''s content anew or, for a delete, sets a row''s ends_at to that moment, one of find_entries reads the tool''s rows and opens them in memory, one of make_keeper reads one row, and one of ask_small_model or ask_large_model reads the name of the file and the lengths of the sizes of one row''s photo, for a question about that photo. Beside the buttons, a change of the tool that alters how long it keeps things moves the ends_at of its rows, at /keep-anotool and at a hand-over of the tool maker. A row whose ends_at has passed has ended: no route reads it, and the timer of the anoTools deletes it, after the file of its photo (src/anotools/anotools.timer.js). An entry is handed to nobody but its own pod, in the answer to a press; at a question about a saved photo, the photo''s 720-pixel size goes to Anthropic or OpenAI. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anotool_entries            IS 'The entries of the anoTools, one row per entry: one thing that a tool saved at one press of a button. What the entry says is ciphertext under the tool''s key, which this server is handed with a press and writes nowhere, so it opens a row only during a press that carries the key. Whose entry it is, when it was saved and when it ends are in the clear. Written by /press-anotool-button, by the tool''s own pod: a button of the anoSkill save_entry writes a row, one of change_entries writes a row''s content anew or, for a delete, sets a row''s ends_at to that moment, one of find_entries opens the tool''s rows for the tool''s readable copy when there is none (anotool_readable_entries), one of make_keeper reads one row, and one of ask_small_model or ask_large_model reads the name of the file and the lengths of the sizes of one row''s photo, for a question about that photo. Beside the buttons, a change of the tool that alters how long it keeps things moves the ends_at of its rows, at /keep-anotool and at a hand-over of the tool maker. A row whose ends_at has passed has ended: no route reads it, and the timer of the anoTools deletes it, after the file of its photo (src/anotools/anotools.timer.js). An entry is handed to nobody but its own pod, in the answer to a press; at a question about a saved photo, the photo''s 720-pixel size goes to Anthropic or OpenAI. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anotool_entries.entry_id   IS 'The entry''s id: 32 random bytes that the pod''s wallet makes before it sends the press, so that an entry which is sent a second time is saved once. An id that another tool holds is refused.';
 COMMENT ON COLUMN anotool_entries.tool_id    IS 'The tool that saved the entry: anotools.tool_id. It is bound into the encryption of content, so a row that is moved to another tool does not open.';
 COMMENT ON COLUMN anotool_entries.anopod_id  IS 'The pod whose entry it is: the session that sent the press, never a value of the request. It is the pod of the entry''s tool.';
@@ -3480,7 +3484,7 @@ COMMENT ON COLUMN anotool_entries.content    IS 'What the entry says: the JSON t
 COMMENT ON COLUMN anotool_entries.numbers    IS 'The 1,152 numbers that the model SigLIP 2 made of an entry''s photo, 4,608 bytes, encrypted with the tool''s key as content is, with the word numbers in the place of the word content. Written by a save that carries a photo, and opened during a press that searches the tool by a sentence or that makes the photo a keeper. Null for an entry without a photo.';
 COMMENT ON COLUMN anotool_entries.file_name  IS 'The name of the file of an entry''s photo, the same in the tools'' two buckets: the pod''s id, a slash, the tool''s id, a slash, the entry''s id, a hyphen and 8 random bytes that this server makes at each try, all in hex. The random bytes keep a second try from writing over or deleting the file of the first. In the clear. Written by a save that carries a photo; null for an entry without one.';
 COMMENT ON COLUMN anotool_entries.size_bytes IS 'The lengths in bytes of the encrypted sizes of an entry''s photo, in the order in which they lie in the file: the small picture, the 720-pixel picture and, in a tool that keeps the full photo, the full photo. An encrypted size is 1,629 bytes longer than its picture. In the clear: a size is read back from Cloudflare by them. Written by a save that carries a photo; null for an entry without one.';
-COMMENT ON COLUMN anotool_entries.saved_at   IS 'The moment of the save: when the row was written, by this server''s clock. Set by default and never changed, also when the entry''s values are changed. A tool''s entries are read in this order, and a filter by the day of the save goes by it.';
+COMMENT ON COLUMN anotool_entries.saved_at   IS 'The moment of the save: when the row was written, by this server''s clock. Set by default and never changed, also when the entry''s values are changed. A tool''s entries are read in this order.';
 COMMENT ON COLUMN anotool_entries.ends_at    IS 'The moment at which the entry ends: one year after saved_at for an entry of a tool that keeps one year (anotools.keeps), null for an entry of a tool with no end. When a change of the tool alters how long it keeps things, the ends of its entries are moved: an entry that had no end ends one year after the change, and an entry that had not ended loses its end (src/anotools/anotools.drafts.js). A member''s delete and the delete of the entry''s tool set it to the moment of the delete. An entry whose ends_at has passed has ended: every read of a tool leaves it out, and the timer of the anoTools deletes its row, after the file of its photo.';
 
 -- ---------------------------------------------------------------------------
@@ -4037,3 +4041,127 @@ ALTER TABLE chat_rooms ADD CONSTRAINT chat_rooms_help_check
 CREATE UNIQUE INDEX IF NOT EXISTS chat_rooms_help_request_id_key ON chat_rooms (help_request_id) WHERE help_request_id IS NOT NULL;
 
 COMMENT ON COLUMN chat_rooms.help_request_id IS 'The help request that the room is the help chat of: help_requests.help_request_id, 32 raw bytes. Null on every other room. Set by /start-help-chat when it makes the room, and never changed. A help request has one chat (chat_rooms_help_request_id_key), and a help chat is a private room about no listing and no attestor case (chat_rooms_help_check).';
+
+-- ---------------------------------------------------------------------------
+-- The block of the anoTools' readable copies: the entries of the tools
+-- that are in use, as text that PostgreSQL can read, in two new tables
+-- and with one new collation. Its one ALTER is of its own second table,
+-- for what CREATE TABLE has no words for. The design is in
+-- forclaude/anocloudtools-plan-1.md.
+--
+-- What an entry says is ciphertext in anotool_entries, so PostgreSQL can
+-- neither filter nor sort nor add up there. When a list of a tool is
+-- asked for and the tool has no readable copy, this server opens all
+-- entries of the tool with the key that the request carried and writes
+-- them here. PostgreSQL makes every list from the copy, the first one
+-- too. A save, a change and a delete of an entry write to the encrypted
+-- row and to the copy in one transaction. The timer of the anoTools
+-- (src/anotools/anotools.timer.js) deletes a copy five minutes after the
+-- tool was last used.
+--
+-- anotool_readable_copies is one row for each tool that has a copy. It
+-- is written last, in the transaction that writes the copy, so a copy
+-- whose row is there is whole.
+--
+-- anotool_readable_entries is one row for each entry of those tools.
+--
+-- Both tables are UNLOGGED, and they have to stay so. PostgreSQL writes
+-- the rows of an unlogged table into no write-ahead log, so no statement
+-- finds them on the other two database servers, and pgBackRest leaves
+-- such a table out of every backup. After a crash of PostgreSQL, and on a
+-- server that becomes the leader, both tables are empty, both at the same
+-- time, and the next list of a tool makes its copy anew. Never a table
+-- that has to survive a crash may be tied to one of the two.
+--
+-- On the disk of the leading server there can be more than the tables
+-- show. The files keep the bytes of a deleted copy until PostgreSQL
+-- writes over them or cuts the files, and a large list can put some into
+-- a temporary file while it runs. A leader that went down keeps what was
+-- there until PostgreSQL starts on it again, which empties both tables.
+--
+-- PostgreSQL has a second place for what stands in a table: its
+-- statistics (pg_statistic), for which it samples every table from time
+-- to time and keeps whole values of it. That table is logged, so it
+-- reaches the other servers and the backups, and it keeps the samples
+-- after the rows are gone. So the four columns that hold what an entry
+-- says have SET STATISTICS 0: PostgreSQL samples nothing of them. A
+-- column that is ever added here and holds something readable needs the
+-- same, before the first row is written. And PostgreSQL's own log must
+-- not write down statements with their values, because the entries travel
+-- to PostgreSQL as such values: log_statement stays none, and none of
+-- log_min_duration_statement, log_min_duration_sample,
+-- log_transaction_sample_rate and log_parameter_max_length_on_error is
+-- set. A pg_dump of the leading server takes the rows of these two tables
+-- along, unless it is told --no-unlogged-table-data.
+--
+-- What the two tables do not have, and why: no index by a statement of
+-- its own, no trigger and no updated_at. Each of those would make this
+-- file lock the table against writers at every update. The two primary
+-- keys are their indexes. And no check on what an entry says: PostgreSQL
+-- writes the row that fails a check into its own log.
+--
+-- The collation anotool_text is the order of the texts in a tool's
+-- lists: that of a Thai dictionary, in which Latin letters stand as in
+-- English and a number inside a text counts by its value. Two texts that
+-- are alike to it are equal (deterministic = false), so that the order
+-- of their saves decides between them.
+--
+-- The code of before this block reads neither of the two tables, so it
+-- runs on a database that has the block. But what it saves, changes and
+-- deletes is not in a copy that the code of this block made, and its
+-- timer deletes no copy. So the two tables are emptied together, TRUNCATE
+-- anotool_readable_copies, anotool_readable_entries, when the last server
+-- has the code of this block, and also after a step back to the code of
+-- before. The code of this block reads anotool_readable_copies at every
+-- list, save, change and delete of a tool, so the block goes onto a
+-- database before that code runs.
+-- Stand-alone: no foreign keys. Idempotent: IF NOT EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE COLLATION IF NOT EXISTS anotool_text (provider = icu, locale = 'th-u-kk-kn', deterministic = false);
+
+COMMENT ON COLLATION anotool_text IS 'The order of the texts in the lists of the anoTools: that of a Thai dictionary, with Latin letters as in English, accents written in either of their two forms alike, and numbers inside a text by their value, so that "Box 2" stands before "Box 10".';
+
+CREATE UNLOGGED TABLE IF NOT EXISTS anotool_readable_copies (
+  tool_id    BYTEA       PRIMARY KEY CHECK (octet_length(tool_id) = 32),
+  copy_id    BYTEA       NOT NULL CHECK (octet_length(copy_id) = 32),
+  key_sha256 BYTEA       NOT NULL CHECK (octet_length(key_sha256) = 32),
+  used_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+COMMENT ON TABLE  anotool_readable_copies            IS 'The tools that have a readable copy of their entries, one row per tool: the copy''s rows are in anotool_readable_entries, and a copy whose row is here is whole. Written by /press-anotool-button, by the first list of a tool that has none. The timer of the anoTools deletes a row, with the copy''s entries, five minutes after the tool was last used. A change of the tool in the tool maker and the delete of the tool delete them at once. UNLOGGED: on the leading database server alone, in no backup, and empty after a crash (the block''s head says more). Handed to nobody. It has no index by a statement of its own, no trigger and no updated_at. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anotool_readable_copies.tool_id    IS 'The tool whose entries were copied: anotools.tool_id. A tool has one copy at the most.';
+COMMENT ON COLUMN anotool_readable_copies.copy_id    IS 'The copy''s own id: 32 random bytes that this server makes for each copy. A list names the copy that it was put together for, so that it is never answered from a copy that was made after a change of the tool.';
+COMMENT ON COLUMN anotool_readable_copies.key_sha256 IS 'The SHA-256 of the tool''s key with which the copy was made. A list, a save and a change that bring another key are refused. The key has 32 bytes that look random, so nobody can work it out from this.';
+COMMENT ON COLUMN anotool_readable_copies.used_at    IS 'When the copy was last used, by this server''s clock: when it was made, or the last list, save, change or delete of an entry since. The five minutes are counted from it.';
+
+CREATE UNLOGGED TABLE IF NOT EXISTS anotool_readable_entries (
+  tool_id  BYTEA       NOT NULL CHECK (octet_length(tool_id) = 32),
+  saved_at TIMESTAMPTZ NOT NULL,
+  entry_id BYTEA       NOT NULL CHECK (octet_length(entry_id) = 32),
+  ends_at  TIMESTAMPTZ,
+  photo    BOOLEAN     NOT NULL,
+  taken_at TEXT,
+  says     JSONB       STORAGE EXTERNAL NOT NULL,
+  folded   JSONB       STORAGE EXTERNAL NOT NULL,
+  sorted   JSONB       STORAGE EXTERNAL NOT NULL,
+  PRIMARY KEY (tool_id, saved_at, entry_id)
+);
+
+-- No samples of what the entries say: the block's head says why.
+ALTER TABLE anotool_readable_entries
+  ALTER COLUMN taken_at SET STATISTICS 0,
+  ALTER COLUMN says     SET STATISTICS 0,
+  ALTER COLUMN folded   SET STATISTICS 0,
+  ALTER COLUMN sorted   SET STATISTICS 0;
+
+COMMENT ON TABLE  anotool_readable_entries           IS 'The entries of the tools that have a readable copy, one row per entry, READABLE: the one place in this database where an entry of a tool is not encrypted. (A photo''s facts stand readable in keepers too, once its member made it a keeper.) Every list, sum and count of a tool is made from these rows, and so is the choice of the photos that a search by a sentence looks through. Written by /press-anotool-button, with the row of the tool in anotool_readable_copies. A press that changes or deletes an entry does so here too, in the same transaction; an entry whose year is over stays here until the copy is deleted, and no list reads it. Deleted with the copy, five minutes after the tool was last used. UNLOGGED: on the leading database server alone, in no backup, and empty after a crash (the block''s head says more). An entry is handed to nobody but the tool''s own pod. It has no index by a statement of its own, no trigger and no updated_at. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anotool_readable_entries.tool_id   IS 'The tool that saved the entry: anotools.tool_id.';
+COMMENT ON COLUMN anotool_readable_entries.saved_at  IS 'The moment of the save, as on the entry''s own row.';
+COMMENT ON COLUMN anotool_readable_entries.entry_id  IS 'The entry: anotool_entries.entry_id.';
+COMMENT ON COLUMN anotool_readable_entries.ends_at   IS 'The moment at which the entry ends, as on the entry''s own row; null for an entry of a tool with no end. A list leaves out an entry whose end has passed.';
+COMMENT ON COLUMN anotool_readable_entries.photo     IS 'Whether the entry has a photo.';
+COMMENT ON COLUMN anotool_readable_entries.taken_at  IS 'The day and time on which the entry''s photo was taken, YYYY-MM-DDTHH:MM:SS as a camera writes them; null for an entry without a photo. A search by a sentence that names days reads it.';
+COMMENT ON COLUMN anotool_readable_entries.says      IS 'The entry''s values by the names of the tool''s fields, as a list hands them out: only fields that the tool has, and only values that have the form of their field''s kind. The character with the number 0, which PostgreSQL''s text cannot hold, is left out of a text. A long value is not compressed (STORAGE EXTERNAL): compressing took more than half of the time in which a copy of long texts is written.';
+COMMENT ON COLUMN anotool_readable_entries.folded    IS 'The entry''s texts and tags as two texts are compared when capital and small letters count as the same, by the names of their fields, worked out by this server. A text or a list of tags that is the same in both forms stands in says alone.';
+COMMENT ON COLUMN anotool_readable_entries.sorted    IS 'What a list is put in order by, by the names of the fields, worked out by this server: the tags of an entry as one text with commas between them, and a text that holds Thai digits with the digits 0 to 9 in their place; the first 100 characters of each. A list that goes by any other text takes the first 100 characters of the text in says.';

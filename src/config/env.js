@@ -325,9 +325,12 @@ const ANOTOOL_BUCKET_SETTINGS = Object.freeze([
 /**
  * The settings of the anoTools (src/anotools/): the small apps that a
  * member has in their anoPod. Three numbers, each with a default: how
- * many entries one tool holds at the most, how many documents one tool
- * holds at the most, and how many photos an anoPod saves into its tools
- * in any 24 hours. A picture of a tool's own counts among those photos.
+ * many megabytes of entries one tool holds at the most, how many
+ * documents one tool holds at the most, and how many photos an anoPod
+ * saves into its tools in any 24 hours. A picture of a tool's own counts
+ * among those photos. The megabytes bound how long the first list of a
+ * tool takes, for which this server opens all its entries
+ * (src/anotools/anotools.readable.js).
  *
  * And the two buckets that the file of a tool's photo is written to: one
  * at Cloudflare (its address, the bucket's name, and this server's key
@@ -367,8 +370,8 @@ const ANOTOOL_BUCKET_SETTINGS = Object.freeze([
  * JOY_OPENAI_EFFORT, whoever answers as Joy.
  */
 function readAnotools() {
-  const entriesPerTool = optionalInteger('ANOTOOLS_ENTRIES_PER_TOOL', 10_000);
-  const documentsPerTool = optionalInteger('ANOTOOLS_DOCUMENTS_PER_TOOL', 200);
+  const megabytesPerTool = optionalInteger('ANOTOOLS_MEGABYTES_PER_TOOL', 100);
+  const documentsPerTool = optionalInteger('ANOTOOLS_DOCUMENTS_PER_TOOL', 1_000);
   const photosPerDay = optionalInteger('ANOTOOLS_PHOTOS_PER_DAY', 100);
   const asking = {
     smallQuestionsPerDay: optionalCount('ANOTOOLS_SMALL_QUESTIONS_PER_DAY', 200),
@@ -379,7 +382,7 @@ function readAnotools() {
   };
   const values = Object.fromEntries(ANOTOOL_BUCKET_SETTINGS.map((name) => [name, optionalText(name)]));
   const missing = ANOTOOL_BUCKET_SETTINGS.filter((name) => values[name] === null);
-  if (missing.length === ANOTOOL_BUCKET_SETTINGS.length) return Object.freeze({ entriesPerTool, documentsPerTool, photosPerDay, ...asking, r2: null, google: null });
+  if (missing.length === ANOTOOL_BUCKET_SETTINGS.length) return Object.freeze({ megabytesPerTool, documentsPerTool, photosPerDay, ...asking, r2: null, google: null });
   if (missing.length > 0) {
     throw new Error(`${missing.join(', ')}: missing. The seven settings of the buckets of the anoTools' photos go together: set all of them or none`);
   }
@@ -400,7 +403,7 @@ function readAnotools() {
     if (!/^[\x21-\x7e]{1,512}$/.test(values[name])) throw new Error(`${name} must hold no space and only plain characters`);
   }
   return Object.freeze({
-    entriesPerTool,
+    megabytesPerTool,
     documentsPerTool,
     photosPerDay,
     ...asking,
@@ -572,8 +575,8 @@ export const env = Object.freeze({
   // scanner on: keepers are on. None of the seven set: keepers are off.
   keepers: readKeepers(),
 
-  // The anoTools (src/anotools/): how many entries and how many
-  // documents one tool holds at the most, and how many photos an anoPod
+  // The anoTools (src/anotools/): how many megabytes of entries and how
+  // many documents one tool holds at the most, and how many photos an anoPod
   // saves into its tools in any 24 hours: a save past one of them is
   // refused. And the two buckets that the file of a tool's photo, and of
   // a picture of a tool's own, is written to, at Cloudflare and at

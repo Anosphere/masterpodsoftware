@@ -42,10 +42,11 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | An anoTool, a small app of a member's own: its title, icon, page, fields and buttons with their instructions | in the clear | the pod itself; with each question that a button asks a model, Anthropic or OpenAI gets that button's instruction and, of the fields that its answer fills, the names, labels, kinds and choices |
 | A tool's script: the JavaScript that Joy writes for a tool when the parts of its page cannot do what the member asked for | in the clear, as a tool's page; this server never runs it | the tool's own pod; OpenAI, when Joy writes the tool or reads it |
 | What an entry of a tool says | it arrives in the clear, in a press that carries the tool's key; this server encrypts it with that key and writes ciphertext, which it cannot open without the key | the pod itself: this server opens it during a press that carries the key |
+| What the entries of a tool say while the tool is in use, with the day and time of their photos | in the clear, in a table of their own from which PostgreSQL makes the tool's lists, until about five minutes after the tool was last used; no backup holds that table, and on the other database servers it is empty; bytes of a deleted copy can stay on the leading server's disk for longer | the pod itself |
 | A tool's key | it arrives in a signed press, is used in memory for that press and is written nowhere | nobody |
 | Which tool and which pod an entry belongs to, when it was saved and when it ends | in the clear | nobody |
 | The photo of a tool's entry | it arrives in the clear in a press, as bytes: the photo's file for a tool that keeps the full photo, and for every other tool the one drawing of 720 pixels that the wallet sends (this server takes any JPEG, PNG or WebP file within a photo's limits there); the redraw server draws the two or three kept sizes from it, which this server then encrypts to the pod's own key; the encrypted file lies at Cloudflare and at Google, and this server keeps no photo. A press as JSON, with the sizes as drawings, is taken too, and its drawings are drawn again | the redraw server and the AI server, which keep nothing; the two companies hold the file, which only the pod's wallet can open; the pod itself |
-| The day and the place of a tool's photo, the model's tags and text about it, and SigLIP 2's numbers | ciphertext under the tool's key, in the entry's row | at a search by a sentence, the model's words and the entry's tags and choices go to the AI server; nothing else to anybody |
+| The day and the place of a tool's photo, the model's tags and text about it, and SigLIP 2's numbers | ciphertext under the tool's key, in the entry's row; the day and time also in the clear while the tool is in use, as told above | at a search by a sentence, the model's words and the entry's tags and choices go to the AI server; nothing else to anybody |
 | A search of a tool's photos by a sentence | it passes through in the clear and is stored nowhere | Anthropic, with the phone's date and nothing that the tool saved; the AI server gets the English words, or the sentence as it was typed |
 | The keys of the sizes of a tool's photo, at "Make it a keeper" | they arrive in a signed press, open that photo's sizes in memory and are written nowhere | nobody |
 | A keeper that was made from a tool's photo | as every keeper: the photo encrypted to the pod's own key, and its row in the clear, with the day, the place, the model's words and the numbers | as every keeper |
@@ -411,7 +412,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/press-anotool-button` | setup | One press of a button of the caller's tool, which runs the button's anoSkill: on entries, a keeper, a document, a layout, a picture, or a question to a model. |
 | `/get-anotool-photos` | setup | One size of the photos of up to 30 entries of the caller's tool, each encrypted, as it lies in the photo's file. |
 | `/get-anotool-photo-heads` | setup | The first 1,601 bytes of each size of the photos of up to 30 entries: the wallet works a size's key out from them. |
-| `/delete-anotool` | setup | Deletes one anoTool of the caller's, a draft too, with its buttons, layouts, documents and typed words; its entries and pictures end, and the timer deletes them. |
+| `/delete-anotool` | setup | Deletes one anoTool of the caller's, a draft too, with its buttons, layouts, documents, typed words and readable copy; the timer deletes its entries and pictures. |
 | `/get-anotool-document` | setup | One document of the caller's tool, opened with the tool's key: its texts, its layout, its entries' values, their sums and their count. |
 | `/download-anotool-document` | setup | The Word file of one document: its photos are opened with keys that the wallet hands over, and the AI server's builder makes the file. |
 | `/delete-anotool-document` | setup | Deletes one document of the caller's tool; its entries and their photos stay. |
@@ -558,6 +559,8 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `anotool_typed` | what a member typed into one form of a tool's page, or ticked in one list, and has not saved yet: bytes that this server cannot open. |
 | `anotool_drafts` | one draft, a tool that Joy made for a pod and that is not kept yet: which tool it is, which kept tool it changes, and the moment of Joy's last change. |
 | `anotool_keeps` | one tool that a pod kept in the last 24 hours: the day's count of kept tools is read from these rows. |
+| `anotool_readable_copies` | one tool that is in use and has a readable copy of its entries: the hash of the key that it was made with, and when it was last used. |
+| `anotool_readable_entries` | one entry of such a tool, in the clear: its values, from which PostgreSQL makes the tool's lists; deleted five minutes after the tool was last used. |
 | `recovery_cases` | one recovery case: the lookup id, the pod that is recovered, the contact email and phone, and the status. |
 | `recovery_pods` | one case's recovery pod: the recovery passkey, its session, and the hybrid key that the bankers encrypt shares to. |
 | `recovery_shares` | one share that a keyholder posted to a case, as posted. |
@@ -668,8 +671,8 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `KEEPERS_GOOGLE_BUCKET` | none | The name of the keepers' bucket at Google, which holds a second copy of every file. |
 | `KEEPERS_GOOGLE_ACCESS_ID` | none | The id of this server's key for that bucket, which can only add a file. |
 | `KEEPERS_GOOGLE_SECRET` | none | That key's secret. |
-| `ANOTOOLS_ENTRIES_PER_TOOL` | `10000` | How many entries one anoTool holds at the most. |
-| `ANOTOOLS_DOCUMENTS_PER_TOOL` | `200` | How many documents one anoTool holds at the most. |
+| `ANOTOOLS_MEGABYTES_PER_TOOL` | `100` | How many megabytes of entries one anoTool holds at the most, each entry counted as its encrypted text and 600 bytes for its row. |
+| `ANOTOOLS_DOCUMENTS_PER_TOOL` | `1000` | How many documents one anoTool holds at the most. |
 | `ANOTOOLS_PHOTOS_PER_DAY` | `100` | How many photos one pod saves into its anoTools in any 24 hours. |
 | `ANOTOOLS_R2_ENDPOINT` | none: a tool's photos are off | Cloudflare's address for the bucket of the tools' photos, `https://` and a host; its seven settings are set together or not at all. |
 | `ANOTOOLS_R2_BUCKET` | none | The name of the bucket of the tools' photos at Cloudflare. |
@@ -736,7 +739,7 @@ src/
   wallet-memory/   what a wallet remembers for its pod: its notes on transactions and its settings
   joy/             Joy, the wallet's AI: her routes, the calls to Anthropic and to OpenAI, her memory, her pictures and her files
   keepers/         keepers, the photos that a pod keeps: saving, the list, the search, and the calls to the two servers, Anthropic and the two buckets
-  anotools/        anoTools, the small apps of a member's own: the list, one tool, a press of a button, the ten anoSkills, the questions to the two models, a tool's photos in their two buckets, the search by a sentence, documents and their layouts, a tool's own pictures, typed words, the delete of a tool, the timer, and the tool maker: a message to Joy, the check of a tool, and the draft
+  anotools/        anoTools, the small apps of a member's own: the list, one tool, a press of a button, the ten anoSkills, the readable copy of a tool in use, from which PostgreSQL makes its lists, the questions to the two models, a tool's photos in their two buckets, the search by a sentence, documents and their layouts, a tool's own pictures, typed words, the delete of a tool, the timer, and the tool maker: a message to Joy, the check of a tool, and the draft
   recovery/        the recovery of a locked-out person: the case, its recovery pod, the moderators' part, the shares and the finish
   attesting/       the attestors' cases on assisted trades and on disputed escrows, and the person's part in them
   break-glass/     the break-glass moves of a recovery, and the attestors' sign-offs on them

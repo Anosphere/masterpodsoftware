@@ -2,7 +2,7 @@ import { pool } from '../db/pool.js';
 import { randomId } from '../util/ids.js';
 
 /**
- * SQL for the twelve tables of the anoTools: anotools, one row per tool;
+ * SQL for the fourteen tables of the anoTools: anotools, one row per tool;
  * anotool_buttons, one row per button of a tool; anotool_entries, one
  * row per entry that a tool saved; anotool_photo_saves, one row per
  * photo that a pod saved into a tool in the last 24 hours;
@@ -14,11 +14,13 @@ import { randomId } from '../util/ids.js';
  * anotool_typed, one row per form and per list of a tool in which a
  * member has typed or ticked something that is not saved yet;
  * anotool_drafts, one row per tool that Joy made in the tool maker and
- * that its member has not kept yet; and anotool_keeps, one row per tool
- * that a pod kept in the last 24 hours. Ids, an entry's content, the
- * encrypted numbers of its photo, a document's title and content and a
- * row of typed words are Buffers of raw bytes, matching the BYTEA
- * columns.
+ * that its member has not kept yet; anotool_keeps, one row per tool
+ * that a pod kept in the last 24 hours; and the two tables of the
+ * readable copies (anotools.readable.js): anotool_readable_copies, one
+ * row per tool that has one, and anotool_readable_entries, one row per
+ * entry of those tools. Ids, an entry's content, the encrypted numbers
+ * of its photo, a document's title and content and a row of typed words
+ * are Buffers of raw bytes, matching the BYTEA columns.
  *
  * A tool's row and the rows of its buttons are written by the tool
  * maker alone, and the rows of its layouts with them: at a hand-over of
@@ -45,7 +47,8 @@ import { randomId } from '../util/ids.js';
  * entries of a change, the count, and the reads for an entry's photo.
  * Only the look for who holds an id (findEntryHolder) sees an ended
  * entry, because its row still holds the id. The rows of ended entries
- * are deleted by the timer (takeEnded, deleteEntryRows).
+ * are deleted by the timer (deleteEndedWithoutPhoto, takeEnded and
+ * deleteEntryRows).
  *
  * A document ends as an entry does, by the moment in its ends_at, and
  * every read of a tool's documents leaves an ended one out, but for the
@@ -59,29 +62,42 @@ import { randomId } from '../util/ids.js';
  * picture by its id, after a write that threw, sees an ended one
  * (findPictureHolder).
  *
- * An entry's moment of the save, saved_at, has six digits after the
- * second, and a JavaScript date has three. So where entries are read in
- * the order of their save or put in that order, the moment travels as
- * whole microseconds since 1970, a BigInt (savedUs): the place where a
- * read goes on is then exactly the row where the read before it ended.
+ * A tool's readable copy changes with the tool. Every statement here
+ * with which a press changes a tool's entries runs in a transaction that
+ * holds the tool's row (lockTool) and is followed there by the one that
+ * changes the copy: a new entry (writeReadable), new values
+ * (changeReadable), deleted entries (deleteReadable). An entry whose year
+ * is over stays in the copy until the copy is deleted, and no list reads
+ * it: its readable row has its end too. And what changes the tool
+ * itself, or deletes it, deletes its copy (deleteCopy). The locks come in
+ * one order: the making of a copy (lockMaking), then the tool's row, then
+ * its entries and its row of anotool_readable_copies. Without the tool's
+ * row only a list takes the copy's row, for one statement, and the timer,
+ * which waits for nobody.
  *
  * Reads take an optional `db` (a client inside a transaction; the pool by
  * default). Writes take the transaction's client first, but for the two
  * of a question's count (countQuestion, addQuestionTokens), the delete
  * of one document (deleteDocument) and the timer's delete of the ended
  * documents (deleteEndedDocuments): each is one statement and goes to
- * the pool. The delete of a row of typed words (deleteTyped) takes
- * either.
+ * the pool. The delete of a row of typed words (deleteTyped) and the use
+ * of a readable copy (useCopy) take either.
  */
-
-/** An entry's moment of the save as whole microseconds since 1970. */
-const SAVED_US = `(extract(epoch FROM saved_at) * 1000000)::bigint`;
 
 /** True for an entry, and for a document, that has not ended, by the database's clock. */
 const LIVE = `(ends_at IS NULL OR ends_at > now())`;
 
 /** True for a picture of a tool's own that has not ended: no upload has taken its place, and its tool is not deleted. */
 const STANDS = `ended_at IS NULL`;
+
+/** What the row of an entry with no photo takes in the database beside its content, in bytes: its ids, its moments and its places in the indexes. The size of a tool's entries counts it for each entry (sizeOfEntries). The numbers of a photo and its file's name, some 4,900 bytes more, are not counted: they are not in the readable copy, whose making the size bounds. */
+export const ROW_BYTES = 600;
+
+/** How long a readable copy stands after its tool was last used. It stands here and is no setting, because no server needs another number. */
+const COPY_STANDS = `interval '5 minutes'`;
+
+/** The number that names the advisory locks of this file among all advisory locks of the database: src/sites/feedback.queries.js has 44, src/site-payments/site-payments.queries.js 45 and src/chat/chat.queries.js 46. */
+const COPY_LOCKS = 47;
 
 /** The kind of the notification that tells a pod that entries of one of its tools come within 30 days of their end. */
 const ENDING_KIND = 'anotoolEntriesEnding';
@@ -97,15 +113,16 @@ function connectionLost() {}
  * in the same way.
  * The pool takes its own listener off a client that it hands out, and
  * Node ends the whole process when a connection is lost that nobody
- * listens to. Nine transactions of the anoTools go through here,
+ * listens to. Twelve transactions of the anoTools go through here,
  * because each can be the first statement that meets a database which
- * went away seconds before: the timer's four (anotools.timer.js), and
- * the row of a save with a photo, the row of "Make it a keeper", the
- * row of a picture of a tool's own, the row of a new layout and the
- * draft of a hand-over in the tool maker, which are written after the
- * seconds of the slow work. With the listener, a
- * connection that is lost there is that tick's or that press's failure,
- * one line in the log, and the process lives.
+ * went away seconds before: the timer's six (anotools.timer.js); the
+ * making of a readable copy, which can take seconds itself; and the row
+ * of a save with a photo, the row of "Make it a keeper", the row of a
+ * picture of a tool's own, the row of a new layout and the draft of a
+ * hand-over in the tool maker, which are written after the seconds of
+ * the slow work. With the listener, a connection that is lost there is
+ * that tick's or that press's failure, one line in the log, and the
+ * process lives.
  */
 export async function inTransaction(fn) {
   const client = await pool.connect();
@@ -199,7 +216,7 @@ export async function findButton(toolId, name, db = pool) {
  * Locks the tool's row on `client` until the transaction ends, and says
  * whether the row is there: false for a tool that was deleted since the
  * request found it. Two entries of one tool are written one after the
- * other at this lock, so the count of the tool's entries holds for saves
+ * other at this lock, so the size of the tool's entries holds for saves
  * that come at the same moment; and a save and the delete of its tool
  * come one after the other, so no entry is written into a tool that is
  * gone. A document, a layout, a picture of the tool's own and a row of
@@ -214,12 +231,12 @@ export async function lockTool(client, toolId) {
  * Deletes a tool on `client`, whose transaction holds the tool's row
  * (lockTool): every entry of the tool that has not ended gets its end
  * now, and so does every picture of the tool's own; the tool's
- * layouts, its documents and its rows of typed words are deleted; and
- * the rows of the tool's buttons and the tool's own row are deleted.
- * From then on the tool's id names no tool, and no read finds an entry
- * of it. The entries' rows and the files of their photos, and the
- * pictures' files and rows, are deleted by the timer. Returns how many
- * entries were ended.
+ * layouts, its documents, its rows of typed words and its readable copy
+ * are deleted; and the rows of the tool's buttons and the tool's own row
+ * are deleted. From then on the tool's id names no tool, and no read
+ * finds an entry of it. The entries' rows and the files of their photos,
+ * and the pictures' files and rows, are deleted by the timer. Returns
+ * how many entries were ended.
  */
 export async function deleteToolRows(client, toolId) {
   const { rowCount } = await client.query(`UPDATE anotool_entries SET ends_at = now() WHERE tool_id = $1 AND ${LIVE}`, [toolId]);
@@ -229,6 +246,7 @@ export async function deleteToolRows(client, toolId) {
   await client.query('DELETE FROM anotool_typed WHERE tool_id = $1', [toolId]);
   await client.query('DELETE FROM anotool_buttons WHERE tool_id = $1', [toolId]);
   await client.query('DELETE FROM anotools WHERE tool_id = $1', [toolId]);
+  await deleteCopy(client, toolId);
   return rowCount;
 }
 
@@ -248,6 +266,12 @@ export async function findEntryHolder(entryId, db = pool) {
 export async function countEntries(toolId, db = pool) {
   const { rows } = await db.query(`SELECT count(*)::int AS entries FROM anotool_entries WHERE tool_id = $1 AND ${LIVE}`, [toolId]);
   return rows[0].entries;
+}
+
+/** The size of the tool's entries that have not ended, in bytes: of each the length of its content, and ROW_BYTES for its row. Nothing of a row is opened for it. */
+export async function sizeOfEntries(toolId, db = pool) {
+  const { rows } = await db.query(`SELECT COALESCE(sum(octet_length(content) + ${ROW_BYTES}), 0)::bigint AS size FROM anotool_entries WHERE tool_id = $1 AND ${LIVE}`, [toolId]);
+  return Number(rows[0].size);
 }
 
 /**
@@ -279,41 +303,43 @@ export async function insertEntry(client, entry) {
 }
 
 /**
- * One page of a tool's entries that have not ended, in the order in
- * which they were saved, the oldest first: at most `limit` rows, each
- * { entryId, savedUs, content }. `after` is { savedUs, entryId } of the
- * last row of the page before, or null for the first page. A row's
- * content is up to some 10,000 bytes, so a caller reads a tool's entries
- * a page at a time and keeps of each row only what it worked out.
+ * Begins one pass on `client` over the tool's entries that have not
+ * ended, and returns the function that reads on: at each call the next
+ * `limit` entries, fewer at the end, each { entryId, content }, in no
+ * order. A content is up to some 13,000 bytes, so a caller keeps of each
+ * entry only what it worked out.
+ *
+ * The pass is a cursor of PostgreSQL, which ends with the transaction,
+ * and not a page that begins behind the last one. PostgreSQL plans a
+ * statement by what it counted of the table some time ago. A tool that
+ * was filled since then it takes for a small one, and for every page it
+ * would read and sort all that is left of the tool. A pass reads each
+ * entry once, whatever PostgreSQL takes the tool for.
+ *
+ * "Has not ended" is asked of the clock at that moment and not at the
+ * start of the transaction, as in moveEnds: the transaction can have
+ * waited at the tool's row for a press that deleted an entry.
  */
-export async function readEntries(toolId, after, limit, db = pool) {
-  const { rows } = await db.query(
-    `SELECT entry_id, ${SAVED_US} AS saved_us, content FROM anotool_entries
-     WHERE tool_id = $1 AND ${LIVE}
-       AND (saved_at, entry_id) > ('epoch'::timestamptz + $2::bigint * interval '1 microsecond', $3::bytea)
-     ORDER BY saved_at, entry_id
-     LIMIT $4`,
-    // The first page begins below every entry: at the start of 1970, and at an id of no bytes.
-    [toolId, after === null ? '0' : after.savedUs.toString(), after === null ? Buffer.alloc(0) : after.entryId, limit],
-  );
-  return rows.map((row) => ({ entryId: row.entry_id, savedUs: BigInt(row.saved_us), content: row.content }));
+export async function passOver(client, toolId, limit) {
+  await client.query('DECLARE entries_of_tool NO SCROLL CURSOR FOR SELECT entry_id, content FROM anotool_entries WHERE tool_id = $1 AND (ends_at IS NULL OR ends_at > clock_timestamp())', [toolId]);
+  return async () => {
+    const { rows } = await client.query(`FETCH ${limit} FROM entries_of_tool`);
+    return rows.map((row) => ({ entryId: row.entry_id, content: row.content }));
+  };
 }
 
 /**
- * As readEntries, but only the entries that have a photo, each with the
- * encrypted numbers of its photo beside its content: { entryId, savedUs,
- * content, numbers }. A search by a sentence reads a tool this way.
+ * SigLIP 2's encrypted numbers of the photos of the entries `entryIds`,
+ * in no order: each { entryId, numbers }. An entry that is not there,
+ * has ended or has no photo brings no row. The caller has the ids from
+ * the tool's own readable copy. The tool is not named here, for the
+ * reason that passOver gives: PostgreSQL could otherwise look through
+ * all entries of the tool for these. And another tool's numbers would
+ * not open with this tool's key.
  */
-export async function readPhotoEntries(toolId, after, limit, db = pool) {
-  const { rows } = await db.query(
-    `SELECT entry_id, ${SAVED_US} AS saved_us, content, numbers FROM anotool_entries
-     WHERE tool_id = $1 AND ${LIVE} AND numbers IS NOT NULL
-       AND (saved_at, entry_id) > ('epoch'::timestamptz + $2::bigint * interval '1 microsecond', $3::bytea)
-     ORDER BY saved_at, entry_id
-     LIMIT $4`,
-    [toolId, after === null ? '0' : after.savedUs.toString(), after === null ? Buffer.alloc(0) : after.entryId, limit],
-  );
-  return rows.map((row) => ({ entryId: row.entry_id, savedUs: BigInt(row.saved_us), content: row.content, numbers: row.numbers }));
+export async function findNumbers(entryIds, db = pool) {
+  const { rows } = await db.query(`SELECT entry_id, numbers FROM anotool_entries WHERE entry_id = ANY($1::bytea[]) AND ${LIVE} AND numbers IS NOT NULL`, [entryIds]);
+  return rows.map((row) => ({ entryId: row.entry_id, numbers: row.numbers }));
 }
 
 /** The entries `entryIds` of the tool that have not ended, in no order: each { entryId, savedAt, content, hasPhoto }, the moment of the save as a Date, and whether the entry has a photo. An id that names no such entry brings no row. */
@@ -395,14 +421,194 @@ export async function updateContents(client, entryIds, contents) {
 }
 
 /**
- * A member's delete: those of `entryIds` that are entries of the tool
- * and have not ended get their end now. From then on no read finds
- * them; their rows and the files of their photos are deleted by the
- * timer. Returns how many entries were ended.
+ * A member's delete, on `client`: those of `entryIds` that are entries
+ * of the tool and have not ended get their end now. From then on no read
+ * finds them; their rows and the files of their photos are deleted by
+ * the timer. Returns how many entries were ended.
  */
-export async function endEntries(toolId, entryIds, db = pool) {
-  const { rowCount } = await db.query(`UPDATE anotool_entries SET ends_at = now() WHERE tool_id = $1 AND entry_id = ANY($2::bytea[]) AND ${LIVE}`, [toolId, entryIds]);
+export async function endEntries(client, toolId, entryIds) {
+  const { rowCount } = await client.query(`UPDATE anotool_entries SET ends_at = now() WHERE tool_id = $1 AND entry_id = ANY($2::bytea[]) AND ${LIVE}`, [toolId, entryIds]);
   return rowCount;
+}
+
+/**
+ * The tool's readable copy, when it has one, with the moment of its last
+ * use set to now: { toolId, copyId, keySha256, fields }, the copy's own
+ * id, the SHA-256 of the tool's key that it was made with, and the
+ * tool's fields, through which the entries in it were read; or null when
+ * the tool has none. What changes a tool's fields deletes the tool's
+ * copy in the same transaction, so the fields and the copy belong
+ * together. On a transaction's client the copy's row is held until the
+ * transaction ends: the timer does not delete the copy meanwhile.
+ */
+export async function useCopy(toolId, db = pool) {
+  const { rows } = await db.query(
+    `UPDATE anotool_readable_copies c SET used_at = now()
+       FROM anotools t
+      WHERE c.tool_id = $1 AND t.tool_id = c.tool_id
+      RETURNING c.copy_id, c.key_sha256, t.fields`,
+    [toolId],
+  );
+  return rows.length === 0 ? null : { toolId, copyId: rows[0].copy_id, keySha256: rows[0].key_sha256, fields: rows[0].fields };
+}
+
+/**
+ * Takes the making of the tool's readable copy for this transaction:
+ * false when another press has it, which is never waited for. It is an
+ * advisory lock of PostgreSQL, named by the first four bytes of the
+ * tool's id and held until the transaction ends. With it one press alone
+ * goes on to wait for the tool's row, at which saves can stand one
+ * behind the other, and all others look again later and hold no
+ * connection meanwhile. Two tools whose ids begin with the same four
+ * bytes wait for each other's copy, which costs a moment and nothing
+ * else.
+ */
+export async function lockMaking(client, toolId) {
+  const { rows } = await client.query(`SELECT pg_try_advisory_xact_lock($1::int, ('x' || encode(substring($2::bytea from 1 for 4), 'hex'))::bit(32)::int) AS taken`, [COPY_LOCKS, toolId]);
+  return rows[0].taken;
+}
+
+/** Locks the tool's row on `client` until the transaction ends, as lockTool does, and returns the tool's fields; null when no such tool is there. */
+export async function lockFields(client, toolId) {
+  const { rows } = await client.query('SELECT fields FROM anotools WHERE tool_id = $1 AND deleted_at IS NULL FOR UPDATE', [toolId]);
+  return rows.length === 0 ? null : rows[0].fields;
+}
+
+/** Writes on `client` that the tool has a readable copy: { toolId, copyId, keySha256 }. The last statement of the transaction that wrote the copy's entries. The moment of its last use is the database's clock at that statement, because the making can have taken seconds. */
+export async function insertCopy(client, copy) {
+  await client.query('INSERT INTO anotool_readable_copies (tool_id, copy_id, key_sha256, used_at) VALUES ($1, $2, $3, clock_timestamp())', [copy.toolId, copy.copyId, copy.keySha256]);
+}
+
+/** Entries as the one JSON text that the two statements below take: for each the id in hex, the day and time of its photo, and the three objects that its readable row holds. One text is the fastest way to hand many rows over. */
+function readableText(entries) {
+  return JSON.stringify(entries.map((entry) => ({ i: entry.entryId.toString('hex'), t: entry.takenAt, s: entry.says, f: entry.folded, o: entry.sorted })));
+}
+
+/** Writes entries of the tool into its readable copy on `client`: each { entryId, takenAt, says, folded, sorted }, as readableOf() of anotools.readable.js makes it. The moments of the save and of the end and whether the entry has a photo come from the entry's own row, which is there already. The rows are found by their ids alone, for the reason that passOver gives: the caller read or wrote them as entries of this tool in this transaction. */
+export async function writeReadable(client, toolId, entries) {
+  await client.query(
+    `INSERT INTO anotool_readable_entries (tool_id, saved_at, entry_id, ends_at, photo, taken_at, says, folded, sorted)
+     SELECT $1, e.saved_at, e.entry_id, e.ends_at, e.file_name IS NOT NULL, n.t, n.s, n.f, n.o
+       FROM jsonb_to_recordset($2::jsonb) AS n(i text, t text, s jsonb, f jsonb, o jsonb)
+       JOIN anotool_entries e ON e.entry_id = decode(n.i, 'hex')`,
+    [toolId, readableText(entries)],
+  );
+}
+
+/** Writes new values of entries of the tool into its readable copy on `client`, each entry as writeReadable takes it. The moments and the photo stay as they are. */
+export async function changeReadable(client, toolId, entries) {
+  await client.query(
+    `UPDATE anotool_readable_entries r SET says = n.s, folded = n.f, sorted = n.o
+       FROM jsonb_to_recordset($2::jsonb) AS n(i text, t text, s jsonb, f jsonb, o jsonb)
+       JOIN anotool_entries e ON e.entry_id = decode(n.i, 'hex')
+      WHERE r.tool_id = $1 AND r.saved_at = e.saved_at AND r.entry_id = e.entry_id`,
+    [toolId, readableText(entries)],
+  );
+}
+
+/** Deletes the entries `entryIds` of the tool from its readable copy on `client`. */
+export async function deleteReadable(client, toolId, entryIds) {
+  await client.query(
+    `DELETE FROM anotool_readable_entries r USING anotool_entries e
+      WHERE e.entry_id = ANY($2::bytea[]) AND r.tool_id = $1 AND r.saved_at = e.saved_at AND r.entry_id = e.entry_id`,
+    [toolId, entryIds],
+  );
+}
+
+/** Deletes the tool's readable copy on `client`, whose transaction holds the tool's row, so that no press makes one at that moment. Both statements run always, so a readable entry that stands without its copy's row goes too: nothing here leaves one, but a delete by hand can. */
+export async function deleteCopy(client, toolId) {
+  await client.query('DELETE FROM anotool_readable_copies WHERE tool_id = $1', [toolId]);
+  await client.query('DELETE FROM anotool_readable_entries WHERE tool_id = $1', [toolId]);
+}
+
+/**
+ * Deletes on `client` up to `limit` readable copies whose tool was last
+ * used longer ago than COPY_STANDS, the longest unused first, each with
+ * its entries. Returns how many. A copy that a list or a press is using
+ * at this moment is passed over and never waited for, and so is one that
+ * another masterpod's timer holds.
+ */
+export async function deleteOldCopies(client, limit) {
+  const { rows } = await client.query(
+    `DELETE FROM anotool_readable_copies WHERE tool_id = ANY(ARRAY(
+       SELECT tool_id FROM anotool_readable_copies WHERE used_at <= now() - ${COPY_STANDS}
+       ORDER BY used_at LIMIT $1 FOR UPDATE SKIP LOCKED))
+     RETURNING tool_id`,
+    [limit],
+  );
+  if (rows.length > 0) await client.query('DELETE FROM anotool_readable_entries WHERE tool_id = ANY($1::bytea[])', [rows.map((row) => row.tool_id)]);
+  return rows.length;
+}
+
+/**
+ * The entries of one readable copy that have not ended, as the
+ * statements on it read them: `c` is the copy's row, and `r` an entry's.
+ * Conditions follow it, each with AND in front. Each statement reads
+ * them in a LATERAL part that PostgreSQL runs for the copy's row alone,
+ * so when that copy is no longer there, no entry of another one is read
+ * through the fields of this one.
+ */
+export const OF_COPY = `FROM anotool_readable_entries r WHERE r.tool_id = c.tool_id AND (r.ends_at IS NULL OR r.ends_at > now())`;
+
+/**
+ * One list out of a readable copy, in one statement, so that the page,
+ * the count and the sums are of one moment. `list` holds the parts of
+ * the statement, which anotools.find.js put together:
+ *
+ *   values         the statement's parameters. The first two are the
+ *                  tool's id and the copy's own id.
+ *   where          the conditions that an entry has to meet, each with
+ *                  AND in front, or an empty text
+ *   totals         what is worked out over all entries that meet them,
+ *                  each with a name of its own
+ *   key            the value that the list is put in order by, or null
+ *                  when it goes by the moment of the save alone
+ *   turn           ASC or DESC
+ *   limit, offset  how many entries the page holds, and how many stand
+ *                  before it
+ *
+ * An entry with no such value stands last in either direction, and
+ * entries of one value stand in the order of their save, turned round
+ * with the rest. Returns { totals, entries }: the totals by their names,
+ * and the page, each entry as { entryId, savedAt, photo, says }. Null
+ * when the copy is no longer there: it was deleted, or another one
+ * stands in its place.
+ */
+export async function readList({ values, where, totals, key, turn, limit, offset }, db = pool) {
+  const byMoment = (row) => `${row}.saved_at ${turn}, ${row}.entry_id ${turn}`;
+  const byKey = (value) => (key === null ? '' : `${value} ${turn} NULLS LAST, `);
+  const { rows } = await db.query(
+    `SELECT t.*, p.entry_id, p.saved_at, p.photo, p.says
+       FROM anotool_readable_copies c
+      CROSS JOIN LATERAL (SELECT ${totals.join(', ')} ${OF_COPY}${where}) t
+       LEFT JOIN LATERAL (
+         SELECT r.entry_id, r.saved_at, r.photo, r.says, ${key ?? 'NULL'} AS key ${OF_COPY}${where}
+          ORDER BY ${byKey(key)}${byMoment('r')}
+          LIMIT ${limit} OFFSET ${offset}) p ON true
+      WHERE c.tool_id = $1 AND c.copy_id = $2
+      ORDER BY ${byKey('p.key')}${byMoment('p')}`,
+    values,
+  );
+  if (rows.length === 0) return null;
+  return { totals: rows[0], entries: rows.filter((row) => row.entry_id !== null).map((row) => ({ entryId: row.entry_id, savedAt: row.saved_at, photo: row.photo, says: row.says })) };
+}
+
+/**
+ * The entries of a readable copy that have a photo and meet the
+ * conditions, in no order: each { entryId, takenAt }, the day and time
+ * of the photo as a camera writes them. `values` and `where` are as
+ * readList takes them. Null when the copy is no longer there.
+ */
+export async function readPhotosOfCopy({ values, where }, db = pool) {
+  const { rows } = await db.query(
+    `SELECT p.entry_id, p.taken_at
+       FROM anotool_readable_copies c
+       LEFT JOIN LATERAL (SELECT r.entry_id, r.taken_at ${OF_COPY} AND r.taken_at IS NOT NULL${where} OFFSET 0) p ON true
+      WHERE c.tool_id = $1 AND c.copy_id = $2`,
+    values,
+  );
+  if (rows.length === 0) return null;
+  return rows.filter((row) => row.entry_id !== null).map((row) => ({ entryId: row.entry_id, takenAt: row.taken_at }));
 }
 
 /**
@@ -443,22 +649,36 @@ export async function deleteOldPhotoSaves(db = pool) {
 }
 
 /**
- * Takes up to `limit` ended entries on `client`, the longest ended
- * first, and holds their rows until the transaction ends: each
- * { entryId, fileName }, the name of its photo's file or null. A row
- * that another transaction holds is passed over and never waited for,
- * so three masterpods that run the timer at the same moment each take
- * other entries. With `withFiles` false only the ended entries that
- * have no photo are taken.
+ * Deletes on `client` the rows of up to `limit` ended entries that have
+ * no photo, the longest ended first. Returns how many. A row that
+ * another transaction holds is passed over and never waited for, so
+ * three masterpods that run the timer at the same moment each take
+ * other entries.
  */
-export async function takeEnded(client, limit, withFiles) {
+export async function deleteEndedWithoutPhoto(client, limit) {
+  const { rowCount } = await client.query(
+    `DELETE FROM anotool_entries WHERE entry_id = ANY(ARRAY(
+       SELECT entry_id FROM anotool_entries WHERE ends_at <= now() AND file_name IS NULL
+       ORDER BY ends_at, entry_id LIMIT $1 FOR UPDATE SKIP LOCKED))`,
+    [limit],
+  );
+  return rowCount;
+}
+
+/**
+ * Takes up to `limit` ended entries that have a photo on `client`, the
+ * longest ended first, and holds their rows until the transaction ends:
+ * each { entryId, fileName }, the name of its photo's file. A row that
+ * another transaction holds is passed over, as above.
+ */
+export async function takeEnded(client, limit) {
   const { rows } = await client.query(
     `SELECT entry_id, file_name FROM anotool_entries
-     WHERE ends_at <= now() AND ($2::boolean OR file_name IS NULL)
+     WHERE ends_at <= now() AND file_name IS NOT NULL
      ORDER BY ends_at, entry_id
      LIMIT $1
      FOR UPDATE SKIP LOCKED`,
-    [limit, withFiles],
+    [limit],
   );
   return rows.map((row) => ({ entryId: row.entry_id, fileName: row.file_name }));
 }
@@ -951,7 +1171,8 @@ export async function deleteTypedOf(client, toolId) {
  * is, for the timer. "Has not ended" is asked of the clock at the
  * statement itself and not at the start of the transaction: an entry
  * that a member deleted after this transaction began has its end
- * between the two, and must stay deleted.
+ * between the two, and must stay deleted. The caller deletes the tool's
+ * readable copy, whose rows hold the ends too.
  */
 export async function moveEnds(client, toolId, keeps) {
   for (const table of ['anotool_entries', 'anotool_documents']) {

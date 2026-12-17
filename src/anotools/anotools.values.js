@@ -17,7 +17,9 @@ import { isObject } from '../util/is-object.js';
  *           row
  *   number  the digits as they were typed, as a text: a minus or none,
  *           1 to 12 digits, and after a point 1 to 6 more. It is never
- *           made a floating number: a sum adds whole millionths.
+ *           made a floating number: PostgreSQL adds up a list's as
+ *           decimal numbers, and a document's are added as whole
+ *           millionths.
  *   day     YYYY-MM-DD, a day that the calendar has
  *   choice  a text, one of the field's choices
  *   tags    a list of 1 to 10 tags, each once. A tag is a text of 1 to 40
@@ -29,11 +31,10 @@ import { isObject } from '../util/is-object.js';
  * mark, a vowel sign that is written onto a letter. Ordinary writing
  * puts a few on a letter. Two texts of one letter with hundreds of
  * marks on it take thousands of times as long to compare as two
- * ordinary texts, and this server compares texts when it filters a
- * tool's entries and puts them in order. So a text and a tag that hold
- * more than 30 marks in a row are not saved: 30 is the bound that the
- * Unicode standard itself names for a text that can be read as a
- * stream.
+ * ordinary texts, and PostgreSQL compares texts when it puts a tool's
+ * list in order (anotools.find.js). So a text and a tag that hold more
+ * than 30 marks in a row are not saved: 30 is the bound that the Unicode
+ * standard itself names for a text that can be read as a stream.
  *
  * An entry is read through the tool's fields as they are when it is
  * read (valueOf, handedOut). So after a kept change, the value of a
@@ -157,9 +158,10 @@ export function tooLong(values) {
 /**
  * The value that an entry's `values` hold for `field`, when it has the
  * form of the field's kind; undefined when the entry has none, or holds
- * something of another form under that name. A filter, an order, a sum
- * and a count read an entry through here, so that an entry's value is
- * never taken for what it is not.
+ * something of another form under that name. The tool's readable copy,
+ * from which PostgreSQL filters, puts in order, adds up and counts, is
+ * written through here (readableOf of anotools.readable.js), so that an
+ * entry's value is never taken for what it is not.
  */
 export function valueOf(field, values) {
   if (!Object.hasOwn(values, field.name)) return undefined;

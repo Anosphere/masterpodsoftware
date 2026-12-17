@@ -8,6 +8,7 @@ import { BUSINESS } from './anotools.photos.js';
 import {
   countEntries,
   countKeptTools,
+  deleteCopy,
   deleteDraft,
   deleteToolRows,
   deleteTypedOf,
@@ -77,7 +78,9 @@ import {
  * `keeps` changes, the ends of the tool's entries and documents are
  * moved (moveEnds in anotools.queries.js), so the change itself deletes
  * nothing. The tool's typed words are deleted, because its forms may
- * have changed.
+ * have changed. Its readable copy is deleted too (anotools.readable.js),
+ * because its entries lie there as the fields of before read them: the
+ * next list makes it anew.
  *
  * A draft is thrown away with /delete-anotool, which deletes it as it
  * deletes any tool (anotools.service.js), and the timer deletes a draft
@@ -86,8 +89,8 @@ import {
  * The locks. A draft is written, kept and deleted in one transaction
  * that takes its locks in one order: the pod's row, the pod's row of
  * anotool_drafts, the kept tool's row, the draft's own row of anotools.
- * The timer takes the row of anotool_drafts with a lock that waits for
- * nobody.
+ * The row of a tool's readable copy comes last. The timer takes the row
+ * of anotool_drafts with a lock that waits for nobody.
  */
 
 /** What a pod is told that has its kept tools in all, and what a pod is told that has kept its tools of 24 hours. */
@@ -203,10 +206,11 @@ export async function getDraft(anopod) {
  * the draft's title, icon, colour, page, script, fields and two settings; the
  * draft's rows of buttons and of layouts take the place of the kept
  * tool's; the ends of the kept tool's entries and documents are moved
- * when `keeps` changed; the kept tool's typed words are deleted; and
- * the draft is deleted as a tool is deleted, with what its try-out
- * saved. The kept tool keeps its id. No row of what it saved is
- * written but for those ends, and a change counts toward neither limit.
+ * when `keeps` changed; the kept tool's typed words and its readable
+ * copy are deleted; and the draft is deleted as a tool is deleted, with
+ * what its try-out saved. The kept tool keeps its id. No row of what it
+ * saved is written but for those ends, and a change counts toward
+ * neither limit.
  *
  * Both happen in one transaction, with the pod's row locked first, so
  * two requests of one pod come one after the other and both numbers
@@ -255,6 +259,7 @@ export async function keepTool(anopod, body) {
     await moveButtonsAndLayouts(client, toolId, kept.toolId);
     if (changed.keeps !== kept.keeps) await moveEnds(client, kept.toolId, changed.keeps);
     await deleteTypedOf(client, kept.toolId);
+    await deleteCopy(client, kept.toolId);
     await deleteToolRows(client, toolId);
     await deleteDraft(client, toolId);
     return ok(200, { toolId: toHex(kept.toolId) });
@@ -300,11 +305,11 @@ export async function standingTool(anopodId, changes) {
  * When the pod has a draft of the same thing, that draft is changed
  * where it stands: its row, the rows of its buttons and the rows of its
  * layouts are written anew, the ends of what its try-out saved are
- * moved when `keeps` changed, its typed words are deleted, and its 24
- * hours begin anew. Its id stays, and so does what its member saved
- * while trying it. Otherwise a new draft is written under a new id of
- * 32 random bytes, and a draft of another thing is deleted first, as a
- * tool is deleted.
+ * moved when `keeps` changed, its typed words and its readable copy are
+ * deleted, and its 24 hours begin anew. Its id stays, and so does what
+ * its member saved while trying it. Otherwise a new draft is written
+ * under a new id of 32 random bytes, and a draft of another thing is
+ * deleted first, as a tool is deleted.
  *
  * Returns { toolId, kept }: the draft's id, and for a change the kept
  * tool as its row is, null otherwise. Or { moved: true } when what the
@@ -339,6 +344,7 @@ export async function writeDraft({ anopodId, changes, from, tool, layouts }) {
       await writeLayouts(client, draft.toolId, layouts);
       if (tool.keeps !== before.keeps) await moveEnds(client, draft.toolId, tool.keeps);
       await deleteTypedOf(client, draft.toolId);
+      await deleteCopy(client, draft.toolId);
       await touchDraft(client, draft.toolId);
       return { toolId: draft.toolId, kept };
     }
