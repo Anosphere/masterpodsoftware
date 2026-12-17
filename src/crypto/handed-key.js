@@ -3,8 +3,9 @@ import { ANOPOD_KEY_OVERHEAD_BYTES } from './anopod-key.js';
 
 /**
  * Opening with a handed key: one piece that anopod-key.js encrypted to a
- * pod's own public key, opened by this server with the 32 bytes that the
- * pod's wallet handed it in a signed request.
+ * pod's own public key, or to an anoCloudTool's, opened by this server with
+ * the 32 bytes that a wallet which holds the private half handed it in a
+ * signed request. What follows speaks of a pod's key and holds for both.
  *
  * This server holds no private half of a pod's key, so it cannot open
  * what anopod-key.js made. The pod's wallet can: from the head of a

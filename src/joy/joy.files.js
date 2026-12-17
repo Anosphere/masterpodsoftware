@@ -2,15 +2,15 @@ import { isObject } from '../util/is-object.js';
 import { findFile } from './joy.queries.js';
 
 /**
- * Joy's files (spec section 35). How the wallet and the anoSphere work is
- * told in two files of text, and what an anoTool can do and how one is
- * written in a third, her guide to making tools. They live in this
- * server's database (joy_files) and come in by scripts/joy-files.js. Joy
- * reads one with her tool read_file, by its name, when a question needs
- * it, in her own chat and in the tool maker of the anoTools
- * (src/anotools/anotools.maker.js). This file holds the files' names,
- * the tool, the few words Joy is told when a call brings no file, and
- * the read.
+ * Joy's files (spec section 35). How the wallet and the anoSphere work
+ * is told in two files of text, and what an anoTool and an anoCloudTool
+ * can do and how one is written in a third, her guide to making tools.
+ * They live in this server's database (joy_files) and come in by
+ * scripts/joy-files.js. Joy reads one with her tool read_file, by its
+ * name, when a question needs it, in her own chat and in the tool maker
+ * of the anoTools (src/anotools/anotools.maker.js). This file holds the
+ * files' names, the tool, the few words Joy is told when a call brings
+ * no file, and the read.
  *
  * This server keeps no copy of a file in its memory. Each call reads the
  * file's row at that moment. So a file that the script has changed is
@@ -36,7 +36,7 @@ export const FILE_MAX_BYTES = 150_000;
 export const READ_FILE_TOOL = Object.freeze({
   name: 'read_file',
   description:
-    'Read one of your three files. wallet: how the anoPod wallet works, every part of it, with the names of its pages and buttons in English and in Thai and a list of known troubles. anosphere: what the anoSphere is, what it is for, how it is built and what is planned. anotools: what an anoTool can do and what it cannot do, and how one is written. Call it before you answer a question about the wallet or about the anoSphere. Read anotools before you answer what an anoTool can do, and in the tool maker before you make or change one. Read a file each time anew: nothing of a file stays in the chat. The whole text of the file comes back. Do not call it for anything else.',
+    'Read one of your three files. wallet: how the anoPod wallet works, every part of it, with the names of its pages and buttons in English and in Thai and a list of known troubles. anosphere: what the anoSphere is, what it is for, how it is built and what is planned. anotools: what an anoTool can do and what it cannot do, how one is written, and the same of an anoCloudTool, which several members use together. Call it before you answer a question about the wallet or about the anoSphere. Read anotools before you answer what an anoTool or an anoCloudTool can do, and in the tool maker before you make or change one. Read a file each time anew: nothing of a file stays in the chat. The whole text of the file comes back. Do not call it for anything else.',
   input_schema: {
     type: 'object',
     properties: {

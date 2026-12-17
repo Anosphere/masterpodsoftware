@@ -12,11 +12,12 @@ import { REDRAW_PHOTO_MS, SIZES, isTakenAt } from '../keepers/keepers.service.js
 // tool's photo that they were called for.
 import { describeKeeper, redrawPhoto, redrawPicture } from '../keepers/keepers.servers.js';
 import { UNREADABLE } from '../pictures/photo-file.js';
-import { scannerIsOn } from '../pictures/scanner.js';
+import { judgePicture, scannerIsOn } from '../pictures/scanner.js';
 import { decodeId, toHex } from '../util/ids.js';
 import { decodeBase64, pictureProblem } from '../util/images.js';
 import { isObject } from '../util/is-object.js';
 import { ok, refuse } from '../util/result.js';
+import { TOOL_GONE, photoKeyFor, seenThrough } from './anocloudtools.access.js';
 import { CLOUDFLARE_MS, GOOGLE_MS, deleteFile, photoBucketsAreSet, readRange, writeFile } from './anotools.buckets.js';
 import { findEntryFiles, findToolForPress } from './anotools.queries.js';
 
@@ -42,23 +43,36 @@ import { findEntryFiles, findToolForPress } from './anotools.queries.js';
  * (src/crypto/anopod-key.js) and joins them into one file, the small
  * picture first. It writes that file to the tools' bucket at Cloudflare
  * and then to the tools' bucket at Google (anotools.buckets.js). The
- * rules of the picture check are not asked: no other pod is handed a
- * tool's photo. A company is handed one size of it when the pod itself
- * presses a button that asks a model about a saved photo: Anthropic or
- * OpenAI then gets the photo's 720-pixel picture (anotools.ask.js). A
- * wallet page that was loaded before the upgrade sends the sizes
- * itself, drawn by the wallet, in a body as JSON: each of those is
- * drawn again by the redraw server, and the rest is the same.
+ * rules of the picture check are not asked for an ordinary anoTool: no
+ * other pod is handed its photos.
+ *
+ * In an anoCloudTool three things are different, because everybody in it
+ * can be handed a photo. The redrawn 720-pixel picture first goes through
+ * the picture check that pictures on sites go through
+ * (src/pictures/scanner.js), and a photo that it stops is not saved, and
+ * neither is its entry. Each size is encrypted to the tool's own public
+ * key and not to the pod that saves it, so the wallet of everybody who may
+ * see the entry opens it. And the two routes hand a photo to somebody who
+ * is not the owner only when the tool's lists show them its entry, or when
+ * they saved it; or when it is in a document that they may open.
+ *
+ * A company is handed one size of it when a pod presses a button that
+ * asks a model about a saved photo: Anthropic or OpenAI then gets the
+ * photo's 720-pixel picture (anotools.ask.js). A wallet page that was
+ * loaded before the upgrade sends the sizes itself, drawn by the
+ * wallet, in a body as JSON: each of those is drawn again by the redraw
+ * server, and the rest is the same.
  *
  * What stays of a photo. In the two buckets, the file, which only the
- * pod's wallet can open. In the entry's row, readable: the file's name
- * and the lengths of the encrypted sizes. And encrypted with the tool's
- * key, beside the entry's values: the day and time the photo was taken,
+ * pod's wallet can open, or in an anoCloudTool the wallets of the
+ * people in it. In the entry's row, readable: the file's name and the
+ * lengths of the encrypted sizes. And encrypted with the tool's key,
+ * beside the entry's values: the day and time the photo was taken,
  * whether its file named them, the place, the model's tags and text
  * about it, and, in a column of their own, SigLIP 2's numbers. The day
- * and time lie in the tool's readable copy too, while the tool is in use
- * (anotools.readable.js). This server keeps no photo: the sizes are in
- * its memory while the press runs.
+ * and time lie in the tool's readable copy too, while the tool is in
+ * use (anotools.readable.js). This server keeps no photo: the sizes are
+ * in its memory while the press runs.
  *
  * A photo belongs to its entry. It is saved with the entry and deleted
  * with it, by the timer (anotools.timer.js), and no press puts another
@@ -118,17 +132,19 @@ const ENTRIES_MAX = 30;
  * The time limits, in milliseconds. The doormen in front of this server
  * wait 30 seconds for its answer, so a press gets 25, counted from the
  * moment this server has it, and each call its own limit or what is
- * left of the 25 seconds, whichever is less (the press's clock, `left`).
- * They are the keepers' limits: one size at the redraw server, or a
- * photo's whole file there, which has the keepers' longer limit
- * (REDRAW_PHOTO_MS of keepers.service.js); a photo's
- * words and numbers at the AI server, up to 30 small pictures or the
- * heads of some photos read from Cloudflare at the same moment, and one
- * 720-pixel picture or one whole file read from there. A press that
- * asks a model, or that has a layout made, has the press's clock for its
- * checks alone: its answer is a stream, which has no limit on its whole.
+ * left of the 25 seconds, whichever is less (the press's clock,
+ * `left`). They are the keepers' limits: one size at the redraw server,
+ * or a photo's whole file there, which has the keepers' longer limit
+ * (REDRAW_PHOTO_MS of keepers.service.js); the picture check of an
+ * anoCloudTool's photo; a photo's words and numbers at the AI server,
+ * up to 30 small pictures or the heads of some photos read from
+ * Cloudflare at the same moment, and one 720-pixel picture or one whole
+ * file read from there. A press that asks a model, or that has a layout
+ * made, has the press's clock for its checks alone: its answer is a
+ * stream, which has no limit on its whole.
  */
 const REDRAW_MS = 5_000;
+const JUDGE_MS = 10_000;
 const DESCRIBE_MS = 10_000;
 const SMALL_READS_MS = 5_000;
 export const ONE_READ_MS = 8_000;
@@ -283,10 +299,11 @@ export function dropFile(fileName, atGoogle) {
  * press's photo, with the sizes as `pictures`.
  * The steps: the redraw server draws the sizes that the tool keeps from
  * the file, in one call (the sizes of a body as JSON go there at the
- * same moment, one call each); the redrawn 720-pixel picture goes to the AI server, whose
+ * same moment, one call each); for an anoCloudTool the redrawn 720-pixel
+ * picture passes the picture check (checkedForOthers); the same picture goes to the AI server, whose
  * model writes its tags and text and whose second model, SigLIP 2, makes
  * its numbers; each redrawn size is encrypted to the pod's own public
- * key and they are joined into one file, the small picture first; the
+ * key, or to the anoCloudTool's, and they are joined into one file, the small picture first; the
  * file is written to the bucket at Cloudflare and then to the bucket at
  * Google.
  *
@@ -301,6 +318,9 @@ export function dropFile(fileName, atGoogle) {
  *   400 invalid thumbnail | medium | original
  *                              for a body as JSON: the redraw server
  *                              could not open that size
+ *   422 picture stopped: <rule>
+ *                              for an anoCloudTool: the picture check
+ *                              stopped it
  *   503 anotools busy          the AI server's line is full
  *   503 anotools unavailable   the redraw server, the AI server or a
  *                              bucket gave no answer that can be used,
@@ -319,6 +339,8 @@ export async function storePhoto({ anopod, tool, entryId, photo, left }) {
   const drawn = photo.file === undefined ? await redrawSizes(photo.pictures, sizes, left) : await redrawFile(photo.file, sizes, left);
   if (drawn.refusal) return { refusal: drawn.refusal };
   const { redrawn } = drawn;
+  const stopped = await checkedForOthers(tool, redrawn[1], left);
+  if (stopped !== null) return { refusal: stopped };
 
   // The AI server: the model's tags and text and SigLIP 2's numbers, of the redrawn 720-pixel picture.
   const describeMs = left(DESCRIBE_MS);
@@ -329,9 +351,28 @@ export async function storePhoto({ anopod, tool, entryId, photo, left }) {
 
   // The lock of each size and the one file, to Cloudflare and then to Google.
   const fileName = `${toHex(anopod.anopodId)}/${toHex(tool.toolId)}/${toHex(entryId)}-${randomBytes(8).toString('hex')}`;
-  const written = await writeSizes({ anopod, fileName, id: entryId, redrawn, sizes, left });
+  const written = await writeSizes({ anopod, tool, fileName, id: entryId, redrawn, sizes, left });
   if (written.refusal) return { refusal: written.refusal };
   return { fileName, sizeBytes: written.sizeBytes, numbers: described.numbers, gemmaTags: described.tags, gemmaText: described.text };
+}
+
+/**
+ * The picture check of a photo or of a picture of the tool's own that goes
+ * into an anoCloudTool: null when it passed, and for an ordinary anoTool,
+ * whose pictures only its own pod is handed, with no look at it.
+ * `picture` is the 720-pixel picture as the redraw server drew it, from
+ * the one file that the press brought: the other sizes are drawn from the
+ * same file. Otherwise the refusal: 422 picture stopped: <rule>, whose
+ * rule the wallet has a sentence for, as for a picture on a site; or 503
+ * anotools unavailable when the AI server gave no answer that can be used,
+ * in time.
+ */
+export async function checkedForOthers(tool, picture, left) {
+  if (tool.cloud === null) return null;
+  const judgeMs = left(JUDGE_MS);
+  if (judgeMs === 0) return outOfTime('the picture check');
+  const refusal = await judgePicture(picture, judgeMs);
+  return refusal === null || refusal.status === 422 ? refusal : refuse(503, UNAVAILABLE);
 }
 
 /**
@@ -372,23 +413,24 @@ export async function redrawSizes(pictures, sizes, left) {
 
 /**
  * Encrypts the redrawn sizes of one photo, or of one picture of a
- * tool's own, each to the pod's own public key, joins them into one
- * file, the small picture first, and writes that file under `fileName`
- * to the tools' bucket at Cloudflare and then to the one at Google.
- * `id` is what the encryption of each size is bound to: the entry's id
- * for a photo, the picture's id for a picture of the tool's own.
- * Returns { sizeBytes }, the lengths of the encrypted sizes in their
- * order, or { refusal }, 503 anotools unavailable, with nothing left in
- * a bucket that this server can take away again: when a write fails,
- * the file is deleted again where it may have arrived.
+ * tool's own, each to the pod's own public key, or in an anoCloudTool
+ * to the tool's (photoKeyFor), joins them into one file, the small
+ * picture first, and writes that file under `fileName` to the tools'
+ * bucket at Cloudflare and then to the one at Google. `id` is what the
+ * encryption of each size is bound to: the entry's id for a photo, the
+ * picture's id for a picture of the tool's own. Returns { sizeBytes },
+ * the lengths of the encrypted sizes in their order, or { refusal },
+ * 503 anotools unavailable, with nothing left in a bucket that this
+ * server can take away again: when a write fails, the file is deleted
+ * again where it may have arrived.
  */
-export async function writeSizes({ anopod, fileName, id, redrawn, sizes, left }) {
+export async function writeSizes({ anopod, tool, fileName, id, redrawn, sizes, left }) {
   let sealed;
   try {
-    const recipient = { p256: anopod.chatPublicKey, mlkem: anopod.chatPublicKeyPq };
+    const recipient = photoKeyFor(anopod, tool.cloud);
     sealed = redrawn.map((bytes, index) => encryptToAnopodKey(recipient, bytes, PHOTO_LABEL, photoAad(id, sizes[index].number)));
   } catch {
-    console.log("anotools: the encryption failed: the pod's own key is no key");
+    console.log(`anotools: the encryption failed: the ${tool.cloud === null ? "pod's" : "anoCloudTool's"} own key is no key`);
     return { refusal: refuse(503, UNAVAILABLE) };
   }
   const file = Buffer.concat(sealed);
@@ -432,37 +474,74 @@ function asked(anopod, body) {
 }
 
 /**
- * POST /get-anotool-photos (setup). Body { toolId, entryIds, size }:
+ * Where the photos of the entries `entryIds` lie that the caller may be
+ * handed: { files }, as findEntryFiles of anotools.queries.js returns
+ * them, or { refusal }. `request` is the request's body, and
+ * `ofDocument` is photosOfDocument() of anotools.documents.js: that file
+ * needs this one, so the routes' handlers hand its function in.
  *
- *   toolId    a tool of the caller's own
+ * Of an ordinary anoTool and of one's own anoCloudTool that is every
+ * one of them. Anybody else in an anoCloudTool is handed the photo of
+ * an entry that they saved themselves, and of every entry when a list
+ * that everybody may fill shows all (seenThrough of
+ * anocloudtools.access.js). A request that names a document of the tool
+ * is about the photos in that document: then it carries the tool's key,
+ * with which the document is opened, and is handed the photos of the
+ * document's entries, when the caller may open the document. An entry
+ * that the caller may not see is answered as one that has no photo.
+ */
+async function filesFor(anopod, tool, entryIds, request, ofDocument) {
+  if (tool.cloud === null || tool.cloud.mine) return { files: await findEntryFiles(tool.toolId, entryIds, null) };
+  if (request.documentId !== undefined && request.documentId !== null) return ofDocument(anopod, tool, entryIds, request);
+  const seen = seenThrough(tool.buttons, tool.cloud);
+  return { files: await findEntryFiles(tool.toolId, entryIds, seen.entries ? null : anopod.anopodId) };
+}
+
+/**
+ * POST /get-anotool-photos (setup). Body { toolId, entryIds, size }, and in
+ * an anoCloudTool for the photos of a document also { documentId, toolKey }:
+ *
+ *   toolId    a tool that the caller uses
  *   entryIds  the ids of 1 to 30 entries of that tool, each once
  *   size      `thumbnail`, the small picture, or `medium`, the 720-pixel
  *             picture, which is handed out for one entry at a time
+ *   documentId, toolKey
+ *             a document of the anoCloudTool that the caller may open, and
+ *             the tool's key: the entries are those of the document, which
+ *             the caller's own lists may not show
  *
  * 200 { photos }: one for each id, in the order of the ids, each
  * { entryId, picture }: that size of the entry's photo as it lies in the
- * photo's file, encrypted to the pod's own key, as base64. `picture` is
+ * photo's file, encrypted to the pod's own key, or to the anoCloudTool's,
+ * as base64. `picture` is
  * null for an entry that has no photo, that is not there or has ended,
+ * that the caller may not see,
  * or whose file Cloudflare does not have. The sizes are read from
  * Cloudflare at the same moment, each by its place in its file. The full
- * photo is handed out by no route. This request carries no tool's key:
- * what it hands out only the pod's wallet can open, and what it reads of
+ * photo is handed out by no route. But for the photos of a document this
+ * request carries no tool's key:
+ * what it hands out only the pod's wallet can open, or the wallets of the
+ * people in the anoCloudTool, and what it reads of
  * a row is readable.
  *
  * The refusals, in the order of the checks: 403 not for a business pod;
  * 503 photos are off; 400 invalid toolId; 400 invalid entryIds; 400
  * invalid size, also for more than one entry with `medium`; 404 tool not
- * found; 503 anotools unavailable when a read from Cloudflare failed.
+ * found; for the photos of a document those of photosOfDocument; 503
+ * anotools unavailable when a read from Cloudflare failed.
  */
-export async function photos(anopod, body) {
+export async function photos(anopod, body, ofDocument) {
   const request = asked(anopod, body);
   if (request.refusal) return request.refusal;
   const { toolId, entryIds } = request;
   const size = SIZES.slice(0, 2).find((one) => one.name === body.size);
   if (size === undefined || (size.number === 2 && entryIds.length > 1)) return refuse(400, 'invalid size');
-  if ((await findToolForPress(anopod.anopodId, toolId)) === null) return refuse(404, 'tool not found');
+  const tool = await findToolForPress(anopod.anopodId, toolId);
+  if (tool === null) return refuse(404, TOOL_GONE);
+  const found = await filesFor(anopod, tool, entryIds, body, ofDocument);
+  if (found.refusal) return found.refusal;
 
-  const rowById = new Map((await findEntryFiles(toolId, entryIds)).map((row) => [toHex(row.entryId), row]));
+  const rowById = new Map(found.files.map((row) => [toHex(row.entryId), row]));
   const read = await Promise.all(
     entryIds.map((entryId) => {
       const row = rowById.get(toHex(entryId));
@@ -477,32 +556,37 @@ export async function photos(anopod, body) {
 
 /**
  * POST /get-anotool-photo-heads (setup). Body { toolId, entryIds }: a
- * tool of the caller's own, and the ids of 1 to 30 of its entries, each
- * once.
+ * tool that the caller uses, and the ids of 1 to 30 of its entries, each
+ * once; and in an anoCloudTool for the photos of a document also
+ * { documentId, toolKey }, as /get-anotool-photos takes them.
  *
  * 200 { photos }: one for each id, in the order of the ids, each
  * { entryId, heads }: the head of each size of the entry's photo, in the
  * order in which the sizes lie in the photo's file, each as base64. A
  * head is the first 1,601 bytes of an encrypted size: the one-time
  * public key and the ML-KEM ciphertext. From it and the private half of
- * the pod's key, the wallet works out the key that the size was
+ * the pod's key, or of the anoCloudTool's, the wallet works out the key that the size was
  * encrypted under, which it hands to this server with a press that has
  * this server work on that photo (src/crypto/handed-key.js). `heads` is
  * null for an entry that has no photo, that is not there or has ended,
- * or whose file Cloudflare does not have.
+ * that the caller may not see, or whose file Cloudflare does not have.
  *
  * The refusals, in the order of the checks: 403 not for a business pod;
- * 503 photos are off; 400 invalid toolId; 400 invalid entryIds; 404 tool
- * not found; 503 anotools unavailable when a read from Cloudflare
- * failed.
+ * 503 photos are off; 400 invalid toolId; 400 invalid entryIds; 404
+ * tool not found; for the photos of a document those of
+ * photosOfDocument; 503 anotools unavailable when a read from
+ * Cloudflare failed.
  */
-export async function photoHeads(anopod, body) {
+export async function photoHeads(anopod, body, ofDocument) {
   const request = asked(anopod, body);
   if (request.refusal) return request.refusal;
   const { toolId, entryIds } = request;
-  if ((await findToolForPress(anopod.anopodId, toolId)) === null) return refuse(404, 'tool not found');
+  const tool = await findToolForPress(anopod.anopodId, toolId);
+  if (tool === null) return refuse(404, TOOL_GONE);
+  const found = await filesFor(anopod, tool, entryIds, body, ofDocument);
+  if (found.refusal) return found.refusal;
 
-  const rowById = new Map((await findEntryFiles(toolId, entryIds)).map((row) => [toHex(row.entryId), row]));
+  const rowById = new Map(found.files.map((row) => [toHex(row.entryId), row]));
   const read = await Promise.all(
     entryIds.map((entryId) => {
       const row = rowById.get(toHex(entryId));

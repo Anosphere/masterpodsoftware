@@ -84,7 +84,8 @@ import {
  * another does nothing. It looks for the entries whose end lies after
  * that moment plus 30 days and no later than now plus 30 days, which
  * are the entries that came within 30 days since the last look, writes
- * for each tool among them the notification for the tool's pod, unless
+ * for each tool among them the notification for the tool's pod, and for an
+ * anoCloudTool for everybody in it, unless
  * that pod has one about that tool already, read or unread, and sets
  * the row to now. An entry that was deleted is never told: its end
  * lies in the past. An entry with no end is never told. No
@@ -101,7 +102,8 @@ import {
  * masterpod, or a request of the draft's own pod, holds is passed over
  * and not waited for. Each is deleted as its member's own "Throw away"
  * deletes it, which is how /delete-anotool deletes a tool: what was
- * saved while the draft was tried gets its end at that moment, and the
+ * saved while the draft was tried gets its end at that moment, the rows of
+ * a draft that is an anoCloudTool go from its three tables too, and the
  * things above delete the rows and the files at the next tick, since a
  * tick does them before this one. A tick makes up to ROUNDS such
  * rounds.

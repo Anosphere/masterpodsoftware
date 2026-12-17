@@ -67,6 +67,11 @@ import { WRONG_KEY, handedOut, openContent, valueOf, valuesIn } from './anotools
  * All of this is a search by words. A sentence that names only a time
  * has none: the function below says how it is answered.
  *
+ * In an anoCloudTool the search is one person's. For a button that works
+ * on one's own entries it looks through those alone, also at "Show more",
+ * whose ids come from the wallet; and the choices and tags of a field that
+ * is the owner's alone go into nobody else's reading and answer.
+ *
  * An entry without a photo is never found by a sentence: it has no
  * numbers. The order of the button's row is not used. No photo travels
  * at a search: the AI server, which is our own and keeps nothing, gets
@@ -237,18 +242,21 @@ function answerOf(entries, search) {
 
 /**
  * A press of a button of the anoSkill find_entries whose filter holds a
- * sentence. `press` is { tool, key, body, sentence, conditionsFor,
- * left }: the tool, the tool's key, the press's body, the sentence with
- * the spaces cut off its ends, the function that makes the conditions of
- * the form's other filter boxes for a readable copy (anotools.find.js),
- * and the press's clock. Of the body it takes `today`, the phone's own
- * date, YYYY-MM-DD, at "Search"; or `search`, what the answer before
- * handed out, unchanged, at "Show more". The body's `offset` and `kinds`
- * are not read.
+ * sentence. `press` is { anopod, tool, savedBy, key, body, sentence,
+ * conditionsFor, left }: the caller, the tool with the fields that they
+ * may see, the pod whose entries alone the press works on, or null, the
+ * tool's key, the press's body, the sentence with the spaces cut off
+ * its ends, the function that makes the conditions of the form's other
+ * filter boxes for a readable copy (anotools.find.js), and the press's
+ * clock. Of the body it takes `today`, the phone's own date,
+ * YYYY-MM-DD, at "Search"; or `search`, what the answer before handed
+ * out, unchanged, at "Show more". The body's `offset` and `kinds` are
+ * not read.
  *
  * 200 { entries, found, sums, kinds, more, search }. For a sentence
  * with words to search by, `entries` is ten entries at the most, each
- * { entryId, savedAt, values, photo }, as a list's entry is answered:
+ * { entryId, savedAt, values, photo }, as a list's entry is answered,
+ * in an anoCloudTool with who saved and changed it:
  * the entries that the model named first, then the other entries that
  * were looked through; `found` is null, and `sums` and `kinds` are
  * empty: a search by a sentence counts nothing; `more` says whether
@@ -269,15 +277,17 @@ function answerOf(entries, search) {
  *
  * The refusals: 400 invalid search, for a `search` that is not what
  * this server hands out; 400 invalid today; 404 tool not found when the
- * tool was deleted while the press was on its way; 409 wrong tool key
- * when an entry of the tool does not open with the key; 503 anotools
- * busy when the AI server's line is full; 503 anotools unavailable when
- * the AI server gave no answer that can be used, in time, when the image
- * scanner is off, whose settings name it, or when the press's time was
- * over while another press was making the tool's readable copy. Haiku
- * giving no answer is no refusal.
+ * tool was deleted while the press was on its way, or the caller was
+ * taken out of the anoCloudTool; 409 tool changed when a change of the
+ * anoCloudTool was kept meanwhile; 409 wrong tool key when an entry of
+ * the tool does not open with the key; 503 anotools busy when the AI
+ * server's line is full; 503 anotools unavailable when the AI server
+ * gave no answer that can be used, in time, when the image scanner is
+ * off, whose settings name it, or when the press's time was over while
+ * another press was making the tool's readable copy. Haiku giving no
+ * answer is no refusal.
  */
-export async function searchBySentence({ tool, key, body, sentence, conditionsFor, left }) {
+export async function searchBySentence({ anopod, tool, savedBy, key, body, sentence, conditionsFor, left }) {
   let fields;
   if (body.search !== undefined && body.search !== null) {
     fields = fieldsOfSearch(body.search);
@@ -291,7 +301,7 @@ export async function searchBySentence({ tool, key, body, sentence, conditionsFo
   if (fields.words === '' && fields.days === null) return answerOf([], null);
 
   /** One entry as a list's entry is answered, from its row and what it says. */
-  const handed = (one) => ({ entryId: toHex(one.row.entryId), savedAt: one.row.savedAt.toISOString(), values: handedOut(tool.fields, valuesIn(one.said)), photo: one.row.hasPhoto });
+  const handed = (one) => ({ entryId: toHex(one.row.entryId), savedAt: one.row.savedAt.toISOString(), values: handedOut(tool.fields, valuesIn(one.said)), photo: one.row.hasPhoto, ...(tool.cloud === null ? {} : one.row.hands) });
 
   // The entries that were looked through and not answered yet, in the
   // sequence in which they are answered: their rows are read by their
@@ -301,7 +311,7 @@ export async function searchBySentence({ tool, key, body, sentence, conditionsFo
   const waitingRow = new Map();
   let waiting = [];
   if (fields.words !== '' && fields.rest.length > 0) {
-    for (const row of await findEntries(tool.toolId, fields.rest.map((id) => Buffer.from(id, 'hex')))) waitingRow.set(toHex(row.entryId), row);
+    for (const row of await findEntries(tool.toolId, fields.rest.map((id) => Buffer.from(id, 'hex')), savedBy)) waitingRow.set(toHex(row.entryId), row);
     waiting = fields.rest.filter((id) => waitingRow.has(id));
   }
 
@@ -348,7 +358,7 @@ export async function searchBySentence({ tool, key, body, sentence, conditionsFo
   // was changed in that moment, it is made once more.
   let photos = null;
   while (photos === null) {
-    const opened = await openCopy({ toolId: tool.toolId, key, left });
+    const opened = await openCopy({ tool, anopod, key, left });
     if (opened.refusal) return opened.refusal;
     const conditions = conditionsFor(opened.copy);
     if (conditions.refusal) return conditions.refusal;
@@ -386,7 +396,7 @@ export async function searchBySentence({ tool, key, body, sentence, conditionsFo
 
   // The candidates, read again by their ids and opened. One that was
   // deleted between the two reads is passed over.
-  const rowById = new Map((await findEntries(tool.toolId, candidates.map((one) => Buffer.from(one.id, 'hex')))).map((row) => [toHex(row.entryId), row]));
+  const rowById = new Map((await findEntries(tool.toolId, candidates.map((one) => Buffer.from(one.id, 'hex')), savedBy)).map((row) => [toHex(row.entryId), row]));
   const opened = [];
   for (const candidate of candidates) {
     const row = rowById.get(candidate.id);

@@ -324,12 +324,14 @@ const ANOTOOL_BUCKET_SETTINGS = Object.freeze([
 
 /**
  * The settings of the anoTools (src/anotools/): the small apps that a
- * member has in their anoPod. Three numbers, each with a default: how
+ * member has in their anoPod. Four numbers, each with a default: how
  * many megabytes of entries one tool holds at the most, how many
- * documents one tool holds at the most, and how many photos an anoPod
- * saves into its tools in any 24 hours. A picture of a tool's own counts
- * among those photos. The megabytes bound how long the first list of a
- * tool takes, for which this server opens all its entries
+ * documents one tool holds at the most, how many photos an anoPod saves
+ * into its tools in any 24 hours, and how many people one anoCloudTool
+ * has at the most, its owner and the open invitations counted with
+ * them. A picture of a tool's own counts among those photos. The
+ * megabytes bound how long the first list of a tool takes, for which
+ * this server opens all its entries
  * (src/anotools/anotools.readable.js).
  *
  * And the two buckets that the file of a tool's photo is written to: one
@@ -373,6 +375,7 @@ function readAnotools() {
   const megabytesPerTool = optionalInteger('ANOTOOLS_MEGABYTES_PER_TOOL', 100);
   const documentsPerTool = optionalInteger('ANOTOOLS_DOCUMENTS_PER_TOOL', 1_000);
   const photosPerDay = optionalInteger('ANOTOOLS_PHOTOS_PER_DAY', 100);
+  const peoplePerTool = optionalInteger('ANOTOOLS_PEOPLE_PER_TOOL', 50);
   const asking = {
     smallQuestionsPerDay: optionalCount('ANOTOOLS_SMALL_QUESTIONS_PER_DAY', 200),
     largeQuestionsPerDay: optionalCount('ANOTOOLS_LARGE_QUESTIONS_PER_DAY', 50),
@@ -382,7 +385,7 @@ function readAnotools() {
   };
   const values = Object.fromEntries(ANOTOOL_BUCKET_SETTINGS.map((name) => [name, optionalText(name)]));
   const missing = ANOTOOL_BUCKET_SETTINGS.filter((name) => values[name] === null);
-  if (missing.length === ANOTOOL_BUCKET_SETTINGS.length) return Object.freeze({ megabytesPerTool, documentsPerTool, photosPerDay, ...asking, r2: null, google: null });
+  if (missing.length === ANOTOOL_BUCKET_SETTINGS.length) return Object.freeze({ megabytesPerTool, documentsPerTool, photosPerDay, peoplePerTool, ...asking, r2: null, google: null });
   if (missing.length > 0) {
     throw new Error(`${missing.join(', ')}: missing. The seven settings of the buckets of the anoTools' photos go together: set all of them or none`);
   }
@@ -406,6 +409,7 @@ function readAnotools() {
     megabytesPerTool,
     documentsPerTool,
     photosPerDay,
+    peoplePerTool,
     ...asking,
     r2: Object.freeze({
       endpoint,

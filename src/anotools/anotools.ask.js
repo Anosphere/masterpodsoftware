@@ -27,10 +27,10 @@ import { addQuestionTokens, countQuestion, findEntryPhoto } from './anotools.que
  * most that the wallet drew: as bytes, in a form upload
  * (src/auth/photo-upload.js), and from a wallet page that was loaded
  * before the upgrade as base64 inside a body as JSON. A photo that is
- * saved already is named by its entry's id: the
- * file of a tool's photo is encrypted to the pod's own key, so the press
- * carries the key of that one photo's 720-pixel picture, which the pod's
- * wallet worked out from the head of that size
+ * saved already is named by its entry's id: the file of a tool's photo
+ * is encrypted to the pod's own key, or to the anoCloudTool's, so the
+ * press carries the key of that one photo's 720-pixel picture, which
+ * the pod's wallet worked out from the head of that size
  * (/get-anotool-photo-heads). This server reads that one size from the
  * tools' bucket at Cloudflare, by its place in the photo's file, and
  * opens it in its memory with the handed key
@@ -105,8 +105,9 @@ function readBoxes(sent) {
 /**
  * A press of a button of the anoSkill ask_small_model or
  * ask_large_model. `model` is 'small' or 'large', and `press` is
- * { anopod, tool, settings, body, left, file }: the caller, the tool,
- * the settings of the button's row, the press's body, the press's
+ * { anopod, tool, settings, savedBy, body, left, file }: the caller, the
+ * tool, the settings of the button's row, whose saved photos can go along
+ * (null for everybody's), the press's body, the press's
  * clock, and for a press that came as a form upload its picture,
  * { bytes, kind }.
  * Of the row's settings a question takes:
@@ -131,7 +132,8 @@ function readBoxes(sent) {
  *             the most. A press that came as a form upload names no
  *             `picture`: its part `photo` is that JPEG, as bytes
  *   entryId   for a row with a photo: an entry of this tool that has
- *             not ended, whose saved photo goes along in its 720-pixel
+ *             not ended and that the press works on, whose saved photo
+ *             goes along in its 720-pixel
  *             size. A press that names an entry is a question about a
  *             saved photo, and its `picture` is not looked at
  *   photoKey  the key of that size, 32 bytes, as 64 hex characters
@@ -161,7 +163,8 @@ function readBoxes(sent) {
  *   503 photos are off           the settings of the tools' two buckets
  *                                are not there
  *   404 entry not found          the id names no entry of this tool that
- *                                has not ended
+ *                                has not ended, or one that the press
+ *                                does not work on
  *   400 entry has no photo
  *   400 nothing to ask           no box holds a text and no photo goes
  *                                along
@@ -177,7 +180,7 @@ function readBoxes(sent) {
  *                                `nextAt`, the moment at which the day
  *                                ends, and `perDay`, the number
  */
-async function ask(model, { anopod, tool, settings, body, left, file }) {
+async function ask(model, { anopod, tool, settings, savedBy, body, left, file }) {
   if (!modelIsOn(model)) return refuse(503, OFF_WORDS[model]);
   const read = readBoxes(body.values);
   if (read === null) return refuse(400, 'invalid values');
@@ -207,7 +210,7 @@ async function ask(model, { anopod, tool, settings, body, left, file }) {
   let picture;
   try {
     if (!photoBucketsAreSet()) return refuse(503, OFF);
-    const row = await findEntryPhoto(tool.toolId, entryId);
+    const row = await findEntryPhoto(tool.toolId, entryId, savedBy);
     if (row === null) return refuse(404, 'entry not found');
     if (row.fileName === null) return refuse(400, 'entry has no photo');
     // The 720-pixel size, by its place in the photo's file: after the

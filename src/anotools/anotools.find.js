@@ -1,10 +1,11 @@
 import { toHex } from '../util/ids.js';
 import { isObject } from '../util/is-object.js';
 import { ok, refuse } from '../util/result.js';
+import { fieldsFor } from './anocloudtools.access.js';
 import { OF_COPY, readList } from './anotools.queries.js';
 import { ORDER_CHARS, foldHeld, openCopy } from './anotools.readable.js';
 import { isSentence, searchBySentence } from './anotools.search.js';
-import { TEXT_MAX_CHARS, handedOut, isDay, isNumber, isTag, isText } from './anotools.values.js';
+import { TEXT_MAX_CHARS, handedOut, isDay, isNumber, isTag, isText, isUsername } from './anotools.values.js';
 
 /**
  * "Find entries", the anoSkill find_entries: a filter over one tool's
@@ -22,6 +23,12 @@ import { TEXT_MAX_CHARS, handedOut, isDay, isNumber, isTag, isText } from './ano
  *
  * Nothing that a member typed and no name of a field stands in the text
  * of a statement: each is a parameter of it.
+ *
+ * In an anoCloudTool a list is made for one person. It knows the fields
+ * that this person may see and no other, so a filter, an order, a sum and
+ * a count cannot name one that is the owner's alone; and for a button that
+ * works on one's own entries every part of the statement, the page, the
+ * count and the sums, is held to the entries that this person saved.
  */
 
 /** How many entries one answer holds. */
@@ -32,6 +39,9 @@ const BOX = /^[a-z][a-z0-9_]{0,23}$/;
 
 /** The filter box that holds a sentence to search the tool's photos by. No field of a tool has this name. */
 const SENTENCE = 'sentence';
+
+/** The filter box of an anoCloudTool that holds a username: the list shows what that person saved. No field of such a tool has this name. */
+const SAVED_BY = 'saved_by';
 
 /** A moment on the wire, as JavaScript writes one: YYYY-MM-DDTHH:MM:SS.sssZ. The year can be 0000 here: it holds the first moments of the year 1 in Thailand. */
 const MOMENT = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/;
@@ -82,20 +92,23 @@ const foldedTagsSql = (given, field) => `COALESCE(r.folded->${given.name(field)}
  *                       the moment at which the day after the last
  *                       begins, so the days are the phone's.
  *   <a field's name>    text: the value holds these letters, capital or
- *                       small; choice, number, day: the value is this
- *                       one; tags: the entry has this tag, in capital or
+ *                       small; choice, number, day, person: the value is
+ *                       this one; tags: the entry has this tag, in capital or
  *                       small letters
  *   <name>_min, _max    number, day: the value is this one or greater,
  *                       or this one or smaller
+ *   saved_by            in an anoCloudTool (`shared`): the entry was saved
+ *                       by the person with this username
  *
  * An entry that has no value for the field passes no box on that field.
  */
-function conditionOf(given, fieldByName, name, text) {
+function conditionOf(given, fieldByName, name, text, shared) {
   if (name === 'day_from' || name === 'day_to') {
     if (!isMoment(text)) return null;
     // As microseconds since 1970: PostgreSQL reads no text with the year 0000.
     return `r.saved_at ${name === 'day_from' ? '>=' : '<'} 'epoch'::timestamptz + ${given.add(String(BigInt(Date.parse(text)) * 1000n), 'bigint')} * interval '1 microsecond'`;
   }
+  if (shared && name === SAVED_BY) return isUsername(text) ? `r.saved_by = (SELECT a.anopod_id FROM anopods a WHERE a.username = ${given.add(text, 'text')})` : null;
   const field = fieldByName.get(name);
   if (field !== undefined) {
     switch (field.kind) {
@@ -109,6 +122,8 @@ function conditionOf(given, fieldByName, name, text) {
         return isDay(text) ? `${valueSql(given, field)} = ${given.add(text, 'text')}` : null;
       case 'tags':
         return isTag(text) ? `${foldedTagsSql(given, field)} ? ${given.add(foldHeld(text), 'text')}` : null;
+      case 'person':
+        return isUsername(text) ? `${valueSql(given, field)} = ${given.add(text, 'text')}` : null;
       default:
         return null;
     }
@@ -129,18 +144,21 @@ function conditionOf(given, fieldByName, name, text) {
  * none. Or { refusal }, 400 invalid filter: <box>, for the first box
  * that the fields do not allow or whose text does not fit it. With
  * `bySentence` the box `sentence` is no condition: it is held to its
- * own bound alone.
+ * own bound alone. `person` is { cloud, savedBy }: what the tool is to the
+ * caller, null for an ordinary anoTool, and the pod whose entries alone
+ * the press works on, or null. The copy's fields are the ones that the
+ * caller may see.
  */
-function conditionsFor(copy, filter, bySentence) {
+function conditionsFor(copy, filter, bySentence, { cloud, savedBy }) {
   const given = parametersFor(copy);
   const fieldByName = new Map(copy.fields.map((field) => [field.name, field]));
-  let where = '';
+  let where = savedBy === null ? '' : ` AND r.saved_by = ${given.add(savedBy, 'bytea')}`;
   for (const [name, text] of Object.entries(filter)) {
     if (bySentence && name === SENTENCE) {
       if (!isSentence(text.trim())) return { refusal: refuse(400, `invalid filter: ${name}`) };
       continue;
     }
-    const condition = conditionOf(given, fieldByName, name, text);
+    const condition = conditionOf(given, fieldByName, name, text, cloud !== null);
     if (condition === null) return { refusal: refuse(400, `invalid filter: ${name}`) };
     where += ` AND ${condition}`;
   }
@@ -152,12 +170,13 @@ function conditionsFor(copy, filter, bySentence) {
  * row; or null when the order goes by the moment of the save alone.
  *
  * `sort_by` names a field, or `day` or nothing for the moment of the
- * save. Numbers and days go by their value, a choice by the place of the
- * value in the field's choices, text and tags (as the one text with
- * commas between them that a list shows) by the collation anotool_text,
- * over the first ORDER_CHARS characters of the text: the order of a Thai
- * dictionary, in which Latin letters stand as in English, and a number
- * inside a text counts by its value, so "Box 2" stands before "Box 10".
+ * save. Numbers and days go by their value, a person by the letters of
+ * the username, a choice by the place of the value in the field's
+ * choices, text and tags (as the one text with commas between them that
+ * a list shows) by the collation anotool_text, over the first
+ * ORDER_CHARS characters of the text: the order of a Thai dictionary,
+ * in which Latin letters stand as in English, and a number inside a
+ * text counts by its value, so "Box 2" stands before "Box 10".
  */
 function keyOf(given, fields, settings) {
   const field = typeof settings.sort_by === 'string' ? fields.find((one) => one.name === settings.sort_by) : undefined;
@@ -165,6 +184,7 @@ function keyOf(given, fields, settings) {
     case 'number':
       return numberSql(given, field);
     case 'day':
+    case 'person':
       return valueSql(given, field);
     case 'choice':
       return `array_position(${given.add(field.choices, 'text[]')}, r.says->>${given.name(field)})`;
@@ -202,8 +222,8 @@ function kindsOf(given, field, where) {
  * texts that agree in their first ORDER_CHARS characters, stand in the
  * order of their save, turned round with the rest.
  */
-async function listFrom(copy, settings, { filter, offset, kinds }) {
-  const conditions = conditionsFor(copy, filter, false);
+async function listFrom(copy, settings, { filter, offset, kinds }, { anopod, cloud, savedBy }) {
+  const conditions = conditionsFor(copy, filter, false, { cloud, savedBy });
   if (conditions.refusal) return conditions;
   const { given, where } = conditions;
   const counted = kinds.map((name) => copy.fields.find((field) => field.name === name));
@@ -221,22 +241,25 @@ async function listFrom(copy, settings, { filter, offset, kinds }) {
     ],
     limit: PAGE,
     offset: given.add(offset, 'bigint'),
+    pod: cloud === null ? null : given.add(anopod.anopodId, 'bytea'),
   });
   if (read === null) return null;
   const { totals, entries } = read;
   return {
-    entries: entries.map((entry) => ({ entryId: toHex(entry.entryId), savedAt: entry.savedAt.toISOString(), values: handedOut(copy.fields, entry.says), photo: entry.photo })),
+    entries: entries.map((entry) => ({ entryId: toHex(entry.entryId), savedAt: entry.savedAt.toISOString(), values: handedOut(copy.fields, entry.says), photo: entry.photo, ...entry.hands })),
     found: totals.found,
     sums: Object.fromEntries(summed.map((field, index) => [field.name, totals[`sum_${index}`]])),
     kinds: Object.fromEntries(counted.map((field, index) => [field.name, totals[`kinds_${index}`]])),
     more: offset + PAGE < totals.found,
+    ...(cloud === null ? {} : { lastChange: read.lastChange }),
   };
 }
 
 /**
- * A press of a button of the anoSkill find_entries. `press` is { tool,
- * settings, key, body, left }: the tool, the settings of the
- * button's row, the tool's key, the press's body, and the press's
+ * A press of a button of the anoSkill find_entries. `press` is { anopod,
+ * tool, settings, savedBy, key, body, left }: the caller, the tool, the
+ * settings of the button's row, whose entries the press works on (null
+ * for everybody's), the tool's key, the press's body, and the press's
  * clock. Of the body this anoSkill takes { filter, offset, kinds }:
  *
  *   filter  the boxes of the list's filter form that the member filled
@@ -254,17 +277,32 @@ async function listFrom(copy, settings, { filter, offset, kinds }) {
  * over all found entries, a number as text with as many digits after
  * the point as the found entry with the most; `kinds` holds for each
  * named field how many different values the found entries have; `more`
- * says whether entries are left after this page. The refusals, in the
- * order of the checks:
+ * says whether entries are left after this page.
+ *
+ * In an anoCloudTool each entry of the page also has { savedBy,
+ * changedBy, changedAt, change }: the usernames of who saved it and of
+ * who changed it last, the moment of that change, both null for an entry
+ * that nobody has changed, and the number of its last change, which a
+ * change and a delete of it have to name. And the answer has
+ * `lastChange`, the number of the last change of an entry that the caller
+ * can see: a wallet that is told a higher one later knows that this list
+ * is out of date. All of it is of the one moment at which the list was
+ * made.
+ *
+ * The refusals, in the order of the checks:
  *
  *   400 invalid filter         no object, or a box whose name has not the
  *                              form of one or whose value is no text
  *   400 invalid offset         no whole number from 0 on
- *   400 invalid kinds          no list of fields of the tool, each once
+ *   400 invalid kinds          no list of fields of the tool that the
+ *                              caller may see, each once
  *   400 invalid filter: <box>  the tool's fields allow no box of that
  *                              name, or its text does not fit it
  *   404 tool not found         the tool was deleted while the press was
- *                              on its way
+ *                              on its way, or the caller was taken out of
+ *                              the anoCloudTool
+ *   409 tool changed           a change of the anoCloudTool was kept while
+ *                              the press was on its way
  *   409 wrong tool key         an entry of the tool does not open with
  *                              the key
  *   503 anotools unavailable   the press's time was over while another
@@ -285,12 +323,16 @@ async function listFrom(copy, settings, { filter, offset, kinds }) {
  *
  * The filter is held against the tool's fields before a readable copy is
  * made for the press. Then the list is read through the fields that the
- * copy was made through, which are others when a change of the tool was
- * kept in that moment. When the copy was deleted before the list was
- * read from it, which such a change does too, it is made once more.
+ * copy was made through, which are others when a change of an ordinary
+ * anoTool was kept in that moment. In an anoCloudTool the press is refused
+ * then (openCopy). When the copy was deleted before the list was read from
+ * it, which such a change does too, it is made once more.
  */
-export async function findEntriesOf({ tool, settings, key, body, left }) {
+export async function findEntriesOf({ anopod, tool, settings, savedBy, key, body, left }) {
   const { filter, offset, kinds } = body;
+  const person = { anopod, cloud: tool.cloud, savedBy };
+  // The copy holds every field of the tool: what follows knows the ones that the caller may see.
+  const seen = (copy) => ({ ...copy, fields: fieldsFor(copy.fields, tool.cloud) });
   if (!isObject(filter) || !Object.entries(filter).every(([name, text]) => BOX.test(name) && typeof text === 'string')) return refuse(400, 'invalid filter');
   const bySentence = Object.hasOwn(filter, SENTENCE) && filter[SENTENCE].trim() !== '';
   if (!bySentence) {
@@ -298,14 +340,14 @@ export async function findEntriesOf({ tool, settings, key, body, left }) {
     if (!Number.isSafeInteger(offset) || offset < 0) return refuse(400, 'invalid offset');
     if (!Array.isArray(kinds) || !kinds.every((name) => typeof name === 'string' && names.has(name)) || new Set(kinds).size !== kinds.length) return refuse(400, 'invalid kinds');
   }
-  const { refusal } = conditionsFor(tool, filter, bySentence);
+  const { refusal } = conditionsFor(tool, filter, bySentence, person);
   if (refusal) return refusal;
-  if (bySentence) return searchBySentence({ tool, key, body, sentence: filter[SENTENCE].trim(), conditionsFor: (copy) => conditionsFor(copy, filter, true), left });
+  if (bySentence) return searchBySentence({ anopod, tool, savedBy, key, body, sentence: filter[SENTENCE].trim(), conditionsFor: (copy) => conditionsFor(seen(copy), filter, true, person), left });
 
   for (;;) {
-    const opened = await openCopy({ toolId: tool.toolId, key, left });
+    const opened = await openCopy({ tool, anopod, key, left });
     if (opened.refusal) return opened.refusal;
-    const list = await listFrom(opened.copy, settings, { filter, offset, kinds });
+    const list = await listFrom(seen(opened.copy), settings, { filter, offset, kinds }, person);
     if (list !== null) return list.refusal ?? ok(200, list);
   }
 }

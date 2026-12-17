@@ -31,16 +31,17 @@ import { WRONG_KEY, openContent } from './anotools.values.js';
  * and the end of the tool's lifespan do not touch it.
  *
  * This server cannot open a tool's photo: each size is encrypted to the
- * pod's own key. So the press carries, beside the tool's key, the key of
- * each size of that one photo, which the pod's wallet worked out from
- * the heads of the sizes (/get-anotool-photo-heads). With them this
- * server opens the sizes in its memory (src/crypto/handed-key.js),
- * encrypts them again to the pod's own key under the keepers' label and
- * the keeper's id, and writes the keeper as /add-keeper does: the file
- * to the keepers' bucket at Cloudflare, then to the keepers' bucket at
- * Google, and last the row. The redraw server and the AI server are not
- * asked again: the sizes were drawn by the redraw server and described
- * when the entry was saved. The handed keys are written nowhere, and their bytes are
+ * pod's own key, or to the anoCloudTool's. So the press carries, beside
+ * the tool's key, the key of each size of that one photo, which the
+ * pod's wallet worked out from the heads of the sizes
+ * (/get-anotool-photo-heads). With them this server opens the sizes in
+ * its memory (src/crypto/handed-key.js), encrypts them again to the
+ * pod's own key under the keepers' label and the keeper's id, and
+ * writes the keeper as /add-keeper does: the file to the keepers'
+ * bucket at Cloudflare, then to the keepers' bucket at Google, and last
+ * the row. The redraw server and the AI server are not asked again: the
+ * sizes were drawn by the redraw server and described when the entry
+ * was saved. The handed keys are written nowhere, and their bytes are
  * written over with zeros when the press is answered.
  *
  * What the keeper's row gets, readable as in every keeper's row: the
@@ -48,6 +49,14 @@ import { WRONG_KEY, openContent } from './anotools.values.js';
  * text and SigLIP 2's numbers. In the entry they lie encrypted with the
  * tool's key, and they are opened from it here. The keeper gets none of
  * the entry's values and no tags of the member's.
+ *
+ * In an anoCloudTool a person can make a photo that somebody else saved
+ * their own keeper, when the button works on that entry. The keeper is
+ * theirs alone and stays when they leave the tool. Two things are
+ * different. The keeper's id takes the person's pod in, so that each
+ * person who keeps the photo has a keeper of their own. And a photo that
+ * somebody else saved gets no place into the keeper's row: the place says
+ * where that other person was.
  */
 
 /**
@@ -92,12 +101,13 @@ function dropKeeperFile(fileName) {
 
 /**
  * A press of a button of the anoSkill make_keeper. `press` is { anopod,
- * tool, key, body, left }: the caller, the tool, the tool's key, the
+ * tool, savedBy, key, body, left }: the caller, the tool, whose entries
+ * the press works on (null for everybody's), the tool's key, the
  * press's body, and the press's clock. Of the body this anoSkill takes
  * { entryId, keys }:
  *
  *   entryId  the entry whose photo becomes a keeper: an entry of this
- *            tool that has not ended
+ *            tool that has not ended and that the press works on
  *   keys     the key of each size of the entry's photo, in the order in
  *            which the sizes lie in the photo's file, each 32 bytes as
  *            64 hex characters
@@ -105,15 +115,17 @@ function dropKeeperFile(fileName) {
  * 201 { keeperId } when the keeper is saved; 200 { keeperId } when the
  * pod has a keeper with that id already. The keeper's id is worked out
  * from the tool's key and the entry's id (HMAC-SHA-256 under the tool's
- * key), so a second press for the same photo finds the keeper of the
- * first and makes nothing. The refusals, in the order of the checks:
+ * key), in an anoCloudTool also from the pod's id, so a second press
+ * for the same photo finds the keeper of the first and makes nothing.
+ * The refusals, in the order of the checks:
  *
  *   503 photos are off          a tool's photos are off
  *   503 keepers are off         the settings for keepers are not there
  *   400 invalid entryId
  *   400 invalid keys            no list of two or three keys of 32 bytes
  *   404 entry not found         the id names no entry of this tool that
- *                               has not ended
+ *                               has not ended, or one that the press
+ *                               does not work on
  *   400 entry has no photo
  *   400 invalid keys            not one key for each size of the entry's
  *                               photo
@@ -140,7 +152,7 @@ function dropKeeperFile(fileName) {
  * for a photo of a tool that keeps small pictures, the 720-pixel picture
  * is the keeper's third size too.
  */
-export async function makeKeeper({ anopod, tool, key, body, left }) {
+export async function makeKeeper({ anopod, tool, savedBy, key, body, left }) {
   if (!photosAreOn()) return refuse(503, OFF);
   if (!keepersAreOn()) return refuse(503, 'keepers are off');
   const entryId = decodeId(body.entryId);
@@ -148,16 +160,16 @@ export async function makeKeeper({ anopod, tool, key, body, left }) {
   const keys = decodeKeys(body.keys);
   if (keys === null) return refuse(400, 'invalid keys');
   try {
-    return await withKeys({ anopod, tool, key, entryId, keys, left });
+    return await withKeys({ anopod, tool, savedBy, key, entryId, keys, left });
   } finally {
     for (const one of keys) one.fill(0);
   }
 }
 
 /** What makeKeeper does once the press's own shape is checked. `keys` are the handed keys, which makeKeeper writes over when this has answered or thrown. */
-async function withKeys({ anopod, tool, key, entryId, keys, left }) {
+async function withKeys({ anopod, tool, savedBy, key, entryId, keys, left }) {
   // The entry, and what it says of its photo.
-  const row = await findEntry(tool.toolId, entryId);
+  const row = await findEntry(tool.toolId, entryId, savedBy);
   if (row === null) return refuse(404, 'entry not found');
   if (row.fileName === null) return refuse(400, 'entry has no photo');
   if (keys.length !== row.sizeBytes.length) return refuse(400, 'invalid keys');
@@ -170,8 +182,11 @@ async function withKeys({ anopod, tool, key, entryId, keys, left }) {
     return refuse(503, UNAVAILABLE);
   }
 
+  // The place, which is nobody else's: a photo that another person saved gives a keeper none.
+  const place = row.anopodId.equals(anopod.anopodId) ? facts.place : null;
+
   // The keeper's id. A keeper with it: this pod's own is the same photo, made a keeper before.
-  const keeperId = createHmac('sha256', key).update(Buffer.concat([KEEPER_OF_ENTRY_BYTES, entryId])).digest();
+  const keeperId = createHmac('sha256', key).update(Buffer.concat([KEEPER_OF_ENTRY_BYTES, entryId, ...(tool.cloud === null ? [] : [anopod.anopodId])])).digest();
   const answered = (holder) => (holder.anopodId.equals(anopod.anopodId) ? ok(200, { keeperId: toHex(keeperId) }) : refuse(409, 'keeper id taken'));
   const holder = await findKeeperOwner(keeperId);
   if (holder !== null) return answered(holder);
@@ -242,8 +257,8 @@ async function withKeys({ anopod, tool, key, entryId, keys, left }) {
         originalBytes: sealed[2].length,
         takenAt: facts.takenAt,
         takenKnown: facts.takenKnown,
-        latitude: facts.place === null ? null : facts.place.latitude,
-        longitude: facts.place === null ? null : facts.place.longitude,
+        latitude: place === null ? null : place.latitude,
+        longitude: place === null ? null : place.longitude,
         gemmaTags: facts.gemmaTags,
         gemmaText: facts.gemmaText,
         numbers,

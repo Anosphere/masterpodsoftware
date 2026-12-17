@@ -3,15 +3,19 @@ import { isObject } from '../util/is-object.js';
 
 /**
  * The values of an entry of an anoTool: the five kinds of value that a
- * field can hold, the form in which each travels and is kept, its bounds,
- * and how an entry's values lie in its row.
+ * field can hold, and a sixth in an anoCloudTool, the form in which
+ * each travels and is kept, its bounds, and how an entry's values lie
+ * in its row.
  *
  * A tool's fields are a part of the tool, each { name, label, kind,
- * choices }. They are set when the tool is made, and they change only
- * through the tool maker: a draft's at every hand-over of Joy's that
- * changes it, and a kept tool's when its member keeps a change of the
- * tool (anotools.drafts.js). An entry holds a value for some of them,
- * by the field's name, in these forms:
+ * choices }, and in an anoCloudTool also `who`, which says whether
+ * everybody or the owner alone sees the field: a request gets the tool
+ * with the fields that its caller may see (anocloudtools.access.js).
+ * They are set when the tool is made, and they change only through the
+ * tool maker: a draft's at every hand-over of Joy's that changes it,
+ * and a kept tool's when its member keeps a change of the tool
+ * (anotools.drafts.js). An entry holds a value for some of them, by the
+ * field's name, in these forms:
  *
  *   text    a text of 1 to 2,000 characters, with at most 30 marks in a
  *           row
@@ -26,6 +30,11 @@ import { isObject } from '../util/is-object.js';
  *           characters with no space around it, no line break and no
  *           control character, as a keeper's tag is, and with at most 30
  *           marks in a row.
+ *   person  a username, such as the wallet puts into the list of the
+ *           people in an anoCloudTool: 3 to 32 small letters, digits or
+ *           underscores. A field of an ordinary anoTool is never of this
+ *           kind. Whether such a person is in the tool is not asked: an
+ *           entry keeps its value when the person leaves.
  *
  * A mark is a character of Unicode's category M: an accent, a tone
  * mark, a vowel sign that is written onto a letter. Ordinary writing
@@ -45,9 +54,11 @@ import { isObject } from '../util/is-object.js';
  * out: a number in a field that became a text, a text that is one of
  * the choices of a field that became a choice.
  *
- * All values of one entry together are at most 8,000 bytes as JSON. The
- * bounds stand here and are no settings: another number would change
- * what a tool is.
+ * All values of one entry together are at most 8,000 bytes as JSON. In
+ * an anoCloudTool what everybody sees is held against that number by
+ * itself, and what the owner alone sees by itself (valuesTooLong of
+ * anocloudtools.access.js). The bounds stand here and are no settings:
+ * another number would change what a tool is.
  *
  * In an entry's row the values are one JSON text, { "values": { ... } },
  * encrypted with the tool's key (src/crypto/tool-key.js) in the column
@@ -69,6 +80,9 @@ const NUMBER = /^-?[0-9]{1,12}(\.[0-9]{1,6})?$/;
 
 /** A day on the wire, before the calendar is asked. */
 const DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+
+/** A username on the wire, in the form that the anoSphere gives one (USERNAME_PATTERN of src/anopods/anopods.service.js, which imports too much for this file). */
+const USERNAME = /^[a-z0-9_]{3,32}$/;
 
 /** A control character or a line break of any kind: no tag holds one. */
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/u;
@@ -104,6 +118,11 @@ export function isTag(value) {
   return typeof value === 'string' && value.length >= 1 && value.length <= TAG_MAX_CHARS * 2 && value.isWellFormed() && !CONTROL.test(value) && value === value.trim() && Array.from(value).length <= TAG_MAX_CHARS;
 }
 
+/** True for a username in its form on the wire. */
+export function isUsername(value) {
+  return typeof value === 'string' && USERNAME.test(value);
+}
+
 /**
  * True when `value` is a value of the field's kind, within the kind's
  * bounds. A press that saves or changes an entry is held against this.
@@ -123,6 +142,8 @@ function fits(field, value) {
       return typeof value === 'string' && field.choices.includes(value);
     case 'tags':
       return Array.isArray(value) && value.length >= 1 && value.length <= TAGS_MAX && value.every((tag) => isTag(tag) && !TOO_MANY_MARKS.test(tag)) && new Set(value).size === value.length;
+    case 'person':
+      return isUsername(value);
     default:
       return false;
   }
@@ -177,6 +198,8 @@ export function valueOf(field, values) {
       return typeof value === 'string' && field.choices.includes(value) ? value : undefined;
     case 'tags':
       return Array.isArray(value) && value.length > 0 && value.every((tag) => typeof tag === 'string') ? value : undefined;
+    case 'person':
+      return isUsername(value) ? value : undefined;
     default:
       return undefined;
   }

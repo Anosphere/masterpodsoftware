@@ -1,9 +1,12 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { sha256 } from '../crypto/hash.js';
+// The keepers' own clock of a request, used as it is.
+import { startClock } from '../keepers/keepers.service.js';
 import { randomId } from '../util/ids.js';
 import { refuse } from '../util/result.js';
+import { TOOL_CHANGED, TOOL_GONE } from './anocloudtools.access.js';
 import { outOfTime, photoIn } from './anotools.photos.js';
-import { changeReadable, deleteCopy, inTransaction, insertCopy, lockFields, lockMaking, passOver, useCopy, writeReadable } from './anotools.queries.js';
+import { RowHeld, changeReadable, deleteCopy, inTransaction, insertCopy, lockFields, lockMaking, passOver, useCopy, writeReadable } from './anotools.queries.js';
 import { WRONG_KEY, fold, openContent, valueOf, valuesIn } from './anotools.values.js';
 
 /**
@@ -29,6 +32,12 @@ import { WRONG_KEY, fold, openContent, valueOf, valuesIn } from './anotools.valu
  * draft, and a kept change (anotools.drafts.js). So does the delete of
  * the tool.
  *
+ * An anoCloudTool has one copy, which serves everybody in it. It holds
+ * every field, also one that is the owner's alone, and who saved each
+ * entry: what one person is handed of it is picked at each list, with the
+ * fields that they may see (fieldsFor of anocloudtools.access.js) and,
+ * for a button that works on one's own entries, those alone.
+ *
  * The copy stands until the tool was not used for five minutes. A list,
  * a save, a change and a delete count as a use, and the timer deletes
  * what was not used (anotools.timer.js). No backup holds the two tables,
@@ -41,7 +50,9 @@ import { WRONG_KEY, fold, openContent, valueOf, valuesIn } from './anotools.valu
  * same tool meanwhile wait for it. The one that makes it holds the
  * tool's row, so a save, a change or a delete comes before it or after
  * it, and is in the copy either way. The ones that wait hold no
- * connection to the database: they look again after a while.
+ * connection to the database: they look again after a while. In an
+ * anoCloudTool the saves, the changes and the deletes wait so too
+ * (whenFree).
  *
  * A copy is made with the tool's key, and the key's SHA-256 stands
  * beside it. A list, a save and a change that bring another key are
@@ -53,9 +64,15 @@ import { WRONG_KEY, fold, openContent, valueOf, valuesIn } from './anotools.valu
 /** How many entries are read, opened and written into a copy at a time. This server answers others between two such pieces of work. */
 const ROWS_AT_A_TIME = 500;
 
-/** How long a press waits before it looks again whether another press has made the tool's copy, in milliseconds: at first, and at the most. */
+/** How long a press waits before it looks again whether another press has made the tool's copy, or has let the tool's row go, in milliseconds: at first, and at the most. */
 const FIRST_WAIT_MS = 10;
 const LONGEST_WAIT_MS = 100;
+
+/** How long a write waits for the row of an anoCloudTool at the most, when its request has no clock of its own, in milliseconds. */
+const WRITE_WAIT_MS = 25_000;
+
+/** The making of a copy that takes longer than this, in milliseconds, leaves one line in the log, with the number of entries and the time. With it a tool that has grown slow is seen before its member complains. */
+const SLOW_MS = 2_000;
 
 /** The character that PostgreSQL's text cannot hold: the one with the number 0. No keyboard types it, and the copy leaves it out. */
 const NUL = String.fromCharCode(0);
@@ -149,17 +166,21 @@ function readableOf(fields, said) {
  * there, 409 wrong tool key when one of its entries does not open with
  * the key. At the tool's row it waits for the saves that came before it.
  * It has no limit of its own on its time: when the press that began it
- * has been given up meanwhile, the copy stands for the next one.
+ * has been given up meanwhile, the copy stands for the next one. One that
+ * took more than SLOW_MS, the wait for the tool's row not counted, leaves
+ * one line in the log.
  */
 async function makeCopy(toolId, key, keySha256) {
   try {
     return await inTransaction(async (client) => {
       if (!(await lockMaking(client, toolId))) return { busy: true };
       const fields = await lockFields(client, toolId);
-      if (fields === null) return { refusal: refuse(404, 'tool not found') };
-      if ((await useCopy(toolId, client)) !== null) return {};
+      if (fields === null) return { refusal: refuse(404, TOOL_GONE) };
+      if ((await useCopy(toolId, { db: client })) !== null) return {};
       // Readable entries that stand without their copy's row, which only a delete by hand leaves, would stop the copy's own.
       await deleteCopy(client, toolId);
+      const begun = performance.now();
+      let made = 0;
       const next = await passOver(client, toolId, ROWS_AT_A_TIME);
       for (;;) {
         const rows = await next();
@@ -169,9 +190,12 @@ async function makeCopy(toolId, key, keySha256) {
           return { entryId: row.entryId, ...readableOf(fields, said) };
         });
         if (entries.length > 0) await writeReadable(client, toolId, entries);
+        made += entries.length;
         if (rows.length < ROWS_AT_A_TIME) break;
       }
       await insertCopy(client, { toolId, copyId: randomId(), keySha256 });
+      const took = Math.round(performance.now() - begun);
+      if (took > SLOW_MS) console.log(`anotools: a readable copy took ${took} ms to make, with ${made} entries`);
       return {};
     });
   } catch (err) {
@@ -182,29 +206,71 @@ async function makeCopy(toolId, key, keySha256) {
 
 /**
  * The tool's readable copy for a press that asks for a list, made now
- * when the tool has none. `press` is { toolId, key, left }: the tool's
- * id, the tool's key and the press's clock. Returns { copy }, the copy
- * as useCopy() of anotools.queries.js returns it, with the fields that
- * its entries were read through; or { refusal }:
+ * when the tool has none. `press` is { tool, anopod, key, left }: the
+ * tool as the press found it, the caller, the tool's key and the press's
+ * clock. Returns { copy }, the copy as useCopy() of anotools.queries.js
+ * returns it, with the fields that its entries were read through; or
+ * { refusal }:
  *
  *   404 tool not found         the tool was deleted while the press was
- *                              on its way
+ *                              on its way, or the caller was taken out of
+ *                              the anoCloudTool
+ *   409 tool changed           a change of the anoCloudTool was kept while
+ *                              the press was on its way. The press knows
+ *                              the settings of before, such as whose
+ *                              entries its button shows, and the copy
+ *                              holds the fields of after: together they
+ *                              could show what neither form of the tool
+ *                              does
  *   409 wrong tool key         an entry of the tool does not open with
  *                              the key, or the copy that stands was made
  *                              with another key
  *   503 anotools unavailable   the press's time was over while it waited
  *                              for a copy that another press makes
  */
-export async function openCopy({ toolId, key, left }) {
+export async function openCopy({ tool, anopod, key, left }) {
   const keySha256 = sha256(key);
   for (let wait = FIRST_WAIT_MS; ; wait = Math.min(wait * 2, LONGEST_WAIT_MS)) {
-    const copy = await useCopy(toolId);
-    if (copy !== null) return copy.keySha256.equals(keySha256) ? { copy } : { refusal: refuse(409, WRONG_KEY) };
-    const made = await makeCopy(toolId, key, keySha256);
+    const copy = await useCopy(tool.toolId, { anopodId: anopod.anopodId });
+    if (copy !== null) {
+      if (tool.cloud !== null && !copy.inTool) return { refusal: refuse(404, TOOL_GONE) };
+      if (tool.cloud !== null && copy.toolChanges !== tool.cloud.toolChanges) return { refusal: refuse(409, TOOL_CHANGED) };
+      return copy.keySha256.equals(keySha256) ? { copy } : { refusal: refuse(409, WRONG_KEY) };
+    }
+    const made = await makeCopy(tool.toolId, key, keySha256);
     if (made.refusal) return { refusal: made.refusal };
     if (!made.busy) continue;
     const waitMs = left(wait);
     if (waitMs === 0) return { refusal: outOfTime('a list') };
+    await sleep(waitMs);
+  }
+}
+
+/**
+ * Runs a press's write, `run`, which locks the tool's row with
+ * lockToWrite(), and returns what it returns. In an ordinary anoTool that
+ * is all: one member writes there, and waits at the row.
+ *
+ * In an anoCloudTool many people can write at the same moment, and the
+ * making of the tool's copy can hold the row for seconds. If each of them
+ * waited at the row, each would hold one of this server's few connections
+ * to the database meanwhile, and every other member's request would wait
+ * for one too. So lockToWrite() does not wait there. When the row is held,
+ * the write's transaction ends and gives its connection back, and `run` is
+ * run anew after a while. `left` is the request's clock: when the time is
+ * over, the answer is 503 anotools unavailable, after which a wallet sends
+ * a save again by itself. Each waits a length of its own, so that people
+ * who came at the same moment do not come back at the same moment.
+ */
+export async function whenFree(run, left = startClock(WRITE_WAIT_MS)) {
+  for (let wait = FIRST_WAIT_MS; ; wait = Math.min(wait * 2, LONGEST_WAIT_MS)) {
+    try {
+      return await run();
+    } catch (err) {
+      if (!(err instanceof RowHeld)) throw err;
+    }
+    const waitMs = left(wait * (0.5 + Math.random()));
+    if (waitMs === 0) return outOfTime('a write');
     await sleep(waitMs);
   }
 }
@@ -218,7 +284,7 @@ export async function openCopy({ toolId, key, left }) {
  * that the tool's other entries open with.
  */
 export async function copyFor(client, toolId, key) {
-  const copy = await useCopy(toolId, client);
+  const copy = await useCopy(toolId, { db: client });
   return copy !== null && !copy.keySha256.equals(sha256(key)) ? { refusal: refuse(409, WRONG_KEY) } : { copy };
 }
 
@@ -229,6 +295,6 @@ export async function addToCopy(client, copy, entryId, said) {
 
 /** Writes new values of entries of the tool into its readable copy on `client`, when it has one, after the entries' own rows were written: `entries` are { entryId, said }, what each entry says now. */
 export async function changeInCopy(client, toolId, entries) {
-  const copy = await useCopy(toolId, client);
+  const copy = await useCopy(toolId, { db: client });
   if (copy !== null) await changeReadable(client, toolId, entries.map(({ entryId, said }) => ({ entryId, ...readableOf(copy.fields, said) })));
 }

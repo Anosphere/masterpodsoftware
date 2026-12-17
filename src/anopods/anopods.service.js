@@ -1,4 +1,5 @@
 import { countNewPosts } from '../anobox/anobox.service.js';
+import { findNews } from '../anotools/anocloudtools.queries.js';
 import { findLiveRole } from '../appointments/appointments.queries.js';
 import { countPendingHelpRequests } from '../help/help.queries.js';
 import { find as findChallenge, take as takeChallenge } from '../auth/challenges.queries.js';
@@ -351,8 +352,20 @@ export async function checkUsername(body) {
  * moderator (src/help/help.service.js). It is the number on the
  * moderators' menu entry, the same for every moderator; it is read after
  * the six reads, by a statement that only a moderator's request makes.
+ *
+ * Body { anocloudtool }, the id of the anoCloudTool that the wallet shows
+ * at this moment; absent while it shows none. Every logged-in wallet sends
+ * this request every few seconds, so it is also how a wallet learns that
+ * something has changed in such a tool. The answer to a body that names
+ * one has the field anocloudtool: { toolChanges, entriesChange,
+ * documentsChange, people }, how often the tool itself was changed, the
+ * numbers of the last change of an entry and of a document in it that the
+ * caller can see, and how many people are in it; or null when the caller
+ * is not in such a tool, or no longer. The wallet holds the three numbers
+ * against the ones that it knows. It is one more statement, after the six
+ * reads, which no other request makes.
  */
-export async function status(anopod) {
+export async function status(anopod, body) {
   const [vouchCount, seeds, buckets, role, business, anoBoxNew] = await Promise.all([
     countVouches(anopod.anopodId),
     seedStatus(anopod.anopodId),
@@ -362,6 +375,8 @@ export async function status(anopod) {
     countNewPosts(anopod),
   ]);
   const help = role === 'moderator' ? { helpPending: await countPendingHelpRequests() } : {};
+  const shownTool = isObject(body) && body.anocloudtool !== undefined && body.anocloudtool !== null ? decodeId(body.anocloudtool) : undefined;
+  const news = shownTool === undefined ? {} : { anocloudtool: shownTool === null ? null : await findNews(shownTool, anopod.anopodId) };
   return ok(200, {
     anopodId: toHex(anopod.anopodId),
     vouched: anopod.vouched,
@@ -376,6 +391,7 @@ export async function status(anopod) {
     business,
     anoBoxNew,
     ...help,
+    ...news,
   });
 }
 

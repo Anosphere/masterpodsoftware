@@ -1,18 +1,21 @@
 import { pool } from '../db/pool.js';
 import { randomId } from '../util/ids.js';
+import { TOOL_CHANGED, TOOL_GONE, fieldsFor } from './anocloudtools.access.js';
+import { ASKS, deleteCloudRows, lastChangeFor } from './anocloudtools.queries.js';
 
 /**
- * SQL for the fourteen tables of the anoTools: anotools, one row per tool;
- * anotool_buttons, one row per button of a tool; anotool_entries, one
- * row per entry that a tool saved; anotool_photo_saves, one row per
- * photo that a pod saved into a tool in the last 24 hours;
- * anotool_timer, the one row of the timer; anotool_usage, one row per
- * pod and day, which counts the questions that the pod's tools asked a
- * model; anotool_layouts, one row per layout of a tool's documents;
- * anotool_documents, one row per document that a tool made;
- * anotool_pictures, one row per upload of a picture of a tool's own;
- * anotool_typed, one row per form and per list of a tool in which a
- * member has typed or ticked something that is not saved yet;
+ * SQL for the fourteen tables that every anoTool lies in: anotools, one
+ * row per tool; anotool_buttons, one row per button of a tool;
+ * anotool_entries, one row per entry that a tool saved;
+ * anotool_photo_saves, one row per photo that a pod saved into a tool
+ * in the last 24 hours; anotool_timer, the one row of the timer;
+ * anotool_usage, one row per pod and day, which counts the questions
+ * that the pod's tools asked a model; anotool_layouts, one row per
+ * layout of a tool's documents; anotool_documents, one row per document
+ * that a tool made; anotool_pictures, one row per upload of a picture
+ * of a tool's own; anotool_typed, one row per form and per list of a
+ * tool in which a member has typed or ticked something that is not
+ * saved yet, and in an anoCloudTool one for each person;
  * anotool_drafts, one row per tool that Joy made in the tool maker and
  * that its member has not kept yet; anotool_keeps, one row per tool
  * that a pod kept in the last 24 hours; and the two tables of the
@@ -20,7 +23,18 @@ import { randomId } from '../util/ids.js';
  * row per tool that has one, and anotool_readable_entries, one row per
  * entry of those tools. Ids, an entry's content, the encrypted numbers
  * of its photo, a document's title and content and a row of typed words
- * are Buffers of raw bytes, matching the BYTEA columns.
+ * are Buffers of raw bytes, matching the BYTEA columns. The three
+ * tables that an anoCloudTool has beside them are in
+ * anocloudtools.queries.js.
+ *
+ * Whose tool it is. Two reads find a tool for everybody who may use it,
+ * its owner and the people in an anoCloudTool: findToolForPress and
+ * findToolToOpen. Both hand it out with the fields that the caller may
+ * see. Two find a pod's own tool alone, findTool and ownsTool: the tool
+ * maker and the delete of a tool are the owner's. What a read brings of a
+ * tool's entries and documents can be held to the ones of one pod: such a
+ * function takes `savedBy`, that pod's id, or null for all of them
+ * (reachOf of anocloudtools.access.js says which).
  *
  * A tool's row and the rows of its buttons are written by the tool
  * maker alone, and the rows of its layouts with them: at a hand-over of
@@ -64,7 +78,7 @@ import { randomId } from '../util/ids.js';
  *
  * A tool's readable copy changes with the tool. Every statement here
  * with which a press changes a tool's entries runs in a transaction that
- * holds the tool's row (lockTool) and is followed there by the one that
+ * holds the tool's row (lockToWrite) and is followed there by the one that
  * changes the copy: a new entry (writeReadable), new values
  * (changeReadable), deleted entries (deleteReadable). An entry whose year
  * is over stays in the copy until the copy is deleted, and no list reads
@@ -77,11 +91,11 @@ import { randomId } from '../util/ids.js';
  *
  * Reads take an optional `db` (a client inside a transaction; the pool by
  * default). Writes take the transaction's client first, but for the two
- * of a question's count (countQuestion, addQuestionTokens), the delete
- * of one document (deleteDocument) and the timer's delete of the ended
- * documents (deleteEndedDocuments): each is one statement and goes to
- * the pool. The delete of a row of typed words (deleteTyped) and the use
- * of a readable copy (useCopy) take either.
+ * of a question's count (countQuestion, addQuestionTokens) and the
+ * timer's delete of the ended documents (deleteEndedDocuments): each is
+ * one statement and goes to the pool. The delete of one document
+ * (deleteDocument), the delete of a row of typed words (deleteTyped) and
+ * the use of a readable copy (useCopy) take either.
  */
 
 /** True for an entry, and for a document, that has not ended, by the database's clock. */
@@ -145,31 +159,48 @@ export async function inTransaction(fn) {
 /** True for a tool that is no draft: a kept tool. `t` is the name that the statement gives the table anotools. */
 const KEPT = `NOT EXISTS (SELECT 1 FROM anotool_drafts d WHERE d.tool_id = t.tool_id)`;
 
-/** The pod's kept tools in the order in which they were made, the oldest first: each { toolId, title, icon, colour }. A draft is left out. */
+/**
+ * The kept tools that the pod uses, in the order in which they came to it,
+ * the oldest first: its own by the moment at which they were made, and
+ * the anoCloudTools of others by the moment at which the pod joined them.
+ * Each { toolId, title, icon, colour, cloud }; `cloud` is null for an
+ * ordinary anoTool, and for an anoCloudTool { mine, owner, people }:
+ * whether it is the pod's own, its owner's username, and how many people
+ * are in it. A draft is left out.
+ */
 export async function listTools(anopodId, db = pool) {
   const { rows } = await db.query(
-    `SELECT t.tool_id, t.title, t.icon, t.colour FROM anotools t
-     WHERE t.anopod_id = $1 AND t.deleted_at IS NULL AND ${KEPT}
-     ORDER BY t.created_at, t.tool_id`,
+    `SELECT t.tool_id, t.title, t.icon, t.colour, t.anopod_id = $1 AS mine, c.tool_id IS NOT NULL AS is_cloud, a.username AS owner,
+            (SELECT count(*) FROM anocloudtool_people q WHERE q.tool_id = c.tool_id)::int AS people
+       FROM anotools t
+       LEFT JOIN anocloudtools c ON c.tool_id = t.tool_id
+       LEFT JOIN anocloudtool_people p ON p.tool_id = t.tool_id AND p.anopod_id = $1
+       LEFT JOIN anopods a ON a.anopod_id = t.anopod_id
+      WHERE t.tool_id IN (SELECT tool_id FROM anotools WHERE anopod_id = $1 UNION SELECT tool_id FROM anocloudtool_people WHERE anopod_id = $1)
+        AND t.deleted_at IS NULL AND ${KEPT}
+      ORDER BY CASE WHEN t.anopod_id = $1 THEN t.created_at ELSE p.joined_at END, t.tool_id`,
     [anopodId],
   );
-  return rows.map((row) => ({ toolId: row.tool_id, title: row.title, icon: row.icon, colour: row.colour }));
+  return rows.map((row) => ({ toolId: row.tool_id, title: row.title, icon: row.icon, colour: row.colour, cloud: row.is_cloud ? { mine: row.mine, owner: row.owner, people: row.people } : null }));
 }
 
-/**
- * One tool of the pod: { toolId, title, icon, colour, keeps, fullPhoto,
- * fields, html, css, script }, `fields` as the list that the row holds
- * and `script` as the tool's one script, an empty text for a tool that
- * has none; or null when the pod has no such tool.
- */
-export async function findTool(anopodId, toolId, db = pool) {
-  const { rows } = await db.query(
-    `SELECT tool_id, title, icon, colour, keeps, full_photo, fields, html, css, script FROM anotools
-     WHERE tool_id = $2 AND anopod_id = $1 AND deleted_at IS NULL`,
-    [anopodId, toolId],
-  );
-  if (rows.length === 0) return null;
-  const row = rows[0];
+/** What an anoCloudTool has beside a tool's own columns, and whether the tool is the caller's own, in a statement in which `t` is the tool's row, `c` its row of anocloudtools, and $1 the caller's pod. */
+const CLOUD = `t.anopod_id = $1 AS mine, c.photo_key, c.photo_key_pq, c.key_sha256, c.tool_changes, c.former_fields`;
+
+/** What CLOUD read, in the form in which anocloudtools.access.js takes it: { mine, photoKey, photoKeyPq, keySha256, toolChanges, formerFields }; or null for an ordinary anoTool. */
+function cloudOf(row) {
+  return row.key_sha256 === null ? null : { mine: row.mine, photoKey: row.photo_key, photoKeyPq: row.photo_key_pq, keySha256: row.key_sha256, toolChanges: row.tool_changes, formerFields: row.former_fields };
+}
+
+/** The tables of a read that finds a tool for everybody who may use it: $1 is the caller's pod and $2 the tool. The one condition on which all that is not the owner's own hangs. Somebody else than the owner is let in only when the tool also has its row of anocloudtools: without it the tool would count as an ordinary one, in which nothing is kept from whoever uses it. */
+const FOR_WHOEVER_USES_IT = `FROM anotools t
+       LEFT JOIN anocloudtools c ON c.tool_id = t.tool_id
+       LEFT JOIN anocloudtool_people p ON p.tool_id = t.tool_id AND p.anopod_id = $1
+      WHERE t.tool_id = $2 AND t.deleted_at IS NULL AND (t.anopod_id = $1 OR (p.anopod_id IS NOT NULL AND c.tool_id IS NOT NULL))`;
+
+/** One tool whole, out of a row that holds its ten columns and CLOUD. */
+function wholeTool(row) {
+  const cloud = cloudOf(row);
   return {
     toolId: row.tool_id,
     title: row.title,
@@ -177,21 +208,89 @@ export async function findTool(anopodId, toolId, db = pool) {
     colour: row.colour,
     keeps: row.keeps,
     fullPhoto: row.full_photo,
-    fields: row.fields,
+    fields: fieldsFor(row.fields, cloud),
     html: row.html,
     css: row.css,
     script: row.script,
+    cloud,
   };
 }
 
 /**
- * What a press needs of one tool of the pod: { toolId, fields, keeps,
- * fullPhoto }; or null when the pod has no such tool. The tool's page
- * is not read.
+ * One tool of the pod's own: { toolId, title, icon, colour, keeps,
+ * fullPhoto, fields, html, css, script, cloud }, `fields` as the list
+ * that the row holds, `script` as the tool's one script, an empty text
+ * for a tool that has none, and `cloud` null for an ordinary anoTool
+ * (cloudOf); or null when the pod has no such tool. A person in somebody
+ * else's anoCloudTool does not find it here.
+ */
+export async function findTool(anopodId, toolId, db = pool) {
+  const { rows } = await db.query(
+    `SELECT t.tool_id, t.title, t.icon, t.colour, t.keeps, t.full_photo, t.fields, t.html, t.css, t.script, ${CLOUD}
+       FROM anotools t LEFT JOIN anocloudtools c ON c.tool_id = t.tool_id
+      WHERE t.tool_id = $2 AND t.anopod_id = $1 AND t.deleted_at IS NULL`,
+    [anopodId, toolId],
+  );
+  return rows.length === 0 ? null : wholeTool(rows[0]);
+}
+
+/** Whether the tool is the pod's own. A person in somebody else's anoCloudTool is no owner. */
+export async function ownsTool(anopodId, toolId, db = pool) {
+  const { rows } = await db.query('SELECT 1 FROM anotools WHERE tool_id = $2 AND anopod_id = $1 AND deleted_at IS NULL', [anopodId, toolId]);
+  return rows.length === 1;
+}
+
+/** The rows of an anoCloudTool's buttons in their order, as one value of a statement in which `t` is the tool's row and `c` its row of anocloudtools; null for an ordinary anoTool. */
+const BUTTONS = `CASE WHEN c.tool_id IS NOT NULL THEN
+              (SELECT json_agg(json_build_object('name', b.name, 'skill', b.skill, 'settings', b.settings) ORDER BY b.position) FROM anotool_buttons b WHERE b.tool_id = t.tool_id) END AS buttons`;
+
+/**
+ * What a request needs of a tool that the pod uses: { toolId, fields,
+ * keeps, fullPhoto, cloud, buttons }, with the fields that the pod may
+ * see; or null when there is no such tool for this pod: the tool is
+ * neither its own nor an anoCloudTool that it is in. The tool's page is
+ * not read. `buttons` are the rows of an anoCloudTool's buttons as
+ * listButtons returns them, and null for an ordinary anoTool.
+ *
+ * Of an anoCloudTool the fields and the buttons together say who gets
+ * what, so they are read in one statement, at one moment: with two, a
+ * change of the tool that is kept between them would bring the settings
+ * of before together with those of after.
  */
 export async function findToolForPress(anopodId, toolId, db = pool) {
-  const { rows } = await db.query('SELECT tool_id, fields, keeps, full_photo FROM anotools WHERE tool_id = $2 AND anopod_id = $1 AND deleted_at IS NULL', [anopodId, toolId]);
-  return rows.length === 0 ? null : { toolId: rows[0].tool_id, fields: rows[0].fields, keeps: rows[0].keeps, fullPhoto: rows[0].full_photo };
+  const { rows } = await db.query(`SELECT t.tool_id, t.fields, t.keeps, t.full_photo, ${CLOUD}, ${BUTTONS} ${FOR_WHOEVER_USES_IT}`, [anopodId, toolId]);
+  if (rows.length === 0) return null;
+  const cloud = cloudOf(rows[0]);
+  return { toolId: rows[0].tool_id, fields: fieldsFor(rows[0].fields, cloud), keeps: rows[0].keeps, fullPhoto: rows[0].full_photo, cloud, buttons: cloud === null ? null : (rows[0].buttons ?? []) };
+}
+
+/**
+ * A tool that the pod uses, whole, for its wallet to open: as findTool
+ * hands one out, with the fields that the pod may see; or null as in
+ * findToolForPress. For an anoCloudTool `cloud` also holds { owner,
+ * secret, asks }: the owner's username; the pod's own copy of the tool's
+ * secret; and what the person still has to agree to before the tool
+ * opens, { script, ai }, two times true or false: both false for the
+ * owner.
+ */
+export async function findToolToOpen(anopodId, toolId, db = pool) {
+  const { rows } = await db.query(
+    `SELECT t.tool_id, t.title, t.icon, t.colour, t.keeps, t.full_photo, t.fields, t.html, t.css, t.script, ${CLOUD},
+            (SELECT username FROM anopods WHERE anopod_id = t.anopod_id) AS owner, p.secret, p.agreed_script, p.agreed_ai, ${ASKS}
+       ${FOR_WHOEVER_USES_IT}`,
+    [anopodId, toolId],
+  );
+  if (rows.length === 0) return null;
+  const row = rows[0];
+  const tool = wholeTool(row);
+  if (tool.cloud !== null) {
+    Object.assign(tool.cloud, {
+      owner: row.owner,
+      secret: row.secret,
+      asks: { script: !row.mine && row.has_script && !row.agreed_script, ai: !row.mine && row.asks_ai && !row.agreed_ai },
+    });
+  }
+  return tool;
 }
 
 /** The title of a tool, or null when no such tool is there. "Make a layout" tells it to the large model. */
@@ -219,12 +318,50 @@ export async function findButton(toolId, name, db = pool) {
  * other at this lock, so the size of the tool's entries holds for saves
  * that come at the same moment; and a save and the delete of its tool
  * come one after the other, so no entry is written into a tool that is
- * gone. A document, a layout, a picture of the tool's own and a row of
- * typed words are written at this lock too, for the same two reasons.
+ * gone. A document, a layout, a picture of the tool's own and, in an
+ * ordinary anoTool, a row of typed words are written at this lock too, for
+ * the same two reasons.
  */
 export async function lockTool(client, toolId) {
   const { rows } = await client.query('SELECT 1 FROM anotools WHERE tool_id = $1 FOR UPDATE', [toolId]);
   return rows.length === 1;
+}
+
+/** Thrown by lockToWrite() when another transaction holds the row of the anoCloudTool at that moment. The caller's transaction ends with it, and whenFree() of anotools.readable.js begins it anew. */
+export class RowHeld extends Error {}
+
+/**
+ * Locks the tool's row as lockTool does, for a press that is about to
+ * write, and asks again what can have changed since the press found the
+ * tool: null when it may write, or the words of its refusal. `tool` is
+ * the tool as the press found it. TOOL_GONE when the tool was deleted
+ * meanwhile, or the pod is no longer in the anoCloudTool; TOOL_CHANGED
+ * when a change of the anoCloudTool was kept meanwhile. A person is taken
+ * out of a tool, and a change is kept, under the same lock, so one comes
+ * after the other. The person's own row is held too: what they type is
+ * saved at it (lockPerson of anocloudtools.queries.js).
+ *
+ * The row of an anoCloudTool is not waited for: when another transaction
+ * holds it, RowHeld is thrown, and whenFree() of anotools.readable.js, in
+ * which every such write runs, begins it anew. The statement passes a held
+ * row over (SKIP LOCKED), and a second one tells it from a row that is
+ * gone. With NOWAIT one statement would do, but PostgreSQL would write an
+ * error into its log at each try that finds the row held.
+ */
+export async function lockToWrite(client, tool, anopodId) {
+  if (tool.cloud === null) return (await lockTool(client, tool.toolId)) ? null : TOOL_GONE;
+  const locked = await client.query('SELECT 1 FROM anotools WHERE tool_id = $1 FOR UPDATE SKIP LOCKED', [tool.toolId]);
+  if (locked.rows.length === 0) {
+    const there = await client.query('SELECT 1 FROM anotools WHERE tool_id = $1', [tool.toolId]);
+    if (there.rows.length === 0) return TOOL_GONE;
+    throw new RowHeld();
+  }
+  const { rows } = await client.query(
+    'SELECT c.tool_changes FROM anocloudtool_people p JOIN anocloudtools c ON c.tool_id = p.tool_id WHERE p.tool_id = $1 AND p.anopod_id = $2 FOR UPDATE OF p',
+    [tool.toolId, anopodId],
+  );
+  if (rows.length === 0) return TOOL_GONE;
+  return rows[0].tool_changes === tool.cloud.toolChanges ? null : TOOL_CHANGED;
 }
 
 /**
@@ -232,17 +369,23 @@ export async function lockTool(client, toolId) {
  * (lockTool): every entry of the tool that has not ended gets its end
  * now, and so does every picture of the tool's own; the tool's
  * layouts, its documents, its rows of typed words and its readable copy
- * are deleted; and the rows of the tool's buttons and the tool's own row
- * are deleted. From then on the tool's id names no tool, and no read
- * finds an entry of it. The entries' rows and the files of their photos,
- * and the pictures' files and rows, are deleted by the timer. Returns
- * how many entries were ended.
+ * are deleted; of an anoCloudTool the list of its people, its invitations
+ * and its own row of anocloudtools are deleted too; and the rows of the
+ * tool's buttons and the tool's own row are deleted. From then on the
+ * tool's id names no tool, and no read finds an entry of it. The entries'
+ * rows and the files of their photos, and the pictures' files and rows,
+ * are deleted by the timer. Returns how many entries were ended.
+ *
+ * The people of an anoCloudTool go before the typed words: theirs are
+ * saved at their own row (lockPerson of anocloudtools.queries.js), so from
+ * then on none are saved any more.
  */
 export async function deleteToolRows(client, toolId) {
   const { rowCount } = await client.query(`UPDATE anotool_entries SET ends_at = now() WHERE tool_id = $1 AND ${LIVE}`, [toolId]);
   await client.query(`UPDATE anotool_pictures SET ended_at = now() WHERE tool_id = $1 AND ${STANDS}`, [toolId]);
   await client.query('DELETE FROM anotool_layouts WHERE tool_id = $1', [toolId]);
   await client.query('DELETE FROM anotool_documents WHERE tool_id = $1', [toolId]);
+  await deleteCloudRows(client, toolId);
   await client.query('DELETE FROM anotool_typed WHERE tool_id = $1', [toolId]);
   await client.query('DELETE FROM anotool_buttons WHERE tool_id = $1', [toolId]);
   await client.query('DELETE FROM anotools WHERE tool_id = $1', [toolId]);
@@ -252,14 +395,16 @@ export async function deleteToolRows(client, toolId) {
 
 /**
  * Which tool holds the entry `entryId`, whichever tool and pod it is, and
- * whether the entry has ended or not: { toolId, savedAt, fileName }, the
- * moment of its save as a Date and the name of its photo's file, null
- * for an entry without a photo; or null when no tool holds an entry with
- * that id.
+ * whether the entry has ended or not: { toolId, anopodId, savedAt,
+ * fileName, changeNumber, changedBy }, the pod that saved it, the moment
+ * of its save as a Date, the name of its photo's file, null for an entry
+ * without a photo, and in an anoCloudTool the number of its last change
+ * and the pod that made that change, null when nobody has changed it since
+ * its save; or null when no tool holds an entry with that id.
  */
 export async function findEntryHolder(entryId, db = pool) {
-  const { rows } = await db.query('SELECT tool_id, saved_at, file_name FROM anotool_entries WHERE entry_id = $1', [entryId]);
-  return rows.length === 0 ? null : { toolId: rows[0].tool_id, savedAt: rows[0].saved_at, fileName: rows[0].file_name };
+  const { rows } = await db.query('SELECT tool_id, anopod_id, saved_at, file_name, change_number, changed_by FROM anotool_entries WHERE entry_id = $1', [entryId]);
+  return rows.length === 0 ? null : { toolId: rows[0].tool_id, anopodId: rows[0].anopod_id, savedAt: rows[0].saved_at, fileName: rows[0].file_name, changeNumber: Number(rows[0].change_number), changedBy: rows[0].changed_by };
 }
 
 /** How many entries the tool has that have not ended. */
@@ -276,28 +421,31 @@ export async function sizeOfEntries(toolId, db = pool) {
 
 /**
  * Writes an entry on `client`: { entryId, toolId, anopodId, content,
- * endsAfterOneYear, numbers, fileName, sizeBytes }. The last three are
- * of the entry's photo, each null for an entry without one: SigLIP 2's
- * numbers, encrypted with the tool's key; the name of the photo's file;
- * and the lengths of the encrypted sizes, in the order in which they lie
- * in the file. The moment of the save is the database's clock at the
- * start of the transaction. The entry ends one year after it when the
- * tool keeps things for one year, and has no end otherwise. How long
- * the tool keeps things is read from the tool's own row in this
- * statement, and the caller holds that row: a change of the setting
- * that was written after the caller read the tool, by a hand-over of
- * the tool maker or by a kept change, is seen here. What the caller
- * read, `endsAfterOneYear`, stands in only for a row that is not there.
+ * endsAfterOneYear, numbers, fileName, sizeBytes, changeNumber }.
+ * `numbers`, `fileName` and `sizeBytes` are of the entry's photo, each
+ * null for an entry without one: SigLIP 2's numbers, encrypted with the
+ * tool's key; the name of the photo's file; and the lengths of the
+ * encrypted sizes, in the order in which they lie in the file.
+ * `changeNumber` is, in an anoCloudTool, the number that countChange()
+ * of anocloudtools.queries.js gave the save, and 0 in an ordinary
+ * anoTool. The moment of the save is the database's clock at the start
+ * of the transaction. The entry ends one year after it when the tool
+ * keeps things for one year, and has no end otherwise. How long the
+ * tool keeps things is read from the tool's own row in this statement,
+ * and the caller holds that row: a change of the setting that was
+ * written after the caller read the tool, by a hand-over of the tool
+ * maker or by a kept change, is seen here. What the caller read,
+ * `endsAfterOneYear`, stands in only for a row that is not there.
  * Returns the moment of the save, a Date. An id that is there already
  * throws a unique violation (db/transaction.js isUniqueViolation).
  */
 export async function insertEntry(client, entry) {
   const { rows } = await client.query(
-    `INSERT INTO anotool_entries (entry_id, tool_id, anopod_id, content, numbers, file_name, size_bytes, saved_at, ends_at)
+    `INSERT INTO anotool_entries (entry_id, tool_id, anopod_id, content, numbers, file_name, size_bytes, saved_at, ends_at, change_number)
      VALUES ($1, $2, $3, $4, $6, $7, $8::integer[], now(),
-             CASE WHEN COALESCE((SELECT keeps = 'one_year' FROM anotools WHERE tool_id = $2), $5::boolean) THEN now() + interval '1 year' END)
+             CASE WHEN COALESCE((SELECT keeps = 'one_year' FROM anotools WHERE tool_id = $2), $5::boolean) THEN now() + interval '1 year' END, $9)
      RETURNING saved_at`,
-    [entry.entryId, entry.toolId, entry.anopodId, entry.content, entry.endsAfterOneYear, entry.numbers ?? null, entry.fileName ?? null, entry.sizeBytes ?? null],
+    [entry.entryId, entry.toolId, entry.anopodId, entry.content, entry.endsAfterOneYear, entry.numbers ?? null, entry.fileName ?? null, entry.sizeBytes ?? null, entry.changeNumber ?? 0],
   );
   return rows[0].saved_at;
 }
@@ -306,8 +454,8 @@ export async function insertEntry(client, entry) {
  * Begins one pass on `client` over the tool's entries that have not
  * ended, and returns the function that reads on: at each call the next
  * `limit` entries, fewer at the end, each { entryId, content }, in no
- * order. A content is up to some 13,000 bytes, so a caller keeps of each
- * entry only what it worked out.
+ * order. A content is up to some 13,000 bytes, and in an anoCloudTool up
+ * to some 21,000, so a caller keeps of each entry only what it worked out.
  *
  * The pass is a cursor of PostgreSQL, which ends with the transaction,
  * and not a page that begins behind the last one. PostgreSQL plans a
@@ -342,40 +490,66 @@ export async function findNumbers(entryIds, db = pool) {
   return rows.map((row) => ({ entryId: row.entry_id, numbers: row.numbers }));
 }
 
-/** The entries `entryIds` of the tool that have not ended, in no order: each { entryId, savedAt, content, hasPhoto }, the moment of the save as a Date, and whether the entry has a photo. An id that names no such entry brings no row. */
-export async function findEntries(toolId, entryIds, db = pool) {
-  if (entryIds.length === 0) return [];
-  const { rows } = await db.query(
-    `SELECT entry_id, saved_at, content, file_name IS NOT NULL AS has_photo FROM anotool_entries
-     WHERE tool_id = $1 AND entry_id = ANY($2::bytea[]) AND ${LIVE}`,
-    [toolId, entryIds],
-  );
-  return rows.map((row) => ({ entryId: row.entry_id, savedAt: row.saved_at, content: row.content, hasPhoto: row.has_photo }));
+/** True for an entry, and for a document, that the pod at this place of the statement saved, and for every one when null stands there. */
+const SAVED_BY = (place) => `(${place}::bytea IS NULL OR anopod_id = ${place}::bytea)`;
+
+/** What stands at the place of SAVED_BY: `savedBy`, the id of a pod, or null for everybody's. A call that names neither is a mistake in this program, and PostgreSQL would take it for everybody's: it is stopped here. */
+function whose(savedBy) {
+  if (savedBy === undefined) throw new TypeError('savedBy is not named');
+  return savedBy;
 }
 
 /**
- * One entry of the tool that has not ended, with what its row holds of
- * its photo: { entryId, content, numbers, fileName, sizeBytes }, the
- * last three null for an entry without a photo; or null when the tool
- * has no such entry.
+ * Who saved an entry, who changed it last, when, and with which number,
+ * as columns and joins of a statement in which `e` is the entry's row:
+ * what a wallet shows of an entry of an anoCloudTool, and what a change of
+ * it names.
  */
-export async function findEntry(toolId, entryId, db = pool) {
-  const { rows } = await db.query(`SELECT entry_id, content, numbers, file_name, size_bytes FROM anotool_entries WHERE tool_id = $1 AND entry_id = $2 AND ${LIVE}`, [toolId, entryId]);
-  return rows.length === 0 ? null : { entryId: rows[0].entry_id, content: rows[0].content, numbers: rows[0].numbers, fileName: rows[0].file_name, sizeBytes: rows[0].size_bytes };
+const HANDS = `s.username AS saved_by, h.username AS changed_by, e.changed_at, e.change_number`;
+const HANDS_FROM = `LEFT JOIN anopods s ON s.anopod_id = e.anopod_id LEFT JOIN anopods h ON h.anopod_id = e.changed_by`;
+
+/** What HANDS read of an entry, as it is handed out: { savedBy, changedBy, changedAt, change }, two usernames, the moment as text and the number; `changedBy` and `changedAt` are null for an entry that nobody has changed. */
+function handsOf(row) {
+  return { savedBy: row.saved_by, changedBy: row.changed_by, changedAt: row.changed_at === null ? null : row.changed_at.toISOString(), change: Number(row.change_number) };
+}
+
+/** The entries `entryIds` of the tool that have not ended and that the pod `savedBy` saved, or anybody when it is null, in no order: each { entryId, savedAt, content, hasPhoto, hands }, the moment of the save as a Date, whether the entry has a photo, and who saved and changed it (handsOf). An id that names no such entry brings no row. */
+export async function findEntries(toolId, entryIds, savedBy, db = pool) {
+  if (entryIds.length === 0) return [];
+  const { rows } = await db.query(
+    `SELECT e.entry_id, e.saved_at, e.content, e.file_name IS NOT NULL AS has_photo, ${HANDS}
+       FROM (SELECT * FROM anotool_entries WHERE tool_id = $1 AND entry_id = ANY($2::bytea[]) AND ${LIVE} AND ${SAVED_BY('$3')}) e
+       ${HANDS_FROM}`,
+    [toolId, entryIds, whose(savedBy)],
+  );
+  return rows.map((row) => ({ entryId: row.entry_id, savedAt: row.saved_at, content: row.content, hasPhoto: row.has_photo, hands: handsOf(row) }));
+}
+
+/**
+ * One entry of the tool that has not ended and that the pod `savedBy`
+ * saved, or anybody when it is null, with what its row holds of its
+ * photo: { entryId, anopodId, content, numbers, fileName, sizeBytes },
+ * the pod that saved it, and the last three null for an entry without a
+ * photo; or null when the tool has no such entry.
+ */
+export async function findEntry(toolId, entryId, savedBy, db = pool) {
+  const { rows } = await db.query(`SELECT entry_id, anopod_id, content, numbers, file_name, size_bytes FROM anotool_entries WHERE tool_id = $1 AND entry_id = $2 AND ${LIVE} AND ${SAVED_BY('$3')}`, [toolId, entryId, whose(savedBy)]);
+  return rows.length === 0 ? null : { entryId: rows[0].entry_id, anopodId: rows[0].anopod_id, content: rows[0].content, numbers: rows[0].numbers, fileName: rows[0].file_name, sizeBytes: rows[0].size_bytes };
 }
 
 /**
  * Where the photos of the entries `entryIds` of the tool lie: for each
- * of them that has not ended and has a photo, { entryId, fileName,
+ * of them that has not ended, has a photo and was saved by the pod
+ * `savedBy`, or by anybody when it is null, { entryId, fileName,
  * sizeBytes }, the name of the photo's file and the lengths of its
  * sizes, in no order. An entry that is not there, has ended or has no
  * photo brings no row. Nothing of a row is opened for it.
  */
-export async function findEntryFiles(toolId, entryIds, db = pool) {
+export async function findEntryFiles(toolId, entryIds, savedBy, db = pool) {
   const { rows } = await db.query(
     `SELECT entry_id, file_name, size_bytes FROM anotool_entries
-     WHERE tool_id = $1 AND entry_id = ANY($2::bytea[]) AND ${LIVE} AND file_name IS NOT NULL`,
-    [toolId, entryIds],
+     WHERE tool_id = $1 AND entry_id = ANY($2::bytea[]) AND ${LIVE} AND file_name IS NOT NULL AND ${SAVED_BY('$3')}`,
+    [toolId, entryIds, whose(savedBy)],
   );
   return rows.map((row) => ({ entryId: row.entry_id, fileName: row.file_name, sizeBytes: row.size_bytes }));
 }
@@ -384,39 +558,43 @@ export async function findEntryFiles(toolId, entryIds, db = pool) {
  * Where the photo of one entry of the tool lies, for a question to a
  * model about it: { fileName, sizeBytes }, the name of the photo's file
  * and the lengths of its sizes, both null for an entry without a photo;
- * or null when the tool has no such entry that has not ended. Nothing
- * of the row is opened for it, and what the entry says is not read.
+ * or null when the tool has no such entry that has not ended and that
+ * the pod `savedBy` saved, or anybody when it is null. Nothing of the
+ * row is opened for it, and what the entry says is not read.
  */
-export async function findEntryPhoto(toolId, entryId, db = pool) {
-  const { rows } = await db.query(`SELECT file_name, size_bytes FROM anotool_entries WHERE tool_id = $1 AND entry_id = $2 AND ${LIVE}`, [toolId, entryId]);
+export async function findEntryPhoto(toolId, entryId, savedBy, db = pool) {
+  const { rows } = await db.query(`SELECT file_name, size_bytes FROM anotool_entries WHERE tool_id = $1 AND entry_id = $2 AND ${LIVE} AND ${SAVED_BY('$3')}`, [toolId, entryId, whose(savedBy)]);
   return rows.length === 0 ? null : { fileName: rows[0].file_name, sizeBytes: rows[0].size_bytes };
 }
 
 /**
- * The entries `entryIds` of the tool that have not ended, locked on
- * `client` until the transaction ends: each { entryId, content }. They
- * are locked in the order of their ids, so that two changes of the same
- * entries never wait for each other in a ring. An id that names no such
- * entry brings no row.
+ * The entries `entryIds` of the tool that have not ended and that the
+ * pod `savedBy` saved, or anybody when it is null, locked on `client`
+ * until the transaction ends: each { entryId, anopodId, content,
+ * changeNumber, changeId }, with the pod that saved it and the number
+ * and the id of its last change, the id null for an entry that nobody
+ * has changed. They are locked in the order of their ids, so that two
+ * changes of the same entries never wait for each other in a ring. An
+ * id that names no such entry brings no row.
  */
-export async function lockEntries(client, toolId, entryIds) {
+export async function lockEntries(client, toolId, entryIds, savedBy) {
   const { rows } = await client.query(
-    `SELECT entry_id, content FROM anotool_entries
-     WHERE tool_id = $1 AND entry_id = ANY($2::bytea[]) AND ${LIVE}
+    `SELECT entry_id, anopod_id, content, change_number, change_id FROM anotool_entries
+     WHERE tool_id = $1 AND entry_id = ANY($2::bytea[]) AND ${LIVE} AND ${SAVED_BY('$3')}
      ORDER BY entry_id
      FOR UPDATE`,
-    [toolId, entryIds],
+    [toolId, entryIds, whose(savedBy)],
   );
-  return rows.map((row) => ({ entryId: row.entry_id, content: row.content }));
+  return rows.map((row) => ({ entryId: row.entry_id, anopodId: row.anopod_id, content: row.content, changeNumber: Number(row.change_number), changeId: row.change_id }));
 }
 
-/** Writes new content into entries on `client`: `entryIds` and `contents` are two lists of the same length, the content of each entry at its id's place. The moment of the save and the end stay as they are. */
-export async function updateContents(client, entryIds, contents) {
+/** Writes new content into entries on `client`: `entryIds` and `contents` are two lists of the same length, the content of each entry at its id's place. The moment of the save and the end stay as they are. `change` is, in an anoCloudTool, { number, changeId, anopodId }, the number and the id of this change and the pod that makes it, which each entry gets with its moment; null in an ordinary anoTool. */
+export async function updateContents(client, entryIds, contents, change) {
   await client.query(
-    `UPDATE anotool_entries e SET content = n.content
+    `UPDATE anotool_entries e SET content = n.content${change === null ? '' : ', change_number = $3, change_id = $4, changed_by = $5, changed_at = now()'}
      FROM unnest($1::bytea[], $2::bytea[]) AS n(entry_id, content)
      WHERE e.entry_id = n.entry_id`,
-    [entryIds, contents],
+    change === null ? [entryIds, contents] : [entryIds, contents, change.number, change.changeId, change.anopodId],
   );
 }
 
@@ -433,23 +611,29 @@ export async function endEntries(client, toolId, entryIds) {
 
 /**
  * The tool's readable copy, when it has one, with the moment of its last
- * use set to now: { toolId, copyId, keySha256, fields }, the copy's own
- * id, the SHA-256 of the tool's key that it was made with, and the
- * tool's fields, through which the entries in it were read; or null when
- * the tool has none. What changes a tool's fields deletes the tool's
- * copy in the same transaction, so the fields and the copy belong
- * together. On a transaction's client the copy's row is held until the
- * transaction ends: the timer does not delete the copy meanwhile.
+ * use set to now: { toolId, copyId, keySha256, fields, toolChanges,
+ * inTool }, the copy's own id, the SHA-256 of the tool's key that it was
+ * made with, and the tool's fields, through which the entries in it were
+ * read; or null when the tool has none. What changes a tool's fields
+ * deletes the tool's copy in the same transaction, so the fields and the
+ * copy belong together. On a transaction's client, `db`, the copy's row is
+ * held until the transaction ends: the timer does not delete the copy
+ * meanwhile.
+ *
+ * Of an anoCloudTool `toolChanges` is how often the tool was changed at
+ * the same moment, and `inTool` whether the pod `anopodId`, when it is
+ * named, is in it then. Both are null and false for an ordinary one.
  */
-export async function useCopy(toolId, db = pool) {
+export async function useCopy(toolId, { db = pool, anopodId = null } = {}) {
   const { rows } = await db.query(
     `UPDATE anotool_readable_copies c SET used_at = now()
-       FROM anotools t
+       FROM anotools t LEFT JOIN anocloudtools k ON k.tool_id = t.tool_id
       WHERE c.tool_id = $1 AND t.tool_id = c.tool_id
-      RETURNING c.copy_id, c.key_sha256, t.fields`,
-    [toolId],
+      RETURNING c.copy_id, c.key_sha256, t.fields, k.tool_changes,
+                EXISTS (SELECT 1 FROM anocloudtool_people p WHERE p.tool_id = t.tool_id AND p.anopod_id = $2) AS in_tool`,
+    [toolId, anopodId],
   );
-  return rows.length === 0 ? null : { toolId, copyId: rows[0].copy_id, keySha256: rows[0].key_sha256, fields: rows[0].fields };
+  return rows.length === 0 ? null : { toolId, copyId: rows[0].copy_id, keySha256: rows[0].key_sha256, fields: rows[0].fields, toolChanges: rows[0].tool_changes, inTool: rows[0].in_tool };
 }
 
 /**
@@ -484,11 +668,11 @@ function readableText(entries) {
   return JSON.stringify(entries.map((entry) => ({ i: entry.entryId.toString('hex'), t: entry.takenAt, s: entry.says, f: entry.folded, o: entry.sorted })));
 }
 
-/** Writes entries of the tool into its readable copy on `client`: each { entryId, takenAt, says, folded, sorted }, as readableOf() of anotools.readable.js makes it. The moments of the save and of the end and whether the entry has a photo come from the entry's own row, which is there already. The rows are found by their ids alone, for the reason that passOver gives: the caller read or wrote them as entries of this tool in this transaction. */
+/** Writes entries of the tool into its readable copy on `client`: each { entryId, takenAt, says, folded, sorted }, as readableOf() of anotools.readable.js makes it. The moments of the save and of the end, whether the entry has a photo and which pod saved it come from the entry's own row, which is there already. The rows are found by their ids alone, for the reason that passOver gives: the caller read or wrote them as entries of this tool in this transaction. */
 export async function writeReadable(client, toolId, entries) {
   await client.query(
-    `INSERT INTO anotool_readable_entries (tool_id, saved_at, entry_id, ends_at, photo, taken_at, says, folded, sorted)
-     SELECT $1, e.saved_at, e.entry_id, e.ends_at, e.file_name IS NOT NULL, n.t, n.s, n.f, n.o
+    `INSERT INTO anotool_readable_entries (tool_id, saved_at, entry_id, ends_at, photo, taken_at, says, folded, sorted, saved_by)
+     SELECT $1, e.saved_at, e.entry_id, e.ends_at, e.file_name IS NOT NULL, n.t, n.s, n.f, n.o, e.anopod_id
        FROM jsonb_to_recordset($2::jsonb) AS n(i text, t text, s jsonb, f jsonb, o jsonb)
        JOIN anotool_entries e ON e.entry_id = decode(n.i, 'hex')`,
     [toolId, readableText(entries)],
@@ -566,6 +750,9 @@ export const OF_COPY = `FROM anotool_readable_entries r WHERE r.tool_id = c.tool
  *   turn           ASC or DESC
  *   limit, offset  how many entries the page holds, and how many stand
  *                  before it
+ *   pod            for a list of an anoCloudTool, the place of the
+ *                  caller's pod among the parameters; null for a list of
+ *                  an ordinary anoTool
  *
  * An entry with no such value stands last in either direction, and
  * entries of one value stand in the order of their save, turned round
@@ -573,24 +760,33 @@ export const OF_COPY = `FROM anotool_readable_entries r WHERE r.tool_id = c.tool
  * and the page, each entry as { entryId, savedAt, photo, says }. Null
  * when the copy is no longer there: it was deleted, or another one
  * stands in its place.
+ *
+ * In an anoCloudTool each entry also has `hands`, who saved and changed
+ * it (handsOf), and the answer also has `lastChange`, the number of the
+ * last change of an entry that the caller can see. Both are read in this
+ * one statement and not in one of their own: a number that was read later
+ * than the values would let the caller write over a change that they were
+ * never shown.
  */
-export async function readList({ values, where, totals, key, turn, limit, offset }, db = pool) {
+export async function readList({ values, where, totals, key, turn, limit, offset, pod }, db = pool) {
   const byMoment = (row) => `${row}.saved_at ${turn}, ${row}.entry_id ${turn}`;
   const byKey = (value) => (key === null ? '' : `${value} ${turn} NULLS LAST, `);
   const { rows } = await db.query(
-    `SELECT t.*, p.entry_id, p.saved_at, p.photo, p.says
+    `SELECT t.*, p.entry_id, p.saved_at, p.photo, p.says${pod === null ? '' : `, ${HANDS}, ${lastChangeFor('entries', 'c.tool_id', pod)} AS last_change`}
        FROM anotool_readable_copies c
       CROSS JOIN LATERAL (SELECT ${totals.join(', ')} ${OF_COPY}${where}) t
        LEFT JOIN LATERAL (
          SELECT r.entry_id, r.saved_at, r.photo, r.says, ${key ?? 'NULL'} AS key ${OF_COPY}${where}
           ORDER BY ${byKey(key)}${byMoment('r')}
           LIMIT ${limit} OFFSET ${offset}) p ON true
+      ${pod === null ? '' : `LEFT JOIN anotool_entries e ON e.entry_id = p.entry_id ${HANDS_FROM}`}
       WHERE c.tool_id = $1 AND c.copy_id = $2
       ORDER BY ${byKey('p.key')}${byMoment('p')}`,
     values,
   );
   if (rows.length === 0) return null;
-  return { totals: rows[0], entries: rows.filter((row) => row.entry_id !== null).map((row) => ({ entryId: row.entry_id, savedAt: row.saved_at, photo: row.photo, says: row.says })) };
+  const entries = rows.filter((row) => row.entry_id !== null).map((row) => ({ entryId: row.entry_id, savedAt: row.saved_at, photo: row.photo, says: row.says, ...(pod === null ? {} : { hands: handsOf(row) }) }));
+  return { totals: rows[0], entries, ...(pod === null ? {} : { lastChange: Number(rows[0].last_change) }) };
 }
 
 /**
@@ -704,14 +900,18 @@ export async function lockTimer(client) {
 /**
  * The tools of which an entry has come within 30 days of its end since
  * `toldUntil`: the entries whose end lies after `toldUntil` plus 30 days
- * and no later than now plus 30 days. Each tool once, with its pod:
+ * and no later than now plus 30 days. Each tool once with its pod, and an
+ * anoCloudTool once with each person in it, its owner among them:
  * { anopodId, toolId }. An entry that was deleted has its end in the
  * past and is none of them, and an entry with no end is none of them.
  */
 export async function toolsNearTheirEnd(client, toldUntil) {
   const { rows } = await client.query(
-    `SELECT DISTINCT anopod_id, tool_id FROM anotool_entries
-     WHERE ends_at > $1::timestamptz + interval '30 days' AND ends_at <= now() + interval '30 days'`,
+    `SELECT COALESCE(p.anopod_id, t.anopod_id) AS anopod_id, t.tool_id
+       FROM (SELECT DISTINCT tool_id FROM anotool_entries
+              WHERE ends_at > $1::timestamptz + interval '30 days' AND ends_at <= now() + interval '30 days') n
+       JOIN anotools t ON t.tool_id = n.tool_id
+       LEFT JOIN anocloudtool_people p ON p.tool_id = t.tool_id`,
     [toldUntil],
   );
   return rows.map((row) => ({ anopodId: row.anopod_id, toolId: row.tool_id }));
@@ -827,17 +1027,17 @@ export async function writeLayout(client, toolId, name, html, css) {
   );
 }
 
-/** How many of the entries `entryIds` are entries of the tool that have not ended. Nothing of a row is opened for it. */
-export async function countLiveEntries(toolId, entryIds, db = pool) {
+/** How many of the entries `entryIds` are entries of the tool that have not ended and that the pod `savedBy` saved, or anybody when it is null. Nothing of a row is opened for it. */
+export async function countLiveEntries(toolId, entryIds, savedBy, db = pool) {
   if (entryIds.length === 0) return 0;
-  const { rows } = await db.query(`SELECT count(*)::int AS entries FROM anotool_entries WHERE tool_id = $1 AND entry_id = ANY($2::bytea[]) AND ${LIVE}`, [toolId, entryIds]);
+  const { rows } = await db.query(`SELECT count(*)::int AS entries FROM anotool_entries WHERE tool_id = $1 AND entry_id = ANY($2::bytea[]) AND ${LIVE} AND ${SAVED_BY('$3')}`, [toolId, entryIds, whose(savedBy)]);
   return rows[0].entries;
 }
 
-/** Which tool holds the document `documentId`, whichever tool and pod it is, and whether the document has ended or not: { toolId, savedAt }, the moment of its save as a Date; or null when no tool holds a document with that id. */
+/** Which tool holds the document `documentId`, whichever tool and pod it is, and whether the document has ended or not: { toolId, anopodId, savedAt }, the pod that made it and the moment of its save as a Date; or null when no tool holds a document with that id. */
 export async function findDocumentHolder(documentId, db = pool) {
-  const { rows } = await db.query('SELECT tool_id, saved_at FROM anotool_documents WHERE document_id = $1', [documentId]);
-  return rows.length === 0 ? null : { toolId: rows[0].tool_id, savedAt: rows[0].saved_at };
+  const { rows } = await db.query('SELECT tool_id, anopod_id, saved_at FROM anotool_documents WHERE document_id = $1', [documentId]);
+  return rows.length === 0 ? null : { toolId: rows[0].tool_id, anopodId: rows[0].anopod_id, savedAt: rows[0].saved_at };
 }
 
 /** How many documents the tool has that have not ended. */
@@ -870,27 +1070,35 @@ export async function insertDocument(client, document) {
   return rows[0].saved_at;
 }
 
-/** A page of the tool's documents that have not ended, the newest first: at most `limit` rows from the place `offset` on, each { documentId, savedAt, title }, the title as its encrypted bytes. */
-export async function listDocuments(toolId, offset, limit, db = pool) {
+/** A page of the tool's documents that have not ended and that the pod `savedBy` made, or anybody when it is null, the newest first: at most `limit` rows from the place `offset` on, each { documentId, savedAt, title, savedBy }, the title as its encrypted bytes and the username of whoever made it. */
+export async function listDocuments(toolId, offset, limit, savedBy, db = pool) {
   const { rows } = await db.query(
-    `SELECT document_id, saved_at, title FROM anotool_documents
-     WHERE tool_id = $1 AND ${LIVE}
-     ORDER BY saved_at DESC, document_id DESC
-     LIMIT $3 OFFSET $2`,
-    [toolId, offset, limit],
+    `SELECT d.document_id, d.saved_at, d.title, s.username AS saved_by
+       FROM (SELECT * FROM anotool_documents
+              WHERE tool_id = $1 AND ${LIVE} AND ${SAVED_BY('$4')}
+              ORDER BY saved_at DESC, document_id DESC
+              LIMIT $3 OFFSET $2) d
+       LEFT JOIN anopods s ON s.anopod_id = d.anopod_id
+      ORDER BY d.saved_at DESC, d.document_id DESC`,
+    [toolId, offset, limit, whose(savedBy)],
   );
-  return rows.map((row) => ({ documentId: row.document_id, savedAt: row.saved_at, title: row.title }));
+  return rows.map((row) => ({ documentId: row.document_id, savedAt: row.saved_at, title: row.title, savedBy: row.saved_by }));
 }
 
-/** One document of the tool that has not ended: { documentId, title, content, savedAt, endsAt }, the title and the content as their encrypted bytes, the end null for a document that has none; or null when the tool has no such document. */
-export async function findDocument(toolId, documentId, db = pool) {
-  const { rows } = await db.query(`SELECT document_id, title, content, saved_at, ends_at FROM anotool_documents WHERE tool_id = $1 AND document_id = $2 AND ${LIVE}`, [toolId, documentId]);
-  return rows.length === 0 ? null : { documentId: rows[0].document_id, title: rows[0].title, content: rows[0].content, savedAt: rows[0].saved_at, endsAt: rows[0].ends_at };
+/** One document of the tool that has not ended and that the pod `savedBy` made, or anybody when it is null: { documentId, anopodId, savedBy, title, content, savedAt, endsAt }, the pod that made it and its username, the title and the content as their encrypted bytes, the end null for a document that has none; or null when the tool has no such document. */
+export async function findDocument(toolId, documentId, savedBy, db = pool) {
+  const { rows } = await db.query(
+    `SELECT d.document_id, d.anopod_id, d.title, d.content, d.saved_at, d.ends_at, s.username AS saved_by
+       FROM (SELECT * FROM anotool_documents WHERE tool_id = $1 AND document_id = $2 AND ${LIVE} AND ${SAVED_BY('$3')}) d
+       LEFT JOIN anopods s ON s.anopod_id = d.anopod_id`,
+    [toolId, documentId, whose(savedBy)],
+  );
+  return rows.length === 0 ? null : { documentId: rows[0].document_id, anopodId: rows[0].anopod_id, savedBy: rows[0].saved_by, title: rows[0].title, content: rows[0].content, savedAt: rows[0].saved_at, endsAt: rows[0].ends_at };
 }
 
-/** A member's delete of one document: deletes its row, when it is a document of the tool that has not ended. True when a row was deleted. */
-export async function deleteDocument(toolId, documentId) {
-  const { rowCount } = await pool.query(`DELETE FROM anotool_documents WHERE tool_id = $1 AND document_id = $2 AND ${LIVE}`, [toolId, documentId]);
+/** A member's delete of one document: deletes its row, when it is a document of the tool that has not ended. True when a row was deleted. `db` is the pool, or the client of a transaction that holds the tool's row. */
+export async function deleteDocument(toolId, documentId, db = pool) {
+  const { rowCount } = await db.query(`DELETE FROM anotool_documents WHERE tool_id = $1 AND document_id = $2 AND ${LIVE}`, [toolId, documentId]);
   return rowCount === 1;
 }
 
@@ -963,51 +1171,54 @@ export async function deletePictureRows(client, pictureIds) {
   return rowCount;
 }
 
-/** The tool's rows of typed words, in the order of their kind and name: each { kind, name, bytes }, `kind` being form or list, and the bytes as the wallet encrypted them. */
-export async function listTyped(toolId, db = pool) {
-  const { rows } = await db.query('SELECT kind, name, bytes FROM anotool_typed WHERE tool_id = $1 ORDER BY kind, name', [toolId]);
+/** What the pod has typed into the tool and not saved, in the order of its kind and name: each row { kind, name, bytes }, `kind` being form or list, and the bytes as the wallet encrypted them. */
+export async function listTyped(toolId, anopodId, db = pool) {
+  const { rows } = await db.query('SELECT kind, name, bytes FROM anotool_typed WHERE tool_id = $1 AND anopod_id = $2 ORDER BY kind, name', [toolId, anopodId]);
   return rows.map((row) => ({ kind: row.kind, name: row.name, bytes: row.bytes }));
 }
 
-/** How many rows of typed words the tool has, and whether one of them is the row of this kind and name: { rows, named }. */
-export async function countTyped(toolId, kind, name, db = pool) {
-  const { rows } = await db.query('SELECT count(*)::int AS typed, (count(*) FILTER (WHERE kind = $2 AND name = $3))::int AS named FROM anotool_typed WHERE tool_id = $1', [toolId, kind, name]);
+/** How many rows of typed words the pod has in the tool, and whether one of them is the row of this kind and name: { rows, named }. */
+export async function countTyped(toolId, anopodId, kind, name, db = pool) {
+  const { rows } = await db.query('SELECT count(*)::int AS typed, (count(*) FILTER (WHERE kind = $3 AND name = $4))::int AS named FROM anotool_typed WHERE tool_id = $1 AND anopod_id = $2', [toolId, anopodId, kind, name]);
   return { rows: rows[0].typed, named: rows[0].named > 0 };
 }
 
-/** Writes a row of typed words on `client`: { toolId, anopodId, kind, name, bytes }. A row of that tool, kind and name that is there is written over, with the moment of this write. */
+/** Writes a row of typed words on `client`: { toolId, anopodId, kind, name, bytes }. A row of that tool, pod, kind and name that is there is written over, with the moment of this write. */
 export async function writeTyped(client, typed) {
   await client.query(
     `INSERT INTO anotool_typed (tool_id, anopod_id, kind, name, bytes, written_at) VALUES ($1, $2, $3, $4, $5, now())
-     ON CONFLICT (tool_id, kind, name) DO UPDATE SET anopod_id = EXCLUDED.anopod_id, bytes = EXCLUDED.bytes, written_at = now()`,
+     ON CONFLICT (tool_id, anopod_id, kind, name) DO UPDATE SET bytes = EXCLUDED.bytes, written_at = now()`,
     [typed.toolId, typed.anopodId, typed.kind, typed.name, typed.bytes],
   );
 }
 
-/** Deletes the tool's row of typed words of this kind and name, when there is one. `db` is the pool, or the client of the transaction that saves the work which the words were typed for. */
-export async function deleteTyped(toolId, kind, name, db = pool) {
-  await db.query('DELETE FROM anotool_typed WHERE tool_id = $1 AND kind = $2 AND name = $3', [toolId, kind, name]);
+/** Deletes the pod's row of typed words of this kind and name in the tool, when there is one. `db` is the pool, or the client of the transaction that saves the work which the words were typed for. */
+export async function deleteTyped(toolId, anopodId, kind, name, db = pool) {
+  await db.query('DELETE FROM anotool_typed WHERE tool_id = $1 AND anopod_id = $2 AND kind = $3 AND name = $4', [toolId, anopodId, kind, name]);
 }
 
 /** How long a draft waits for its member, counted from Joy's last change of it: the timer deletes a draft that is older. It stands here and is no setting: another number would change what the tool maker is. */
 const DRAFT_WAITS = `interval '24 hours'`;
 
-/** One row of anotool_drafts as it is handed on: { toolId, changes, changedAt, endsAt }. */
+/** The columns of a draft's row, with the moment of its end, and with whether the draft is an anoCloudTool. */
+const DRAFT = `tool_id, changes, changed_at, changed_at + ${DRAFT_WAITS} AS ends_at, EXISTS (SELECT 1 FROM anocloudtools c WHERE c.tool_id = anotool_drafts.tool_id) AS cloud`;
+
+/** One row of anotool_drafts as it is handed on: { toolId, changes, changedAt, endsAt, cloud }. */
 function draftOf(row) {
-  return { toolId: row.tool_id, changes: row.changes, changedAt: row.changed_at, endsAt: row.ends_at };
+  return { toolId: row.tool_id, changes: row.changes, changedAt: row.changed_at, endsAt: row.ends_at, cloud: row.cloud };
 }
 
 /**
  * The pod's draft: the tool that Joy made for it in the tool maker and
  * that its member has not kept yet. { toolId, changes, changedAt,
- * endsAt }: the draft's id, which is a tool's id; the id of the kept
- * tool that it is a change of, or null for a new tool; the moment of
- * Joy's last change of it; and the moment at which the timer deletes
- * it, 24 hours later, both Dates. Null when the pod has no draft. A pod
- * has one at the most.
+ * endsAt, cloud }: the draft's id, which is a tool's id; the id of the
+ * kept tool that it is a change of, or null for a new tool; the moment
+ * of Joy's last change of it; the moment at which the timer deletes it,
+ * 24 hours later, both Dates; and whether it is an anoCloudTool. Null
+ * when the pod has no draft. A pod has one at the most.
  */
 export async function findDraft(anopodId, db = pool) {
-  const { rows } = await db.query(`SELECT tool_id, changes, changed_at, changed_at + ${DRAFT_WAITS} AS ends_at FROM anotool_drafts WHERE anopod_id = $1`, [anopodId]);
+  const { rows } = await db.query(`SELECT ${DRAFT} FROM anotool_drafts WHERE anopod_id = $1`, [anopodId]);
   return rows.length === 0 ? null : draftOf(rows[0]);
 }
 
@@ -1019,7 +1230,7 @@ export async function findDraft(anopodId, db = pool) {
  * timer passes over (takeOldDrafts).
  */
 export async function lockDraft(client, anopodId) {
-  const { rows } = await client.query(`SELECT tool_id, changes, changed_at, changed_at + ${DRAFT_WAITS} AS ends_at FROM anotool_drafts WHERE anopod_id = $1 FOR UPDATE`, [anopodId]);
+  const { rows } = await client.query(`SELECT ${DRAFT} FROM anotool_drafts WHERE anopod_id = $1 FOR UPDATE`, [anopodId]);
   return rows.length === 0 ? null : draftOf(rows[0]);
 }
 
@@ -1140,25 +1351,76 @@ export async function listLayouts(toolId, db = pool) {
   return rows.map((row) => ({ name: row.name, html: row.html, css: row.css }));
 }
 
-/** Writes the rows of a tool's layouts anew on `client`: the rows that are there are deleted, and `layouts`, each { name, html, css }, are written. */
-export async function writeLayouts(client, toolId, layouts) {
-  await client.query('DELETE FROM anotool_layouts WHERE tool_id = $1', [toolId]);
+/**
+ * Writes on `client` the layouts that a draft has from now on: `layouts`,
+ * each { name, html, css }. One that the draft has already and that reads
+ * the same stays as it is, and one that is a copy of a layout of the kept
+ * tool `keptId` gets the moment at which that one was written: so the
+ * moment of each row says when its text was written, and not when it was
+ * copied. `keptId` is null for a draft that changes no kept tool.
+ */
+export async function writeLayouts(client, toolId, layouts, keptId = null) {
+  await client.query('DELETE FROM anotool_layouts WHERE tool_id = $1 AND name <> ALL($2::text[])', [toolId, layouts.map((layout) => layout.name)]);
   for (const layout of layouts) {
-    await client.query('INSERT INTO anotool_layouts (tool_id, name, html, css, written_at) VALUES ($1, $2, $3, $4, now())', [toolId, layout.name, layout.html, layout.css]);
+    await client.query(
+      `INSERT INTO anotool_layouts (tool_id, name, html, css, written_at)
+       VALUES ($1, $2, $3, $4, coalesce((SELECT k.written_at FROM anotool_layouts k WHERE k.tool_id = $5 AND k.name = $2 AND k.html = $3 AND k.css = $4), now()))
+       ON CONFLICT (tool_id, name) DO UPDATE SET html = EXCLUDED.html, css = EXCLUDED.css, written_at = EXCLUDED.written_at
+             WHERE anotool_layouts.html <> EXCLUDED.html OR anotool_layouts.css <> EXCLUDED.css`,
+      [toolId, layout.name, layout.html, layout.css, keptId],
+    );
   }
 }
 
-/** Puts the rows of the buttons and of the layouts of the tool `fromToolId` in the place of those of the tool `toToolId`, on `client`: the second tool's rows are deleted, and the first tool's rows become its own. The first tool has none of either afterwards. */
-export async function moveButtonsAndLayouts(client, fromToolId, toToolId) {
-  await client.query('DELETE FROM anotool_buttons WHERE tool_id = $1', [toToolId]);
-  await client.query('UPDATE anotool_buttons SET tool_id = $2 WHERE tool_id = $1', [fromToolId, toToolId]);
-  await client.query('DELETE FROM anotool_layouts WHERE tool_id = $1', [toToolId]);
-  await client.query('UPDATE anotool_layouts SET tool_id = $2 WHERE tool_id = $1', [fromToolId, toToolId]);
+/**
+ * The layouts of the kept anoCloudTool `keptId` that go on counting when
+ * the draft `draftId` is kept: the names of those that were written since
+ * the draft was begun, because somebody in the tool had one made
+ * meanwhile. Of a name that the draft has too, the layout that was written
+ * later counts. A name that the draft does not have counts as long as the
+ * tool has fewer than `layoutsMax` layouts with it, the first made first.
+ */
+async function layoutsMadeMeanwhile(client, draftId, keptId, layoutsMax) {
+  const { rows } = await client.query(
+    `SELECT k.name, d.name IS NULL AS is_new, (SELECT count(*) FROM anotool_layouts WHERE tool_id = $1)::int AS drafts
+       FROM anotool_layouts k
+       LEFT JOIN anotool_layouts d ON d.tool_id = $1 AND d.name = k.name
+      WHERE k.tool_id = $2 AND k.written_at > (SELECT created_at FROM anotools WHERE tool_id = $1)
+        AND (d.name IS NULL OR d.written_at < k.written_at)
+      ORDER BY k.written_at, k.name`,
+    [draftId, keptId],
+  );
+  let room = rows.length === 0 ? 0 : layoutsMax - rows[0].drafts;
+  return rows.filter((row) => !row.is_new || (room -= 1) >= 0).map((row) => row.name);
+}
+
+/**
+ * Puts the rows of the buttons and of the layouts of the draft `draftId` in
+ * the place of those of the kept tool `keptId`, on `client`: the kept
+ * tool's rows are deleted, and the draft's rows become its own. The draft
+ * has none of either afterwards. In an anoCloudTool others go on using the
+ * kept tool while the draft waits, so a layout that one of them had made
+ * meanwhile stays (layoutsMadeMeanwhile): `layoutsMax` is how many layouts
+ * such a tool holds, and null for an ordinary anoTool, whose one member
+ * made both.
+ */
+export async function moveButtonsAndLayouts(client, draftId, keptId, layoutsMax) {
+  await client.query('DELETE FROM anotool_buttons WHERE tool_id = $1', [keptId]);
+  await client.query('UPDATE anotool_buttons SET tool_id = $2 WHERE tool_id = $1', [draftId, keptId]);
+  const stay = layoutsMax === null ? [] : await layoutsMadeMeanwhile(client, draftId, keptId, layoutsMax);
+  await client.query('DELETE FROM anotool_layouts WHERE tool_id = $1 AND name <> ALL($2::text[])', [keptId, stay]);
+  await client.query('DELETE FROM anotool_layouts WHERE tool_id = $1 AND name = ANY($2::text[])', [draftId, stay]);
+  await client.query('UPDATE anotool_layouts SET tool_id = $2 WHERE tool_id = $1', [draftId, keptId]);
 }
 
 /** Deletes every row of typed words of a tool on `client`: its forms may have changed. */
 export async function deleteTypedOf(client, toolId) {
   await client.query('DELETE FROM anotool_typed WHERE tool_id = $1', [toolId]);
+}
+
+/** Deletes on `client` the rows of typed words of an anoCloudTool, of everybody in it, whose form or list does not stand in the changed page `html` any more. The others stay, because somebody may be typing at that moment. In a tool's page every value of an attribute stands in double quotes (anotools.check.js), and a form's and a list's name holds small letters, digits and underscores alone. */
+export async function deleteTypedOutside(client, toolId, html) {
+  await client.query(`DELETE FROM anotool_typed WHERE tool_id = $1 AND $2::text !~ ('data-' || kind || '\\s*=\\s*"' || name || '"')`, [toolId, html]);
 }
 
 /**

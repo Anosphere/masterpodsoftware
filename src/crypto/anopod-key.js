@@ -7,7 +7,12 @@ import { createCipheriv, createECDH, createPublicKey, encapsulate, hkdfSync, ran
  * setup and whose private half only that wallet holds. This server
  * encrypts two things to it: the three sizes of a keeper, a photo that a
  * member keeps on their anoPod (src/keepers/), and the two or three
- * sizes of the photo of an entry of an anoTool (src/anotools/).
+ * sizes of the photo of an entry of an anoTool (src/anotools/). An
+ * anoCloudTool, which several members use together, has such a pair of its
+ * own (anocloudtools.photo_key and photo_key_pq): its photos are encrypted
+ * to that one in the same way, and the private half is had by the wallets
+ * of the people in the tool. What is said here of a pod's key holds for it
+ * too.
  *
  * It is the form in which a wallet wraps a chat room's key for a member
  * (wrapRoomKey in web_app src/app/services/crypto.service.ts), with two
