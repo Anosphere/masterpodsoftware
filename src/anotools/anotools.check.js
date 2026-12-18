@@ -18,9 +18,8 @@ import vm from 'node:vm';
  * page and a button for every row; for each anoSkill the form, the list
  * and the boxes that it needs; and the names of the tool's layouts. It
  * also refuses a page that the rules allow and that breaks itself in
- * the wallet, such as a length that goes by the window's height, or a
- * button whose answer has no place within its reach: each such rule
- * says at its place what happens otherwise.
+ * the wallet, such as a button whose answer has no place within its
+ * reach: each such rule says at its place what happens otherwise.
  *
  * It reads the page with a small reader of its own (parsePage) and no
  * package. The reader takes only a page that is written plainly: every
@@ -314,137 +313,6 @@ function parsePage(html) {
   return { nodes, problems };
 }
 
-/** True for a letter, a digit, an underscore or a hyphen of a CSS name, in small letters. */
-function isNameLetter(letter) {
-  return (letter >= 'a' && letter <= 'z') || (letter >= '0' && letter <= '9') || letter === '_' || letter === '-';
-}
-
-/** True for a small letter a to z. */
-function isSmallLetter(letter) {
-  return letter !== undefined && letter >= 'a' && letter <= 'z';
-}
-
-/** True for a digit or a point. */
-function isOfNumber(letter) {
-  return (letter >= '0' && letter <= '9') || letter === '.';
-}
-
-/**
- * True when a number that does not stand inside a name ends right
- * before the place `end` of the CSS, in small letters: digits and
- * points, with a digit among them (a point alone is the point of a
- * class, as in .vh); with a minus in front of them, when no name stands
- * before the minus; and, with `exponent`, also the digits of an
- * exponent, e with a sign or without, after the digits of the number
- * itself.
- */
-function numberEndsBefore(low, end, exponent) {
-  let at = end - 1;
-  let digits = 0;
-  for (; at >= 0 && isOfNumber(low[at]); at -= 1) {
-    if (low[at] !== '.') digits += 1;
-    if (digits > 0 && (at === 0 || !isNameLetter(low[at - 1]))) return true;
-  }
-  // No digit stands there, or the digits stand at the end of a name.
-  if (digits === 0) return false;
-  if (low[at] === '-' && (at === 0 || !isNameLetter(low[at - 1]))) return true;
-  if (!exponent) return false;
-  const e = low[at] === 'e' ? at : (low[at] === '-' || low[at] === '+') && low[at - 1] === 'e' ? at - 1 : -1;
-  return e > 0 && isOfNumber(low[e - 1]) && numberEndsBefore(low, e, false);
-}
-
-/**
- * True when the CSS, in small letters, holds a length that goes by the
- * window's height: a number that does not stand inside a name
- * (numberEndsBefore), and right after it vh, vb, vmin or vmax, with d, s
- * or l in front of the v or without, and no letter after it.
- */
-function goesByWindowHeight(low) {
-  for (let v = low.indexOf('v'); v !== -1; v = low.indexOf('v', v + 1)) {
-    const unit = low[v + 1] === 'h' || low[v + 1] === 'b' ? 2 : low.startsWith('min', v + 1) || low.startsWith('max', v + 1) ? 4 : 0;
-    if (unit === 0 || isSmallLetter(low[v + unit])) continue;
-    // The number ends right before the v, or before a d, an s or an l in front of it.
-    for (const end of low[v - 1] === 'd' || low[v - 1] === 's' || low[v - 1] === 'l' ? [v, v - 1] : [v]) {
-      if (numberEndsBefore(low, end, true)) return true;
-    }
-  }
-  return false;
-}
-
-/**
- * True when the CSS, in small letters, has an @media rule whose
- * condition names height, aspect-ratio or orientation as a word of its
- * own. A condition ends at the next curly bracket, so of the @media
- * rules that stand before one bracket the first is looked at: its
- * condition holds the others'.
- */
-function hasMediaByHeight(low) {
-  for (let at = low.indexOf('@media'); at !== -1; ) {
-    const bracket = low.indexOf('{', at);
-    if (/^@media[^{]*\b(height|aspect-ratio|orientation)\b/.test(bracket === -1 ? low.slice(at) : low.slice(at, bracket))) return true;
-    if (bracket === -1) return false;
-    at = low.indexOf('@media', bracket + 1);
-  }
-  return false;
-}
-
-/** True for a sign that stands between two parts of a selector: a space of any kind, >, + or ~. */
-function isSelectorGap(letter) {
-  return letter === ' ' || letter === '\t' || letter === '\n' || letter === '\r' || letter === '\f' || letter === '>' || letter === '+' || letter === '~';
-}
-
-/** A piece that the CSS makes of an element, such as ::before: a rule for it is no rule for the element itself. */
-const MADE_PIECE = /::|:(before|after|first-line|first-letter)(?![a-z0-9_-])/;
-
-/**
- * True when a selector, in small letters, names the page itself: its
- * last part begins with html, body or :root, alone or with a class, an
- * attribute or a state on it. Brackets at the selector's end are passed
- * over, so the last name of a list in brackets, as in :is(html, body),
- * is looked at too. It passes over the selector a fixed number of
- * times, whatever the selector holds.
- */
-function namesPage(selector) {
-  // Without the brackets and gaps at its end, and from its last gap on.
-  let end = selector.length;
-  while (end > 0 && (selector[end - 1] === ')' || isSelectorGap(selector[end - 1]))) end -= 1;
-  let start = end;
-  while (start > 0 && !isSelectorGap(selector[start - 1])) start -= 1;
-  const last = selector.slice(start, end);
-  if (MADE_PIECE.test(last)) return false;
-  return ['html', 'body', ':root'].some((name) => {
-    const next = last[name.length];
-    return last.startsWith(name) && (next === undefined || next === '.' || next === ':' || next === '#' || next === '[');
-  });
-}
-
-/**
- * True when the CSS, in small letters, gives html, body or :root a
- * height in percent, as height or as block-size. A rule is what stands
- * before a curly bracket that opens, as its selectors, and what stands
- * between that bracket and the next one, when that one closes.
- */
-function givesPageHeightInPercent(low) {
-  // The text is cut at its curly brackets into the pieces between them.
-  const pieces = [];
-  const brackets = [];
-  let from = 0;
-  for (let at = 0; at < low.length; at += 1) {
-    if (low[at] !== '{' && low[at] !== '}') continue;
-    pieces.push(low.slice(from, at));
-    brackets.push(low[at]);
-    from = at + 1;
-  }
-  for (let index = 0; index + 1 < brackets.length; index += 1) {
-    if (pieces[index] === '' || brackets[index] !== '{' || brackets[index + 1] !== '}') continue;
-    const selectors = pieces[index].split(',').map((one) => one.trim());
-    if (selectors.some(namesPage) && /(^|;)\s*(min-|max-)?(height|block-size)\s*:[^;]*%/.test(pieces[index + 1])) return true;
-    // The rule's two pieces are used up: the next rule begins after its closing bracket.
-    index += 1;
-  }
-  return false;
-}
-
 /**
  * The CSS without its comments: a space stands in the place of each. A
  * comment that is never closed runs to the end, as a browser reads it,
@@ -515,14 +383,8 @@ function cssProblems(css) {
   if (css.includes('\\')) problems.push('The CSS holds a backslash. Write the CSS without backslash escapes.');
   if (css.includes('<')) problems.push('The CSS holds the sign "<". The CSS is CSS alone, with no tag in it.');
   if (low.includes('expression(') || low.includes('javascript:')) problems.push('The CSS holds a script (expression( or javascript:). CSS holds no script: take it out.');
-  // The wallet makes the page's frame as tall as the page. A height that goes by the window makes the frame grow without end, or shrink until nothing shows.
-  // These looks read the CSS as a browser reads it, without its comments.
-  const read = withoutComments(low);
-  // image-set( names an address without url(.
-  if (read.includes('image-set(')) problems.push('The CSS holds image-set( ... ). A tool loads nothing from any address: take it out.');
-  if (goesByWindowHeight(read)) problems.push("The CSS has a length that goes by the window's height (vh, dvh, svh, lvh, vmin, vmax or vb). The wallet shows a tool's page as tall as the page is, so such a length breaks it: give heights in px or rem, or leave them to the content.");
-  if (hasMediaByHeight(read)) problems.push("The CSS has an @media rule that goes by the window's height, its aspect ratio or its orientation. The wallet shows a tool's page as tall as the page is: write @media rules by width alone.");
-  if (givesPageHeightInPercent(read)) problems.push("The CSS gives html or body a height in percent. The wallet shows a tool's page as tall as the page is, so that leaves nothing to see: take that height out.");
+  // image-set( names an address without url(. It is looked for as a browser reads the CSS, without its comments.
+  if (withoutComments(low).includes('image-set(')) problems.push('The CSS holds image-set( ... ). A tool loads nothing from any address: take it out.');
   return problems;
 }
 
