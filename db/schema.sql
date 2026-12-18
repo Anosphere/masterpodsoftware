@@ -1923,10 +1923,10 @@ CREATE OR REPLACE TRIGGER joy_usage_set_updated_at
   WHEN (OLD.* IS DISTINCT FROM NEW.*)
   EXECUTE FUNCTION set_updated_at();
 
-COMMENT ON TABLE  joy_usage                    IS 'One row per pod and day (UTC): how many messages the pod sent Joy that day, the tokens Anthropic counted for them (spec section 30), since spec section 32 the web searches Anthropic made for them, since spec section 33 the pictures OpenAI made for them and, since spec section 37, the pictures the pod sent Joy with them. Holds no text of a message and no picture. The daily limit of messages, the daily number of searches, the daily number of pictures made and the daily number of pictures sent are read from it.';
+COMMENT ON TABLE  joy_usage                    IS 'One row per pod and day (UTC): how many messages the pod sent Joy that day in her own chat, the tokens Anthropic counted for them (spec section 30), since spec section 32 the web searches Anthropic made for them, since spec section 33 the pictures OpenAI made for them and, since spec section 37, the pictures the pod sent Joy with them. Holds no text of a message and no picture. The daily limit of messages, the daily number of searches, the daily number of pictures made and the daily number of pictures sent are read from it.';
 COMMENT ON COLUMN joy_usage.anopod_id          IS 'The pod.';
 COMMENT ON COLUMN joy_usage.day                IS 'The day, in UTC.';
-COMMENT ON COLUMN joy_usage.messages           IS 'The messages the pod sent Joy that day. Counted when /ask-joy takes a message, before Anthropic is called, and when /ask-tool-maker takes one, before OpenAI is called, so a message that then fails is counted too.';
+COMMENT ON COLUMN joy_usage.messages           IS 'The messages the pod sent Joy that day in her own chat. Counted when /ask-joy takes a message, before the company that answers is called, so a message that then fails is counted too. A message in the tool maker is counted in tool_maker_usage; a row of a day on which the code of before that table ran holds the tool maker''s messages and tokens too.';
 COMMENT ON COLUMN joy_usage.input_tokens       IS 'Input tokens Anthropic billed at the full price (usage.input_tokens), summed.';
 COMMENT ON COLUMN joy_usage.output_tokens      IS 'Output tokens (usage.output_tokens), the model''s thinking included, summed.';
 COMMENT ON COLUMN joy_usage.cache_read_tokens  IS 'Input tokens read from Anthropic''s prompt cache (usage.cache_read_input_tokens), summed.';
@@ -3613,9 +3613,10 @@ COMMENT ON COLUMN anotool_timer.told_until IS 'The moment up to which the timer 
 -- all the pod's tools, counted from these rows. A question is counted
 -- with one statement that adds 1 unless the row has reached the model's
 -- number, so two questions at the same moment cannot both take the last
--- place. A message to Joy is counted in joy_usage and not here, and a
--- tool's question and its web searches are not counted there. No row is
--- deleted.
+-- place. A message to Joy in her own chat is counted in joy_usage and a
+-- message in the tool maker in tool_maker_usage, neither of them here,
+-- and a tool's question and its web searches are counted in neither of
+-- those two tables. No row is deleted.
 --
 -- What this table does not have, and why: no index by a statement of its
 -- own, no trigger and no times. Each of those would make this file lock
@@ -4382,3 +4383,62 @@ BEGIN
   END IF;
 END;
 $$;
+
+-- ---------------------------------------------------------------------------
+-- The block of the tool maker's messages: the count of the messages that
+-- a pod sends in the tool maker, in one new table. It alters no table.
+-- The design is in forclaude/anotools-maker-model-plan-1.md.
+--
+-- In the tool maker a member has Joy make a tool, or change one. A
+-- message there is the request /ask-tool-maker, and the model of OpenAI
+-- that ANOTOOLS_MAKER_MODEL names answers it. The chat's words and the
+-- member's memory file pass through this server's memory and are stored
+-- nowhere. What is kept of a message is that it was sent, and what
+-- OpenAI counted for it.
+--
+-- tool_maker_usage is one row for each anoPod and day, by the clock of
+-- UTC: how many messages the pod sent in the tool maker on that day, and
+-- the tokens that OpenAI counted for them. An anoPod sends
+-- ANOTOOLS_MAKER_MESSAGES_PER_DAY messages in the tool maker on one day,
+-- counted from these rows. Every message counts, also one that Joy
+-- answers in words alone. A message is counted with one statement that
+-- adds 1 unless the row has reached that number, so two messages at the
+-- same moment cannot both take the last place. No row is deleted.
+--
+-- The code of before this block counts a message of the tool maker in
+-- joy_usage, among the pod's messages to Joy, and adds its tokens there.
+-- So a row of joy_usage of a day on which that code ran holds the tool
+-- maker's messages and tokens too, and a row of a day on which only the
+-- code of this block ran holds those of Joy's own chat alone.
+--
+-- What this table does not have, and why: no index by a statement of its
+-- own, no trigger and no times, as anotool_usage has none, whose block
+-- says why. The index is made with the table, by its primary key: the
+-- pod and the day.
+--
+-- The code of before this block does not read the table, so it runs on a
+-- database that has the block. The code of this block writes the table
+-- at every message of the tool maker, so the block goes onto a database
+-- before that code runs. Stand-alone: no foreign keys. Idempotent: IF NOT
+-- EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS tool_maker_usage (
+  anopod_id          BYTEA   NOT NULL CHECK (octet_length(anopod_id) = 32),
+  day                DATE    NOT NULL,
+  messages           INTEGER NOT NULL DEFAULT 0 CHECK (messages >= 0),
+  input_tokens       BIGINT  NOT NULL DEFAULT 0 CHECK (input_tokens >= 0),
+  output_tokens      BIGINT  NOT NULL DEFAULT 0 CHECK (output_tokens >= 0),
+  cache_read_tokens  BIGINT  NOT NULL DEFAULT 0 CHECK (cache_read_tokens >= 0),
+  cache_write_tokens BIGINT  NOT NULL DEFAULT 0 CHECK (cache_write_tokens >= 0),
+  PRIMARY KEY (anopod_id, day)
+);
+
+COMMENT ON TABLE  tool_maker_usage                    IS 'The messages of the tool maker, one row per pod and day (UTC): how many messages the pod sent in the tool maker on that day, and the tokens that OpenAI counted for them. Holds no text of a message and nothing of a tool. Written by /ask-tool-maker: the message is counted before OpenAI is asked, and the tokens are added when its answer has ended. The day''s number of messages in the tool maker is read from it. In the clear; handed to nobody. No row is deleted. It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN tool_maker_usage.anopod_id          IS 'The pod that sent the messages: the session that sent them, never a value of the request.';
+COMMENT ON COLUMN tool_maker_usage.day                IS 'The day, in UTC, by this server''s clock.';
+COMMENT ON COLUMN tool_maker_usage.messages           IS 'The messages that the pod sent in the tool maker that day, every one of them, also one that Joy answered in words alone. Counted when a message has passed its checks, right before OpenAI is asked, so a refused message is not counted and a message whose answer then fails is. From ANOTOOLS_MAKER_MESSAGES_PER_DAY on, a further message of that day is refused.';
+COMMENT ON COLUMN tool_maker_usage.input_tokens       IS 'The tokens in that OpenAI counted for those messages at the full price, summed: its count of the tokens in without the ones that were read from its cache or written to it.';
+COMMENT ON COLUMN tool_maker_usage.output_tokens      IS 'The tokens out that OpenAI counted for those messages, the model''s thinking included, summed.';
+COMMENT ON COLUMN tool_maker_usage.cache_read_tokens  IS 'The tokens in that OpenAI read from its cache for those messages, summed.';
+COMMENT ON COLUMN tool_maker_usage.cache_write_tokens IS 'The tokens in that OpenAI wrote to its cache for those messages, summed.';

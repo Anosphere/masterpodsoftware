@@ -25,7 +25,9 @@ import { ASKS, deleteCloudRows, lastChangeFor } from './anocloudtools.queries.js
  * of its photo, a document's title and content and a row of typed words
  * are Buffers of raw bytes, matching the BYTEA columns. The three
  * tables that an anoCloudTool has beside them are in
- * anocloudtools.queries.js.
+ * anocloudtools.queries.js. One more table is written here, in which
+ * no tool lies: tool_maker_usage, one row per pod and day, which counts
+ * the messages that the pod sent in the tool maker.
  *
  * Whose tool it is. Two reads find a tool for everybody who may use it,
  * its owner and the people in an anoCloudTool: findToolForPress and
@@ -997,6 +999,50 @@ export async function addQuestionTokens(anopodId, day, model, tokens) {
             large_searches = large_searches + $6
       WHERE anopod_id = $1 AND day = $2::date`,
     [anopodId, day, tokens.input, tokens.cached, tokens.output, tokens.searches],
+  );
+}
+
+/**
+ * Counts one message of the tool maker for the pod on today's row of
+ * tool_maker_usage (the day in UTC, by the database's clock), unless
+ * the row already holds `perDay` messages. One statement, so two
+ * messages at the same instant cannot both take the last place. Returns
+ * { day, dayEnds }: the row's day as text (YYYY-MM-DD), or null when
+ * the pod has sent its number; and the moment at which that day ends, a
+ * Date, which is when the pod can write in the tool maker again.
+ */
+export async function countMakerMessage(anopodId, perDay) {
+  const { rows } = await pool.query(
+    `WITH counted AS (
+       INSERT INTO tool_maker_usage (anopod_id, day, messages) VALUES ($1, (now() AT TIME ZONE 'UTC')::date, 1)
+       ON CONFLICT (anopod_id, day) DO UPDATE SET messages = tool_maker_usage.messages + 1
+         WHERE tool_maker_usage.messages < $2
+       RETURNING day::text AS day
+     )
+     SELECT (SELECT day FROM counted) AS day,
+            ((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC' AS day_ends`,
+    [anopodId, perDay],
+  );
+  return { day: rows[0].day, dayEnds: rows[0].day_ends };
+}
+
+/**
+ * Adds the tokens that OpenAI counted for one message of the tool
+ * maker to the pod's row of `day` (the text that countMakerMessage
+ * returned). `tokens` is { input, output, cacheRead, cacheWrite }, each
+ * a number of 0 or more: the tokens in at the full price, the tokens
+ * out, the model's thinking among them, the tokens read from OpenAI's
+ * cache, and the tokens written to it.
+ */
+export async function addMakerTokens(anopodId, day, tokens) {
+  await pool.query(
+    `UPDATE tool_maker_usage
+        SET input_tokens = input_tokens + $3,
+            output_tokens = output_tokens + $4,
+            cache_read_tokens = cache_read_tokens + $5,
+            cache_write_tokens = cache_write_tokens + $6
+      WHERE anopod_id = $1 AND day = $2::date`,
+    [anopodId, day, tokens.input, tokens.output, tokens.cacheRead, tokens.cacheWrite],
   );
 }
 

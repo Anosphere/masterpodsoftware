@@ -5,13 +5,11 @@ import { sha256 } from '../crypto/hash.js';
 // every request for Joy begins with; her tool read_file and its read;
 // the bound of a member's memory file; the one function that sends a
 // request to OpenAI and reads its stream, with how a failed request is
-// named and told in the log; and the count of a pod's messages of the
-// day, with the write of the tokens that OpenAI counted for one.
+// named and told in the log.
 import { SHARED_MEMORY } from '../joy/joy.common.js';
 import { READ_FILE_TOOL, readJoyFile } from '../joy/joy.files.js';
 import { MEMORY_MAX_BYTES } from '../joy/joy.memory.js';
 import { describeFailure, failureOf, joyIsOn as openaiHasKey, send } from '../joy/joy.openai.js';
-import { addTokens, countMessage } from '../joy/joy.queries.js';
 import { decodeId, toHex } from '../util/ids.js';
 import { isObject } from '../util/is-object.js';
 import { refuse } from '../util/result.js';
@@ -19,7 +17,7 @@ import { CLOUD_KINDS, COLOURS, ENTRIES, ICONS, KINDS, LIMITS, SKILLS, WHO, check
 import { effectsOf, limitRefusal, standingTool, whetherPodCanKeep, writeDraft } from './anotools.drafts.js';
 import { checkLayout, documentsAreOn } from './anotools.layouts.js';
 import { BUSINESS } from './anotools.photos.js';
-import { countDocuments, countEntries, findDraft, findLayout, findTool, listButtons, listLayoutNames, listLayouts } from './anotools.queries.js';
+import { addMakerTokens, countDocuments, countEntries, countMakerMessage, findDraft, findLayout, findTool, listButtons, listLayoutNames, listLayouts } from './anotools.queries.js';
 import { toolOut } from './anotools.service.js';
 
 /**
@@ -31,14 +29,16 @@ import { toolOut } from './anotools.service.js';
  * A message is the signed request /ask-tool-maker. It carries what a
  * message to Joy carries, the chat's words so far and the member's
  * memory file, and for a change the id of the kept tool. It counts as
- * one of the pod's messages to Joy of the day (JOY_DAILY_MESSAGES), on
- * the row of joy_usage. The answer is a stream of lines, as the answer
- * to a message for Joy is.
+ * one of the pod's messages of the day in the tool maker
+ * (ANOTOOLS_MAKER_MESSAGES_PER_DAY), on the pod's row of the day in
+ * tool_maker_usage, and not among its messages to Joy in her own chat.
+ * Every message counts, also one that Joy answers in words alone. The
+ * answer is a stream of lines, as the answer to a message for Joy is.
  *
- * OpenAI answers, with the model and the level of Joy's own settings
- * for OpenAI, also on a server whose JOY_PROVIDER has Anthropic answer
- * as Joy: the tools that members get were made with that model, and no
- * other was tried with the guide. So the tool maker is on where this
+ * OpenAI answers, with a model and a level of the tool maker's own
+ * (ANOTOOLS_MAKER_MODEL and ANOTOOLS_MAKER_EFFORT), and also on a
+ * server whose JOY_PROVIDER has Anthropic answer as Joy: no setting of
+ * Joy's own chat has a job here. So the tool maker is on where this
  * server holds OPENAI_API_KEY. One message is up to MAX_REQUESTS
  * requests to OpenAI, one after the other, each read as a stream, with
  * nothing kept at OpenAI (`store` is false). After each request in
@@ -288,7 +288,7 @@ export function toolMakerIsOn() {
 /** One line for the log when this server starts: whether the tool maker of the anoTools is on, and why not. */
 export function whetherToolMakerIsOn() {
   if (!toolMakerIsOn()) return 'anotools: the tool maker is off (OPENAI_API_KEY is not set)';
-  return `anotools: the tool maker is on, ${env.joy.openaiModel} at OpenAI; a pod keeps ${env.anotools.toolsPerDay} tools in 24 hours and ${env.anotools.toolsPerPod} in all`;
+  return `anotools: the tool maker is on, ${env.anotools.makerModel} at OpenAI at the level ${env.anotools.makerEffort}; a pod sends ${env.anotools.makerMessagesPerDay} messages in one day, keeps ${env.anotools.toolsPerDay} tools in 24 hours and ${env.anotools.toolsPerPod} in all`;
 }
 
 /** The keys of a new anoCloudTool out of a message's `anocloudtool`: { photoKey, photoKeyPq, keySha256, secret }, each as a Buffer; or null when what came is not the four of them in their lengths. */
@@ -341,8 +341,10 @@ function readKeys(sent) {
  *                                all; with `perPod`
  *   429 too many tools today     the same: the pod has kept its tools of
  *                                24 hours; with `nextAt` and `perDay`
- *   429 daily limit reached      the pod has sent Joy its messages of
- *                                the day
+ *   429 too many messages today  the pod has sent its messages of the
+ *                                day in the tool maker; with `nextAt`,
+ *                                the moment at which that day of UTC
+ *                                ends, and `perDay`
  *
  * A pod that cannot keep a tool does not have one made. A pod that has
  * a draft can go on with it, and keeps it when a place is free.
@@ -385,12 +387,13 @@ export async function prepareMessage(anopod, body) {
     const keep = await whetherPodCanKeep(anopodId);
     if (!keep.can) return limitRefusal(keep);
   }
-  const counted = await countMessage(anopodId, env.joy.dailyMessages);
-  if (counted === null) return refuse(429, 'daily limit reached');
+  const perDay = env.anotools.makerMessagesPerDay;
+  const { day, dayEnds } = await countMakerMessage(anopodId, perDay);
+  if (day === null) return { ...refuse(429, 'too many messages today'), nextAt: dayEnds.toISOString(), perDay };
   return {
     ok: true,
     status: 200,
-    message: { anopodId, changes, keys, cloud: kept === null ? keys !== null : kept.cloud !== null, history, memory: body.memory, day: counted.day, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, searches: 0, pictures: 0 } },
+    message: { anopodId, changes, keys, cloud: kept === null ? keys !== null : kept.cloud !== null, history, memory: body.memory, day, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
   };
 }
 
@@ -675,9 +678,10 @@ function backOf(item) {
  * throws, a WalletGone, or an AnswerBroke.
  *
  * The request is a request for Joy (askOpenAI in that file) with other
- * tools and a longer answer: the shared memory file first, with its
- * mark for OpenAI's cache; then the tool maker's text; then the chat's
- * words; then what the earlier requests of this message added. The
+ * tools, a longer answer and the tool maker's own model and level: the
+ * shared memory file first, with its mark for OpenAI's cache; then the
+ * tool maker's text; then the chat's words; then what the earlier
+ * requests of this message added. The
  * tokens that OpenAI counted are added to `message.tokens` as each
  * request ends, split as that file's addUsage() splits them.
  */
@@ -719,10 +723,10 @@ async function ask(message, { leaving, onText, onLine, onStream }) {
   for (let request = 1; request <= MAX_REQUESTS; request += 1) {
     const seen = await send(
       JSON.stringify({
-        model: env.joy.openaiModel,
+        model: env.anotools.makerModel,
         store: false,
         stream: true,
-        reasoning: { effort: env.joy.openaiEffort },
+        reasoning: { effort: env.anotools.makerEffort },
         max_output_tokens: MAX_TOKENS,
         safety_identifier: who,
         include: ['reasoning.encrypted_content'],
@@ -835,8 +839,9 @@ export async function answerMessage(message, calls) {
 
 /**
  * Adds the tokens that OpenAI counted for a message of the tool maker
- * to the pod's row of joy_usage of the day on which the message was
- * counted. Called when the answer's stream has ended, however it ended.
+ * to the pod's row of tool_maker_usage of the day on which the message
+ * was counted. Called when the answer's stream has ended, however it
+ * ended.
  * Nothing is written when OpenAI named no count. A write that fails
  * leaves one line in the log, and the answer stands. Never throws.
  */
@@ -844,7 +849,7 @@ export async function recordMessage(message) {
   const { input, output, cacheRead, cacheWrite } = message.tokens;
   if (input + output + cacheRead + cacheWrite === 0) return;
   try {
-    await addTokens(message.anopodId, message.day, message.tokens);
+    await addMakerTokens(message.anopodId, message.day, message.tokens);
   } catch (err) {
     console.log(`anotools: the tokens of a message in the tool maker were not written: ${errorWord(err)}`);
   }

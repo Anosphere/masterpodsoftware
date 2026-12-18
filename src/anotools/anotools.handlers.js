@@ -32,7 +32,8 @@ const BEAT_MS = 10_000;
  * `nextAt`, the moment at which it can save one more, and `perDay`, the
  * limit. A pod whose tools have asked a model its number of questions
  * of the day, a new layout among them, is told `nextAt`, the moment at
- * which the day ends, and `perDay`, the number. A pod that has kept its
+ * which the day ends, and `perDay`, the number. So is a pod that has
+ * sent its messages of the day in the tool maker. A pod that has kept its
  * tools of 24 hours is told `nextAt`, the moment at which it can keep
  * the next one, and `perDay`, the number. A pod that has its kept
  * tools in all is told `perPod`, that number. A pod whose tool is
