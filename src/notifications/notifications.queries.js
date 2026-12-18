@@ -8,14 +8,38 @@ import { randomId, toHex } from '../util/ids.js';
 
 /**
  * Writes one notification for `anopodId` on `client`, inside the
- * transaction of the event it reports: `kind` is one of the thirty-six kinds
- * of spec section 6, `referenceId` the thing it is about.
+ * transaction of the event it reports: `kind` is one of the forty-one kinds
+ * (notifications.service.js), `referenceId` the thing it is about. The five
+ * kinds of the anoCloudTools are written by notifyOfTool.
  */
 export async function notify(client, anopodId, kind, referenceId) {
   await client.query(
     `INSERT INTO notifications (notification_number, anopod_id, kind, reference_id)
      VALUES ($1, $2, $3, $4)`,
     [randomId(), anopodId, kind, referenceId],
+  );
+}
+
+/**
+ * Writes one notification of the five kinds of the anoCloudTools as notify
+ * does: `about` is { toolId, username, title }, the tool, the username of
+ * the member who did what is told, and the title that the tool has at
+ * this moment. The row keeps the two texts, because the tool can be gone
+ * when the notification is read.
+ *
+ * With `once`, nothing is written while `anopodId` has an unread one of
+ * the same kind about the same tool, as in notifyOnce: an owner who
+ * invites somebody, withdraws the invitation and invites them again leaves
+ * one notification and not ten. The caller's transaction holds the tool's
+ * row, so two such writes come one after the other.
+ */
+export async function notifyOfTool(client, anopodId, kind, { toolId, username, title }, { once = false } = {}) {
+  await client.query(
+    `INSERT INTO notifications (notification_number, anopod_id, kind, reference_id, username, tool_title)
+     SELECT $1::bytea, $2::bytea, $3::text, $4::bytea, $5::text, $6::text
+      WHERE NOT ($7::boolean AND EXISTS (SELECT 1 FROM notifications n
+                                          WHERE n.anopod_id = $2::bytea AND n.kind = $3::text AND n.reference_id = $4::bytea AND n.read_at IS NULL))`,
+    [randomId(), anopodId, kind, toolId, username, title, once],
   );
 }
 
@@ -72,11 +96,12 @@ export async function numbersFor(anopodId) {
  * (2026-11-25, spec section 34). For the rows of before that day the order
  * of `seq` is the order of before, created_at DESC and then the id. Each
  * in its wire form:
- * { notificationNumber, kind, referenceId, read, createdAt, seq }.
+ * { notificationNumber, kind, referenceId, read, createdAt, seq }, and for
+ * the five kinds of the anoCloudTools also { username, title }.
  */
 export async function listFor(anopodId, { unreadOnly, limit, highest, since, before, kinds }) {
   const { rows } = await query(
-    `SELECT notification_number, kind, reference_id, read_at, created_at, seq
+    `SELECT notification_number, kind, reference_id, read_at, created_at, seq, username, tool_title
      FROM notifications
      WHERE anopod_id = $1 AND seq <= $2 AND (NOT $3::boolean OR read_at IS NULL)
        AND ($4::bigint IS NULL OR seq > $4::bigint)
@@ -93,6 +118,7 @@ export async function listFor(anopodId, { unreadOnly, limit, highest, since, bef
     read: row.read_at !== null,
     createdAt: row.created_at.toISOString(),
     seq: Number(row.seq),
+    ...(row.tool_title === null ? {} : { username: row.username, title: row.tool_title }),
   }));
 }
 

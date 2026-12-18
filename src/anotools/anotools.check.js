@@ -18,9 +18,8 @@ import vm from 'node:vm';
  * page and a button for every row; for each anoSkill the form, the list
  * and the boxes that it needs; and the names of the tool's layouts. It
  * also refuses a page that the rules allow and that breaks itself in
- * the wallet, such as a length that goes by the window's height, or a
- * button whose answer has no place within its reach: each such rule
- * says at its place what happens otherwise.
+ * the wallet, such as a button whose answer has no place within its
+ * reach: each such rule says at its place what happens otherwise.
  *
  * It reads the page with a small reader of its own (parsePage) and no
  * package. The reader takes only a page that is written plainly: every
@@ -53,6 +52,19 @@ import vm from 'node:vm';
  * server reads from it at a press, such as a model's instruction, a
  * layout's name or a picture's name.
  *
+ * An anoCloudTool, which its owner uses together with others, has a few
+ * things more, and the check is told that it reads one. A field says who
+ * sees it, a button's row who may press it and on whose entries it works,
+ * and a field can hold a person. Its page can show who saved an entry and
+ * who changed it last, can offer the people in the tool in a list, and can
+ * mark parts for the owner alone, with the attribute data-owner: the
+ * wallet takes such a part out of the page of everybody else. This server
+ * holds a press to the settings, whatever a page shows, so the rules here
+ * are not what keeps a value from somebody. They keep the page of the
+ * others whole: a caption with no value behind it, a button that is
+ * refused and a list that nothing fills are refused here. An ordinary
+ * anoTool is held to the rules of before, and has none of this.
+ *
  * The check's time is held by the bounds on a tool. A page of more than
  * 20,000 bytes gets its sentence and is not read, and no look at a page
  * or at a style sheet goes back over what it has read, but for two
@@ -75,6 +87,16 @@ export const SKILLS = Object.freeze(['save_entry', 'find_entries', 'change_entri
 /** The kinds of a field. */
 export const KINDS = Object.freeze(['text', 'number', 'day', 'choice', 'tags']);
 
+/** The kinds of a field of an anoCloudTool: the same, and a person in the tool, by their username. */
+export const CLOUD_KINDS = Object.freeze([...KINDS, 'person']);
+
+/** What an anoCloudTool's field and button say of who they are for, and what its button says of the entries that it works on: all, or the ones that the person who presses saved. */
+export const WHO = Object.freeze(['everybody', 'owner']);
+export const ENTRIES = Object.freeze(['all', 'own']);
+
+/** The anoSkills whose button can be made to work on one's own entries alone, or on one's own documents. */
+const WORK_ON_ENTRIES = Object.freeze(['find_entries', 'change_entries', 'make_keeper', 'ask_small_model', 'ask_large_model', 'make_document', 'list_documents']);
+
 /** The wallet's icons that a tool can have, by their names. */
 export const ICONS = Object.freeze(['photo_camera', 'menu_book', 'receipt_long', 'pets', 'style', 'restaurant', 'local_florist', 'school', 'work', 'savings', 'directions_car', 'fitness_center', 'checklist', 'sell', 'group', 'construction', 'music_note', 'travel_explore', 'medical_services', 'star']);
 
@@ -86,6 +108,9 @@ const TOOL_KEYS = Object.freeze(['title', 'icon', 'colour', 'keeps', 'full_photo
 
 /** The sixteen keys of a button's row. */
 export const ROW_KEYS = Object.freeze(['name', 'skill', 'form', 'list', 'instruction', 'fills', 'answer', 'web_search', 'with_photo', 'sort_by', 'newest_first', 'delete', 'layout', 'stays', 'picture', 'keeps_form']);
+
+/** The eighteen keys of a button's row of an anoCloudTool. */
+const CLOUD_ROW_KEYS = Object.freeze([...ROW_KEYS, 'who', 'entries']);
 
 /** The bounds of a tool. They stand here and are no settings: another number would change what a tool is. */
 export const LIMITS = Object.freeze({ fields: 12, buttons: 20, htmlBytes: 20_000, cssBytes: 20_000, scriptBytes: 40_000, title: 40, label: 40, instruction: 2000, choices: 30, choice: 40, layouts: 20, layoutName: 40, pictures: 5, askBoxes: 20, documentBoxes: 20 });
@@ -102,10 +127,15 @@ const ELEMENTS = new Set(['div', 'section', 'header', 'footer', 'main', 'h1', 'h
 const VOID = new Set(['br', 'hr', 'input', 'img']);
 const ATTRIBUTES = new Set(['class', 'id', 'for', 'name', 'type', 'value', 'placeholder', 'checked', 'selected', 'disabled', 'required', 'min', 'max', 'step', 'rows', 'cols', 'maxlength', 'accept', 'hidden', 'open', 'colspan', 'rowspan', 'alt', 'title', 'lang', 'dir', 'role']);
 const DATA = new Set(['data-form', 'data-button', 'data-answer', 'data-list', 'data-field', 'data-photo', 'data-day', 'data-tick', 'data-count', 'data-sum', 'data-kinds', 'data-of', 'data-title', 'data-layouts', 'data-picture']);
+/** The data- attributes of an anoCloudTool's page: the same, a part for the owner alone, a list of the people, and who saved and changed an entry. */
+const CLOUD_DATA = new Set([...DATA, 'data-owner', 'data-people', 'data-saved-by', 'data-changed', 'data-changed-by', 'data-changed-day']);
 const INPUT_TYPES = new Set(['text', 'number', 'date', 'file', 'checkbox', 'radio', 'search']);
 
 /** Names that a box can have and that are no field: the photo, a search by a sentence, a document's title and words, the day, and a tab. */
 const RESERVED = new Set(['photo', 'sentence', 'title', 'words', 'day', 'day_from', 'day_to', 'tab']);
+
+/** The filter box of an anoCloudTool that asks who saved an entry. No field of such a tool has this name. */
+const SAVED_BY = 'saved_by';
 
 /** The name of a field, of a button and of a picture of the tool's own: 1 to 20 small letters, digits or underscores, the first a letter. */
 const NAME = /^[a-z][a-z0-9_]{0,19}$/;
@@ -189,10 +219,11 @@ function cannotBeKept(value) {
  * double quotes, no comment. Returns { nodes,
  * problems }. `nodes` are the page's elements in the order of the page,
  * each { tag, attributes, children, hasText, parent, template,
- * inTemplate, form, lists }: `attributes` is a Map; `hasText` says
+ * inTemplate, inOwner, form, lists }: `attributes` is a Map; `hasText` says
  * whether words stand right inside the element; `template` is the
  * nearest <template>
- * that the element stands in, or null; `form` is the nearest <form> that
+ * that the element stands in, or null; `inOwner` says whether it, or an
+ * element around it, carries data-owner; `form` is the nearest <form> that
  * it stands in, or null; and `lists` are the elements around it that
  * carry data-list, the outermost first. `problems` holds 12 sentences at
  * the most.
@@ -200,7 +231,7 @@ function cannotBeKept(value) {
 function parsePage(html) {
   const problems = [];
   const nodes = [];
-  const root = { tag: '#root', attributes: new Map(), children: [], template: null, form: null, lists: [] };
+  const root = { tag: '#root', attributes: new Map(), children: [], template: null, inOwner: false, form: null, lists: [] };
   const stack = [root];
   let at = 0;
   const fail = (sentence) => {
@@ -269,6 +300,7 @@ function parsePage(html) {
       hasText: false,
       template,
       inTemplate: template !== null,
+      inOwner: parent.inOwner || attributes.has('data-owner'),
       parent,
       form: parent.tag === 'form' ? parent : parent.form,
       lists: parent.attributes.has('data-list') ? [...parent.lists, parent] : parent.lists,
@@ -279,137 +311,6 @@ function parsePage(html) {
   }
   if (stack.length > 1) fail(`The element <${shown(stack.at(-1).tag)}> is never closed. Every element but <br>, <hr>, <input> and <img> needs its end tag.`);
   return { nodes, problems };
-}
-
-/** True for a letter, a digit, an underscore or a hyphen of a CSS name, in small letters. */
-function isNameLetter(letter) {
-  return (letter >= 'a' && letter <= 'z') || (letter >= '0' && letter <= '9') || letter === '_' || letter === '-';
-}
-
-/** True for a small letter a to z. */
-function isSmallLetter(letter) {
-  return letter !== undefined && letter >= 'a' && letter <= 'z';
-}
-
-/** True for a digit or a point. */
-function isOfNumber(letter) {
-  return (letter >= '0' && letter <= '9') || letter === '.';
-}
-
-/**
- * True when a number that does not stand inside a name ends right
- * before the place `end` of the CSS, in small letters: digits and
- * points, with a digit among them (a point alone is the point of a
- * class, as in .vh); with a minus in front of them, when no name stands
- * before the minus; and, with `exponent`, also the digits of an
- * exponent, e with a sign or without, after the digits of the number
- * itself.
- */
-function numberEndsBefore(low, end, exponent) {
-  let at = end - 1;
-  let digits = 0;
-  for (; at >= 0 && isOfNumber(low[at]); at -= 1) {
-    if (low[at] !== '.') digits += 1;
-    if (digits > 0 && (at === 0 || !isNameLetter(low[at - 1]))) return true;
-  }
-  // No digit stands there, or the digits stand at the end of a name.
-  if (digits === 0) return false;
-  if (low[at] === '-' && (at === 0 || !isNameLetter(low[at - 1]))) return true;
-  if (!exponent) return false;
-  const e = low[at] === 'e' ? at : (low[at] === '-' || low[at] === '+') && low[at - 1] === 'e' ? at - 1 : -1;
-  return e > 0 && isOfNumber(low[e - 1]) && numberEndsBefore(low, e, false);
-}
-
-/**
- * True when the CSS, in small letters, holds a length that goes by the
- * window's height: a number that does not stand inside a name
- * (numberEndsBefore), and right after it vh, vb, vmin or vmax, with d, s
- * or l in front of the v or without, and no letter after it.
- */
-function goesByWindowHeight(low) {
-  for (let v = low.indexOf('v'); v !== -1; v = low.indexOf('v', v + 1)) {
-    const unit = low[v + 1] === 'h' || low[v + 1] === 'b' ? 2 : low.startsWith('min', v + 1) || low.startsWith('max', v + 1) ? 4 : 0;
-    if (unit === 0 || isSmallLetter(low[v + unit])) continue;
-    // The number ends right before the v, or before a d, an s or an l in front of it.
-    for (const end of low[v - 1] === 'd' || low[v - 1] === 's' || low[v - 1] === 'l' ? [v, v - 1] : [v]) {
-      if (numberEndsBefore(low, end, true)) return true;
-    }
-  }
-  return false;
-}
-
-/**
- * True when the CSS, in small letters, has an @media rule whose
- * condition names height, aspect-ratio or orientation as a word of its
- * own. A condition ends at the next curly bracket, so of the @media
- * rules that stand before one bracket the first is looked at: its
- * condition holds the others'.
- */
-function hasMediaByHeight(low) {
-  for (let at = low.indexOf('@media'); at !== -1; ) {
-    const bracket = low.indexOf('{', at);
-    if (/^@media[^{]*\b(height|aspect-ratio|orientation)\b/.test(bracket === -1 ? low.slice(at) : low.slice(at, bracket))) return true;
-    if (bracket === -1) return false;
-    at = low.indexOf('@media', bracket + 1);
-  }
-  return false;
-}
-
-/** True for a sign that stands between two parts of a selector: a space of any kind, >, + or ~. */
-function isSelectorGap(letter) {
-  return letter === ' ' || letter === '\t' || letter === '\n' || letter === '\r' || letter === '\f' || letter === '>' || letter === '+' || letter === '~';
-}
-
-/** A piece that the CSS makes of an element, such as ::before: a rule for it is no rule for the element itself. */
-const MADE_PIECE = /::|:(before|after|first-line|first-letter)(?![a-z0-9_-])/;
-
-/**
- * True when a selector, in small letters, names the page itself: its
- * last part begins with html, body or :root, alone or with a class, an
- * attribute or a state on it. Brackets at the selector's end are passed
- * over, so the last name of a list in brackets, as in :is(html, body),
- * is looked at too. It passes over the selector a fixed number of
- * times, whatever the selector holds.
- */
-function namesPage(selector) {
-  // Without the brackets and gaps at its end, and from its last gap on.
-  let end = selector.length;
-  while (end > 0 && (selector[end - 1] === ')' || isSelectorGap(selector[end - 1]))) end -= 1;
-  let start = end;
-  while (start > 0 && !isSelectorGap(selector[start - 1])) start -= 1;
-  const last = selector.slice(start, end);
-  if (MADE_PIECE.test(last)) return false;
-  return ['html', 'body', ':root'].some((name) => {
-    const next = last[name.length];
-    return last.startsWith(name) && (next === undefined || next === '.' || next === ':' || next === '#' || next === '[');
-  });
-}
-
-/**
- * True when the CSS, in small letters, gives html, body or :root a
- * height in percent, as height or as block-size. A rule is what stands
- * before a curly bracket that opens, as its selectors, and what stands
- * between that bracket and the next one, when that one closes.
- */
-function givesPageHeightInPercent(low) {
-  // The text is cut at its curly brackets into the pieces between them.
-  const pieces = [];
-  const brackets = [];
-  let from = 0;
-  for (let at = 0; at < low.length; at += 1) {
-    if (low[at] !== '{' && low[at] !== '}') continue;
-    pieces.push(low.slice(from, at));
-    brackets.push(low[at]);
-    from = at + 1;
-  }
-  for (let index = 0; index + 1 < brackets.length; index += 1) {
-    if (pieces[index] === '' || brackets[index] !== '{' || brackets[index + 1] !== '}') continue;
-    const selectors = pieces[index].split(',').map((one) => one.trim());
-    if (selectors.some(namesPage) && /(^|;)\s*(min-|max-)?(height|block-size)\s*:[^;]*%/.test(pieces[index + 1])) return true;
-    // The rule's two pieces are used up: the next rule begins after its closing bracket.
-    index += 1;
-  }
-  return false;
 }
 
 /**
@@ -482,21 +383,16 @@ function cssProblems(css) {
   if (css.includes('\\')) problems.push('The CSS holds a backslash. Write the CSS without backslash escapes.');
   if (css.includes('<')) problems.push('The CSS holds the sign "<". The CSS is CSS alone, with no tag in it.');
   if (low.includes('expression(') || low.includes('javascript:')) problems.push('The CSS holds a script (expression( or javascript:). CSS holds no script: take it out.');
-  // The wallet makes the page's frame as tall as the page. A height that goes by the window makes the frame grow without end, or shrink until nothing shows.
-  // These looks read the CSS as a browser reads it, without its comments.
-  const read = withoutComments(low);
-  // image-set( names an address without url(.
-  if (read.includes('image-set(')) problems.push('The CSS holds image-set( ... ). A tool loads nothing from any address: take it out.');
-  if (goesByWindowHeight(read)) problems.push("The CSS has a length that goes by the window's height (vh, dvh, svh, lvh, vmin, vmax or vb). The wallet shows a tool's page as tall as the page is, so such a length breaks it: give heights in px or rem, or leave them to the content.");
-  if (hasMediaByHeight(read)) problems.push("The CSS has an @media rule that goes by the window's height, its aspect ratio or its orientation. The wallet shows a tool's page as tall as the page is: write @media rules by width alone.");
-  if (givesPageHeightInPercent(read)) problems.push("The CSS gives html or body a height in percent. The wallet shows a tool's page as tall as the page is, so that leaves nothing to see: take that height out.");
+  // image-set( names an address without url(. It is looked for as a browser reads the CSS, without its comments.
+  if (withoutComments(low).includes('image-set(')) problems.push('The CSS holds image-set( ... ). A tool loads nothing from any address: take it out.');
   return problems;
 }
 
 /**
  * The check. `tool` is what a hand-over brings, an object with the ten
  * keys. `layoutNames` is the names of the layouts that the tool has once
- * this hand-over is written. Returns { problems, names }.
+ * this hand-over is written, and `cloud` says whether the tool is an
+ * anoCloudTool. Returns { problems, names }.
  *
  * `problems` is the list of sentences, empty when the tool is taken.
  *
@@ -512,7 +408,7 @@ function cssProblems(css) {
  * Never throws, whatever JSON can carry in the ten keys, in the place
  * of a tool or in the place of the layouts' names.
  */
-export function checkTool(given, givenNames = []) {
+export function checkTool(given, givenNames = [], cloud = false) {
   const problems = [];
   // A sentence can quote a piece of the tool that holds half of a character: it goes out with a mark in that place, so that every sentence is a text that can be sent on.
   const say = (sentence) => {
@@ -524,6 +420,9 @@ export function checkTool(given, givenNames = []) {
   const isText = (v) => typeof v === 'string';
   const filled = (v) => isText(v) && v !== '';
   const isRow = (row) => row !== null && typeof row === 'object';
+  const kinds = cloud ? CLOUD_KINDS : KINDS;
+  const rowKeys = cloud ? CLOUD_ROW_KEYS : ROW_KEYS;
+  const dataNames = cloud ? CLOUD_DATA : DATA;
 
   // What the database cannot keep. A layout's name that holds half of a character gets its own sentence below.
   const inTool = cannotBeKept(tool);
@@ -550,11 +449,12 @@ export function checkTool(given, givenNames = []) {
       continue;
     }
     if (!isText(field.name) || !NAME.test(field.name)) say(`The field name "${shown(field.name)}" is not allowed: a name is 1 to 20 small letters, digits or underscores and starts with a letter.`);
-    else if (RESERVED.has(field.name)) say(`"${field.name}" cannot be a field's name: the page uses that name for something else. Take another name.`);
+    else if (RESERVED.has(field.name) || (cloud && field.name === SAVED_BY)) say(`"${field.name}" cannot be a field's name: the page uses that name for something else. Take another name.`);
     else if (/_(min|max)$/.test(field.name)) say(`The field name "${field.name}" ends in _min or _max. A filter box of that name asks for a least or a most of another field: take a name that does not end that way.`);
     else if (fieldByName.has(field.name)) say(`The field "${field.name}" stands twice in the fields.`);
     else fieldByName.set(field.name, field);
-    if (!KINDS.includes(field.kind)) say(`The field "${shown(field.name)}" has the kind "${shown(field.kind)}". A kind is one of: ${KINDS.join(', ')}.`);
+    if (!kinds.includes(field.kind)) say(`The field "${shown(field.name)}" has the kind "${shown(field.kind)}". A kind is one of: ${kinds.join(', ')}.`);
+    if (cloud && !WHO.includes(field.who)) say(`The field "${shown(field.name)}" needs "who": everybody, when everybody in the tool sees it, or owner, when the owner alone does.`);
     if (!isText(field.label) || field.label.trim() === '' || Array.from(field.label).length > LIMITS.label) say(`The field "${shown(field.name)}" needs a label of 1 to ${LIMITS.label} characters.`);
     const choices = Array.isArray(field.choices) ? field.choices : [];
     if (field.kind !== 'choice' && !Array.isArray(field.choices)) say(`The field "${shown(field.name)}" needs "choices": a list, which is empty for a field that is no choice.`);
@@ -601,7 +501,7 @@ export function checkTool(given, givenNames = []) {
   for (const node of nodes) {
     if (node.attributes.has('data-title')) for (const list of node.lists) list.holdsTitle = true;
     if (node.attributes.has('data-tick')) for (const list of node.lists) list.holdsTick = true;
-    if (node.attributes.has('data-field') || node.attributes.has('data-photo') || node.attributes.has('data-tick')) for (const list of node.lists) list.holdsEntryPart = true;
+    if (['data-field', 'data-photo', 'data-tick', 'data-changed', 'data-changed-by', 'data-changed-day'].some((mark) => node.attributes.has(mark))) for (const list of node.lists) list.holdsEntryPart = true;
     if (node.attributes.has('data-answer')) {
       answersAnywhere.add(node.attributes.get('data-answer'));
       if (node.template !== null) {
@@ -639,7 +539,7 @@ export function checkTool(given, givenNames = []) {
       else if (name === 'style') sayOnce('style attribute', `<${node.tag}> has a style attribute. Write the CSS into the tool's "css" and give the element a class.`);
       else if (name.startsWith('aria-')) continue;
       else if (name.startsWith('data-')) {
-        if (!DATA.has(name)) say(`<${node.tag}> has the attribute ${shown(name)}, which the wallet does not know. The data- attributes are: ${[...DATA].join(', ')}.`);
+        if (!dataNames.has(name)) say(`<${node.tag}> has the attribute ${shown(name)}, which the wallet does not know. The data- attributes are: ${[...dataNames].join(', ')}.`);
       } else if (!ATTRIBUTES.has(name)) say(`<${node.tag}> has the attribute ${shown(name)}, which is not allowed${['href', 'src', 'action', 'formaction', 'srcset', 'poster', 'background'].includes(name) ? ": a tool's page names no address" : ''}.`);
       else if ((name === 'value' || name === 'placeholder' || name === 'title' || name === 'alt') && value.length > 400) say(`In <${node.tag}>, ${name} is longer than 400 characters.`);
     }
@@ -708,6 +608,25 @@ export function checkTool(given, givenNames = []) {
     }
     if (node.attributes.has('data-layouts') && !(node.tag === 'select' && a('name') === 'layout')) say('The list of layouts is <select name="layout" data-layouts></select>, inside the form of a make_document button.');
   }
+  // In an anoCloudTool: the parts that say who saved and changed an entry, the list of the people, and the fields that are the owner's alone.
+  const ownersField = (name) => cloud && fieldByName.get(name)?.who === 'owner';
+  if (cloud) {
+    const byId = new Map(nodes.filter((node) => node.attributes.has('id')).map((node) => [node.attributes.get('id'), node]));
+    for (const node of nodes) {
+      const a = (name) => node.attributes.get(name);
+      for (const mark of ['data-saved-by', 'data-changed', 'data-changed-by', 'data-changed-day']) if (node.attributes.has(mark) && !node.inTemplate) say(`${mark} stands outside a <template>. It belongs inside the <template> of a list.`);
+      if (node.attributes.has('data-people')) {
+        if (node.tag !== 'select') say(`data-people stands on a <${node.tag}>. The list of the people in the tool is <select name="..." data-people></select>.`);
+        else if (node.children.length > 0) say('A <select data-people> holds an <option>. The wallet fills it with the people in the tool: leave it empty.');
+        else if (a('name') !== SAVED_BY && fieldByName.get(a('name'))?.kind !== 'person') say(`The <select data-people> is named "${shown(a('name'))}". It is named after a field of the kind person, or saved_by in the filter form of a list of entries.`);
+      }
+      if (['input', 'textarea', 'select'].includes(node.tag) && (a('name') === SAVED_BY || fieldByName.get(a('name'))?.kind === 'person') && !node.attributes.has('data-people')) say(`The box "${shown(a('name'))}" takes a person in the tool. Make it <select name="${shown(a('name'))}" data-people></select>, which the wallet fills.`);
+      if (node.inOwner) continue;
+      for (const mark of ['data-field', 'data-sum', 'data-kinds']) if (ownersField(a(mark))) say(`${mark}="${a(mark)}" shows a field that is the owner's alone, outside a part for the owner. Put it, with its caption, into an element with the attribute data-owner: the wallet takes that element out for everybody else.`);
+      if (['input', 'textarea', 'select'].includes(node.tag) && ownersField((a('name') ?? '').replace(/_(min|max)$/, ''))) say(`The box "${a('name')}" is of a field that is the owner's alone and stands outside a part for the owner. Put it, with its label, into an element with the attribute data-owner.`);
+      if (node.tag === 'label' && node.attributes.has('for') && byId.get(a('for'))?.inOwner === true) say(`The <label for="${shown(a('for'))}"> stands outside a part for the owner, and what it is for stands inside one. Give the label the attribute data-owner too.`);
+    }
+  }
   for (const [name, count] of answersOutside) if (count > 1) say(`Two places outside the lists carry data-answer="${shown(name)}". Each place has a name of its own.`);
   for (const node of nodes) {
     const list = node.attributes.get('data-count') ?? node.attributes.get('data-of');
@@ -768,7 +687,7 @@ export function checkTool(given, givenNames = []) {
   const pictureNames = new Set();
   for (const row of buttons) {
     if (!isRow(row)) {
-      say("A button's row is an object with the sixteen keys.");
+      say(`A button's row is an object with the ${cloud ? 'eighteen' : 'sixteen'} keys.`);
       continue;
     }
     if (!isText(row.name) || !NAME.test(row.name)) {
@@ -777,9 +696,11 @@ export function checkTool(given, givenNames = []) {
     }
     if (rowByName.has(row.name)) say(`The button "${row.name}" stands twice in the buttons.`);
     rowByName.set(row.name, row);
-    for (const key of Object.keys(row)) if (!ROW_KEYS.includes(key)) say(`The button "${row.name}" has the key "${shown(key)}", which a row does not have. The keys are: ${ROW_KEYS.join(', ')}.`);
-    const lacking = ROW_KEYS.filter((key) => !Object.hasOwn(row, key));
-    if (lacking.length > 0) say(`The button "${row.name}" lacks ${lacking.length === 1 ? 'the key' : 'the keys'} ${lacking.join(', ')}. A row has all sixteen keys, each null, false or an empty list when the button does not use it.`);
+    for (const key of Object.keys(row)) if (!rowKeys.includes(key)) say(`The button "${row.name}" has the key "${shown(key)}", which a row does not have. The keys are: ${rowKeys.join(', ')}.`);
+    const lacking = rowKeys.filter((key) => !Object.hasOwn(row, key));
+    if (lacking.length > 0) say(`The button "${row.name}" lacks ${lacking.length === 1 ? 'the key' : 'the keys'} ${lacking.join(', ')}. A row has all ${cloud ? 'eighteen' : 'sixteen'} keys, each null, false or an empty list when the button does not use it.`);
+    if (cloud && Object.hasOwn(row, 'who') && !WHO.includes(row.who)) say(`The button "${row.name}" needs "who": everybody, when everybody in the tool may press it, or owner, when the owner alone may.`);
+    if (cloud && Object.hasOwn(row, 'entries') && !ENTRIES.includes(row.entries)) say(`The button "${row.name}" needs "entries": all, when it works on every entry, or own, when it works only on what the person who presses it saved.`);
     if (!SKILLS.includes(row.skill)) {
       say(`The button "${row.name}" names the anoSkill "${shown(row.skill)}", which is not on the list. The anoSkills are: ${SKILLS.join(', ')}.`);
       continue;
@@ -796,7 +717,15 @@ export function checkTool(given, givenNames = []) {
       else return lists.get(row.list);
       return null;
     };
+    if (cloud && row.entries === 'own' && !WORK_ON_ENTRIES.includes(row.skill)) say(`The button "${row.name}" (${row.skill}) has "entries" own, and it works on no entry that is saved already. Set it to all.`);
+    if (cloud && row.who === 'owner' && row.entries === 'own') say(`The button "${row.name}" is the owner's alone and has "entries" own. The owner's buttons work on every entry: set it to all.`);
     const used = buttonNodes.get(row.name) ?? [];
+    if (cloud && row.who === 'owner' && used.some((node) => !node.inOwner)) say(`The button "${row.name}" is the owner's alone and stands outside a part for the owner. Give the <button>, or an element around it, the attribute data-owner: the wallet takes it out for everybody else.`);
+    // The reverse: a button for everybody works on what stands in a part for the owner. The others do not have it in their page, and this server lets them press all the same.
+    if (cloud && row.who === 'everybody') {
+      const [where, what] = isText(row.form) && forms.get(row.form)?.inOwner === true ? [`its form "${row.form}" stands`, 'the form'] : isText(row.list) && lists.get(row.list)?.inOwner === true ? [`its list "${row.list}" stands`, 'the list'] : [null, null];
+      if (where !== null) say(`The button "${row.name}" is for everybody, and ${where} in a part for the owner, which the wallet takes out for everybody else. Set "who" of the button to owner, or take ${what} out of that part.`);
+    }
     // A row that no button of the page carries is the script's own in a tool with a script: the script hands over what a form and a list would give.
     const own = scripted && used.length === 0;
     const usedInside = used.filter((n) => n.inTemplate);
@@ -821,13 +750,14 @@ export function checkTool(given, givenNames = []) {
               if (!savesPhoto) say(`The filter form "${shown(row.form)}" has the box "sentence", which searches the tool's photos, and no form of the tool saves a photo. Take the box out, or give a save form the photo box.`);
               continue;
             }
-            if (['day_from', 'day_to'].includes(box.name)) continue;
-            if (!fieldByName.has(base)) say(`In the filter form "${shown(row.form)}", the box "${shown(box.name)}" filters by no field of the tool. A filter box is named after a field (for a number or a day also field_min and field_max), or sentence, day_from, day_to.`);
+            if (['day_from', 'day_to'].includes(box.name) || (cloud && box.name === SAVED_BY)) continue;
+            if (!fieldByName.has(base)) say(`In the filter form "${shown(row.form)}", the box "${shown(box.name)}" filters by no field of the tool. A filter box is named after a field (for a number or a day also field_min and field_max), or sentence, day_from, day_to${cloud ? ', saved_by' : ''}.`);
             else if (/_(min|max)$/.test(box.name) && !['number', 'day'].includes(fieldByName.get(base).kind)) say(`The filter box "${box.name}" asks for a least or a most of the field "${base}", which is no number and no day.`);
           }
         }
       }
       if (filled(row.sort_by) && row.sort_by !== 'day' && !fieldByName.has(row.sort_by)) say(`The button "${row.name}" sorts by "${shown(row.sort_by)}", which is no field of the tool. Sort by a field's name or by day.`);
+      if (row.who === 'everybody' && ownersField(row.sort_by)) say(`The button "${row.name}" is for everybody and sorts by "${row.sort_by}", a field that is the owner's alone. Sort by another field or by day, or make a button of the owner's for that order.`);
       if (list !== null && usedInside.length > 0) say(`The button "${row.name}" (find_entries) stands inside a list's <template>. A button that fills a list stands outside it.`);
       if (list !== null && list.holdsTitle === true) say(`The list "${shown(row.list)}" is filled with entries by the button "${row.name}", and its <template> holds data-title, which shows a document's title. A list holds entries or documents, not both.`);
     } else if (row.skill === 'change_entries') {
@@ -866,6 +796,8 @@ export function checkTool(given, givenNames = []) {
         for (const name of fills) {
           if (name === 'photo') say(`The button "${row.name}" fills the box "photo". No answer fills the photo box.`);
           else if (!names.has(name)) say(`The button "${row.name}" fills the box "${shown(name)}", and the form "${shown(row.form)}" has no box of that name.`);
+          else if (row.who === 'everybody' && ownersField(name)) say(`The button "${row.name}" is for everybody and fills the box "${name}", whose field is the owner's alone. Take it out of "fills", or make the button the owner's.`);
+          else if (cloud && (name === SAVED_BY || fieldByName.get(name)?.kind === 'person')) say(`The button "${row.name}" fills the box "${name}", which takes a person in the tool. A model does not know who is in it: take the box out of "fills".`);
         }
         // A button inside a list's <template> sends the photo of its row's entry, which is saved already. Only a button outside every template sends a picked photo, and only that needs the photo box.
         if (row.with_photo === true && !names.has('photo') && (used.length === 0 || usedOutside.length > 0)) say(`The button "${row.name}" sends the picked photo, and the form "${shown(row.form)}" has no <input type="file" name="photo" accept="image/*">. (A button inside a list's <template> sends the photo of its row's entry and needs no photo box.)`);
@@ -896,7 +828,7 @@ export function checkTool(given, givenNames = []) {
     } else if (row.skill === 'list_documents') {
       const list = own && !filled(row.list) ? null : needsList('It fills a list with the tool\'s documents: set "list" to that list\'s name.');
       if (list !== null && list.holdsTitle !== true) say(`The list "${shown(row.list)}" is filled with documents by the button "${row.name}", and its <template> has no data-title. A list of documents shows <span data-title></span> and <span data-day></span>.`);
-      if (list !== null && list.holdsEntryPart === true) say(`The list "${shown(row.list)}" is a list of documents, and its <template> holds data-field, data-photo or data-tick, which belong to a list of entries.`);
+      if (list !== null && list.holdsEntryPart === true) say(`The list "${shown(row.list)}" is a list of documents, and its <template> holds data-field, data-photo${cloud ? ', data-changed, data-changed-by, data-changed-day' : ''} or data-tick, which belong to a list of entries.`);
       if (list !== null && usedInside.length > 0) say(`The button "${row.name}" (list_documents) stands inside a list's <template>. A button that fills a list stands outside it.`);
     } else if (row.skill === 'make_layout') {
       const form = own && !filled(row.form) ? null : needsForm('It takes a layout\'s description and name from a form: set "form" to that form\'s name.');
@@ -921,6 +853,13 @@ export function checkTool(given, givenNames = []) {
   for (const name of usedButtons) if (!rowByName.has(name)) say(`The page has <button data-button="${shown(name)}">, and the buttons have no row named "${shown(name)}". Every button of the page needs a row that says which anoSkill it calls.`);
   // A list that nothing fills.
   for (const [name] of lists) if (!filledLists.has(name)) say(`Nothing fills the list "${shown(name)}": no button of the kind find_entries or list_documents names it.`);
+  // In an anoCloudTool: a list that only the owner's buttons fill, and a form that only the owner's buttons use, are nothing to the others.
+  if (cloud) {
+    const rowsOf = (key, name, skills) => buttons.filter((row) => isRow(row) && row[key] === name && (skills === null || skills.includes(row.skill)));
+    const ownersAlone = (rows) => rows.length > 0 && rows.every((row) => row.who === 'owner');
+    for (const [name, node] of lists) if (!node.inOwner && ownersAlone(rowsOf('list', name, ['find_entries', 'list_documents']))) say(`The list "${shown(name)}" is filled by the owner's buttons alone and stands outside a part for the owner. Give it, or an element around it, the attribute data-owner, or let everybody press a button that fills it.`);
+    for (const [name, node] of forms) if (!node.inOwner && ownersAlone(rowsOf('form', name, null))) say(`The form "${shown(name)}" is used by the owner's buttons alone and stands outside a part for the owner. Give it, or an element around it, the attribute data-owner.`);
+  }
   // The parts that belong to documents and to the tool's own pictures.
   for (const node of nodes) {
     if (node.attributes.has('data-photo') && node.inTemplate && !savesPhoto) sayOnce('photo without save', "<img data-photo> shows an entry's photo, and no form of the tool saves a photo. Give a save form the photo box, or take the picture out.");

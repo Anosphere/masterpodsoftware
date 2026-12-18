@@ -6,9 +6,12 @@ import { withTransaction } from '../db/transaction.js';
 import { lockAnopod } from '../keepers/keepers.queries.js';
 // The keepers' own clock of a request, used as it is.
 import { startClock } from '../keepers/keepers.service.js';
+import { notifyOfTool } from '../notifications/notifications.queries.js';
 import { PHOTO_MAX_PIXELS, checkPhotoFile } from '../pictures/photo-file.js';
 import { decodeId, toHex } from '../util/ids.js';
 import { ok, refuse } from '../util/result.js';
+import { NOT_YOURS, TOOL_CHANGED, TOOL_GONE, keyRefusal, mayPress, reachOf, readAgreed } from './anocloudtools.access.js';
+import { agree, listInvitesTo, listPeople } from './anocloudtools.queries.js';
 import { askLargeModel, askSmallModel } from './anotools.ask.js';
 import { changeEntries } from './anotools.change.js';
 import { listDocumentsOf, makeDocument } from './anotools.documents.js';
@@ -17,7 +20,7 @@ import { makeKeeper } from './anotools.keeper.js';
 import { makeLayout } from './anotools.layouts.js';
 import { BUSINESS, UNAVAILABLE } from './anotools.photos.js';
 import { savePicture } from './anotools.pictures.js';
-import { deleteDraft, deleteToolRows, findButton, findTool, findToolForPress, listButtons, listLayoutNames, listTools, listTyped, lockDraft, lockTool } from './anotools.queries.js';
+import { deleteDraft, deleteToolRows, findButton, findToolForPress, findToolToOpen, findToolTitle, listButtons, listLayoutNames, listTools, listTyped, lockDraft, lockTool, ownsTool } from './anotools.queries.js';
 import { saveEntry } from './anotools.save.js';
 
 /**
@@ -26,15 +29,26 @@ import { saveEntry } from './anotools.save.js';
  * wallet shows the page and makes the buttons work, each button calls
  * one anoSkill, and this server does the anoSkill's work. A tool's
  * script is the wallet's to run: this server keeps it and hands it out
- * with the page, and never runs it. Fourteen routes.
- * Four are here: the list of a pod's tools, one tool whole, one press of
- * a button, and the delete of a tool. The two that hand a pod's wallet
- * the photos of a tool are in anotools.photos.js, the three of one
- * document in anotools.documents.js, the one that hands out a tool's own
- * pictures in anotools.pictures.js, and the one that saves typed words
- * in anotools.typed.js. The three of the tool maker are a message to
- * Joy, in anotools.maker.js, and the read and the keeping of a draft,
- * in anotools.drafts.js.
+ * with the page, and never runs it. Twenty routes. Four are here: the
+ * list of a pod's tools, one tool whole, one press of a button, and the
+ * delete of a tool. The two that hand a pod's wallet the photos of a
+ * tool are in anotools.photos.js, the three of one document in
+ * anotools.documents.js, the one that hands out a tool's own pictures
+ * in anotools.pictures.js, and the one that saves typed words in
+ * anotools.typed.js. The three of the tool maker are a message to Joy,
+ * in anotools.maker.js, and the read and the keeping of a draft, in
+ * anotools.drafts.js. The six of the people in an anoCloudTool are in
+ * anocloudtools.service.js.
+ *
+ * A tool is one of two types, and it keeps its type. An ordinary anoTool
+ * is its member's alone. An anoCloudTool is used by its owner, who had Joy
+ * make it, and by the members whom the owner invites, up to
+ * ANOTOOLS_PEOPLE_PER_TOOL of them: they save into the same place. Ten of
+ * the routes work for everybody in it: the list, one tool whole, the
+ * press, the two for photos, the three of one document, the tool's own
+ * pictures and the typed words. Four are the owner's alone: the delete and
+ * the three of the tool maker. Who may press which button, and who is
+ * handed which entries and which fields, is in anocloudtools.access.js.
  *
  * A tool lies in three tables, in the clear: its row of anotools; one
  * row of anotool_buttons for each of its buttons, which names the
@@ -54,21 +68,32 @@ import { saveEntry } from './anotools.save.js';
  * What a tool saved lies in anotool_entries, one row an entry, and what
  * an entry says is encrypted with the tool's key
  * (src/crypto/tool-key.js). The key is 32 bytes that the pod's wallet
- * works out for that one tool. It arrives in the signed body of a press
- * that reads or writes what the tool saved, and of no other press, and
- * is held in the memory of that one request: nothing writes it or a
- * value that was opened with it to the database, to a log or to a disk,
- * and when the press is answered its bytes are written over with zeros.
- * The request's own text, in which the key stands as letters, is not
- * this program's to write over; Node.js gives that memory up with the
- * request.
+ * works out for that one tool, and for an anoCloudTool out of a secret
+ * that everybody in it has a copy of (anocloudtools.queries.js). It
+ * arrives in the signed body of a press that reads or writes what the
+ * tool saved, and of no other press, and is held in the memory of that
+ * one request: nothing writes it to the database, to a log or to a
+ * disk, and when the press is answered its bytes are written over with
+ * zeros. The request's own text, in which the key stands as letters, is
+ * not this program's to write over; Node.js gives that memory up with
+ * the request.
+ *
+ * While a tool is in use, its entries also lie in the database as text
+ * that PostgreSQL can read, so that PostgreSQL can make the tool's
+ * lists: that is its readable copy (anotools.readable.js), in a table
+ * that is in no backup. The first list of a tool makes it, and the timer
+ * deletes it five minutes after the tool was last used. One other thing
+ * that was opened with a tool's key is written readable: "Make it a
+ * keeper" writes a photo's facts into the keeper's row
+ * (anotools.keeper.js).
  *
  * An entry can hold one photo. Its file lies in two buckets of the
- * tools' own, encrypted to the pod's own public key, so this server
- * cannot open it (anotools.photos.js, anotools.buckets.js). An entry
- * that was deleted, whose tool was deleted or whose year is over has
- * ended: no route finds it from that moment, and the timer deletes its
- * row and its photo's file (anotools.timer.js).
+ * tools' own, encrypted to the pod's own public key, or to the
+ * anoCloudTool's, so this server cannot open it (anotools.photos.js,
+ * anotools.buckets.js). An entry that was deleted, whose tool was
+ * deleted or whose year is over has ended: no route finds it from that
+ * moment, and the timer deletes its row and its photo's file
+ * (anotools.timer.js).
  *
  * Ten anoSkills are run. Six read or write what the tool saved, so
  * every press of them carries the tool's key, each in a file of its
@@ -91,7 +116,7 @@ import { saveEntry } from './anotools.save.js';
  * they type, as bytes that this server cannot open, and comes back with
  * the tool (anotools.typed.js).
  *
- * All fourteen routes are for a personal anoPod with a finished setup. Each
+ * All twenty routes are for a personal anoPod with a finished setup. Each
  * function runs its route's checks in their order and returns
  * ok(status, body) or refuse(status, reason). The log gets a refusal's
  * reason, which can name a field of the tool or a filter box, and never
@@ -154,13 +179,13 @@ export async function attempt(route, run) {
   }
 }
 
-/** One field of a tool in the form in which a tool is handed out: { name, label, kind, choices }. */
-function fieldOut(field) {
-  return { name: field.name, label: field.label, kind: field.kind, choices: field.choices };
+/** One field of a tool in the form in which a tool is handed out: { name, label, kind, choices }, and in an anoCloudTool also `who`. */
+function fieldOut(field, cloud) {
+  return { name: field.name, label: field.label, kind: field.kind, choices: field.choices, ...(cloud === null ? {} : { who: field.who }) };
 }
 
-/** One button's row in the form in which a tool is handed out: its name, its anoSkill, and the fourteen settings, sixteen keys in all. A setting that the row does not hold is null, an empty list or false. */
-function buttonOut(row) {
+/** One button's row in the form in which a tool is handed out: its name, its anoSkill, and the fourteen settings, sixteen keys in all, and in an anoCloudTool also `who` and `entries`. A setting that the row does not hold is null, an empty list or false. */
+function buttonOut(row, cloud) {
   const { settings } = row;
   return {
     name: row.name,
@@ -179,6 +204,7 @@ function buttonOut(row) {
     stays: settings.stays ?? false,
     picture: settings.picture ?? null,
     keeps_form: settings.keeps_form ?? false,
+    ...(cloud === null ? {} : { who: settings.who, entries: settings.entries }),
   };
 }
 
@@ -188,7 +214,9 @@ function buttonOut(row) {
  * html, css and script. `tool` is the tool's row as findTool() reads it,
  * and `buttons` are the rows of its buttons in their order. It is the
  * form in which Joy hands a tool over, too, so her read_tool answers a
- * tool through here (anotools.maker.js).
+ * tool through here (anotools.maker.js). In an anoCloudTool a field has
+ * the key `who` beside its four, and a button's row `who` and `entries`
+ * beside its sixteen.
  */
 export function toolOut(tool, buttons) {
   return {
@@ -197,8 +225,8 @@ export function toolOut(tool, buttons) {
     colour: tool.colour,
     keeps: tool.keeps,
     full_photo: tool.fullPhoto,
-    fields: tool.fields.map(fieldOut),
-    buttons: buttons.map(buttonOut),
+    fields: tool.fields.map((field) => fieldOut(field, tool.cloud)),
+    buttons: buttons.map((row) => buttonOut(row, tool.cloud)),
     html: tool.html,
     css: tool.css,
     script: tool.script,
@@ -206,23 +234,43 @@ export function toolOut(tool, buttons) {
 }
 
 /**
- * POST /list-anotools (setup). No body. 200 { tools }: the caller's
- * kept tools in the order in which they were made, the oldest first,
- * each { toolId, title, icon, colour }. The pod's draft, the tool that
- * Joy made in the tool maker and that the member has not kept yet, is
- * left out (anotools.drafts.js). 403 not for a business pod.
+ * POST /list-anotools (setup). No body. 200 { tools, invites }.
+ *
+ * `tools` are the kept tools that the caller uses, in the order in which
+ * they came to the caller, the oldest first: their own, and the
+ * anoCloudTools of others that they are in. Each { toolId, title, icon,
+ * colour, cloud }; `cloud` is null for an ordinary anoTool, and for an
+ * anoCloudTool { mine, owner, people }: whether the caller is its owner,
+ * the owner's username, and how many people are in it. The pod's draft,
+ * the tool that Joy made in the tool maker and that the member has not
+ * kept yet, is left out (anotools.drafts.js).
+ *
+ * `invites` are the invitations to an anoCloudTool that wait for the
+ * caller's answer, the oldest first, each { toolId, title, icon, colour,
+ * owner, invitedAt, script, ai }: the tool, the profile of its owner, the
+ * moment of the invitation, whether the tool has a script, and whether a
+ * button of it sends texts or photos to an AI company. The wallet says
+ * the last two before the caller accepts.
+ *
+ * 403 not for a business pod.
  */
 export async function list(anopod) {
   if (anopod.business) return refuse(403, BUSINESS);
   const tools = await listTools(anopod.anopodId);
-  return ok(200, { tools: tools.map((tool) => ({ toolId: toHex(tool.toolId), title: tool.title, icon: tool.icon, colour: tool.colour })) });
+  const invites = await listInvitesTo(anopod.anopodId);
+  return ok(200, {
+    tools: tools.map((tool) => ({ ...tool, toolId: toHex(tool.toolId) })),
+    invites: invites.map((invite) => ({ ...invite, toolId: toHex(invite.toolId) })),
+  });
 }
 
 /**
- * POST /get-anotool (setup). Body { toolId }: a tool of the caller's
- * own. 200 { toolId, tool, layouts, typed, maxPhotoBytes,
- * maxPhotoPixels }. `tool` is the tool whole,
- * in the form in which it is handed out, an object with ten keys:
+ * POST /get-anotool (setup). Body { toolId, agreed }: a tool that the
+ * caller uses, and what the caller agrees to, which counts only in
+ * somebody else's anoCloudTool (below). 200 { toolId, tool, layouts,
+ * typed, maxPhotoBytes, maxPhotoPixels, cloud }. `tool` is the tool
+ * whole, in the form in which it is handed out, an object with ten
+ * keys:
  *
  *   title, icon, colour  the tool's name, the name of one of the
  *                        wallet's icons, and the colour of its square
@@ -246,7 +294,8 @@ export async function list(anopod) {
  *   layouts  the names of the tool's layouts, in the order of the
  *            names. A layout's HTML and CSS are not handed out here: a
  *            document carries them (/get-anotool-document)
- *   typed    the tool's rows of typed words, each { kind, name, bytes }:
+ *   typed    what the caller has typed into the tool and not saved, each
+ *            row { kind, name, bytes }:
  *            `kind` is form or list, `name` is that form's or list's
  *            name, and `bytes` is what the wallet encrypted, as base64
  *            (anotools.typed.js)
@@ -256,22 +305,51 @@ export async function list(anopod) {
  *            src/pictures/photo-file.js): the wallet refuses a file of
  *            more bytes before it sends it
  *
+ * `cloud` is null for an ordinary anoTool. For an anoCloudTool it is
+ * { mine, owner, people, secret, toolChanges }: whether the caller is the
+ * owner, the owner's username, the usernames of everybody in the tool, the
+ * owner's first; the caller's own copy of the tool's secret, 1,725 bytes
+ * as hex, which only the caller's wallet can open; and how often the tool
+ * itself was changed, which the wallet names with each press. `fields`
+ * has for anybody but the owner only the fields that are for everybody,
+ * and no answer holds for them what an entry says in another one. The
+ * page and the buttons' rows go whole to everybody in the tool, so what
+ * the page itself says in a part for the owner, such as the caption of
+ * such a field, reaches every wallet, which leaves that part out.
+ *
+ * A person in somebody else's anoCloudTool is asked before its script
+ * runs on their device for the first time, and before they use a tool
+ * that sends texts or photos to an AI company. While the caller has not
+ * agreed, the answer is 200 { toolId, asks, title, owner } and nothing
+ * else: `asks` is { script, ai }, true for what the caller has to agree
+ * to. The wallet asks, and sends the request again with `agreed`,
+ * { script, ai }, as the caller said; what they agree to is written down,
+ * and is not asked again. They agree to the same two when they accept an
+ * invitation, so the question comes only after a change of the tool.
+ *
  * The pod's draft is handed out as any tool of the pod is: the wallet
  * reads it here to show its try-out.
  *
  * The refusals, in the order of the checks: 403 not for a business pod;
  * 400 invalid toolId; 404 tool not found for an id that names no tool
- * of this pod.
+ * that this pod uses.
  */
 export async function get(anopod, body) {
   if (anopod.business) return refuse(403, BUSINESS);
   const toolId = decodeId(body.toolId);
   if (toolId === null) return refuse(400, 'invalid toolId');
-  const tool = await findTool(anopod.anopodId, toolId);
+  const tool = await findToolToOpen(anopod.anopodId, toolId);
   if (tool === null) return refuse(404, 'tool not found');
+  if (tool.cloud !== null) {
+    const { asks } = tool.cloud;
+    const agreed = readAgreed(body.agreed);
+    if ((asks.script && !agreed.script) || (asks.ai && !agreed.ai)) return ok(200, { toolId: toHex(toolId), asks, title: tool.title, owner: tool.cloud.owner });
+    if (asks.script || asks.ai) await agree(toolId, anopod.anopodId, agreed);
+  }
   const buttons = await listButtons(toolId);
   const layouts = await listLayoutNames(toolId);
-  const typed = await listTyped(toolId);
+  const typed = await listTyped(toolId, anopod.anopodId);
+  const people = tool.cloud === null ? [] : await listPeople(toolId);
   return ok(200, {
     toolId: toHex(toolId),
     tool: toolOut(tool, buttons),
@@ -279,20 +357,29 @@ export async function get(anopod, body) {
     typed: typed.map((row) => ({ kind: row.kind, name: row.name, bytes: row.bytes.toString('base64') })),
     maxPhotoBytes: env.maxPhotoBytes,
     maxPhotoPixels: PHOTO_MAX_PIXELS,
+    cloud:
+      tool.cloud === null
+        ? null
+        : { mine: tool.cloud.mine, owner: tool.cloud.owner, people: people.map((one) => one.username), secret: toHex(tool.cloud.secret), toolChanges: tool.cloud.toolChanges },
   });
 }
 
 /**
  * POST /press-anotool-button (setup). One press of a button of a tool's
  * page. Body { toolId, button }, for an anoSkill that takes the tool's
- * key also toolKey, and what the button's anoSkill takes:
+ * key also toolKey, for an anoCloudTool also toolChanges, and what the
+ * button's anoSkill takes:
  *
- *   toolId   a tool of the caller's own
+ *   toolId   a tool that the caller uses
  *   button   the name that the button carries in the tool's page
  *   toolKey  the tool's key, 32 bytes, as 64 hex characters. A press
  *            whose anoSkill asks a model, has a layout made or saves a
  *            picture of the tool's own carries none, and what stands
  *            under this name in such a press is not read
+ *   toolChanges
+ *            for an anoCloudTool: how often the tool itself had been
+ *            changed when the caller's wallet opened it, as /get-anotool
+ *            said it. Not read for an ordinary anoTool
  *
  * A press that brings a picture is a form upload
  * (src/auth/photo-upload.js): the signed request in its part `request`,
@@ -327,8 +414,14 @@ export async function get(anopod, body) {
  *   403 not for a business pod
  *   400 invalid toolId
  *   400 invalid button        no name of the form of a button's name
- *   404 tool not found        the id names no tool of this pod
+ *   404 tool not found        the id names no tool that this pod uses
+ *   409 tool changed          an anoCloudTool was changed since the
+ *                             caller's wallet opened it: a button can
+ *                             have another meaning now
  *   404 button not found      the tool has no button of that name
+ *   403 only the owner may press this button
+ *                             the button of an anoCloudTool is for its
+ *                             owner, and the caller is somebody else
  *   400 anoskill not built    the button's row names an anoSkill that
  *                             this server does not run
  *   400 invalid photo         a form upload for an anoSkill whose press
@@ -340,6 +433,13 @@ export async function get(anopod, body) {
  *                             large
  *   400 invalid toolKey       for an anoSkill that takes the tool's
  *                             key: the key is not 32 bytes
+ *   409 wrong tool key        the key is not the anoCloudTool's
+ *
+ * Each anoSkill gets the tool with the fields that the caller may see, and
+ * `savedBy`: null when the press works on every entry of the tool, as it
+ * always does in an ordinary anoTool, or the id of the caller's pod when
+ * it works on the caller's own entries alone (reachOf of
+ * anocloudtools.access.js).
  *
  * The key's bytes are written over with zeros when the anoSkill has
  * answered or thrown.
@@ -351,11 +451,15 @@ export async function press(anopod, body, photo) {
   if (toolId === null) return refuse(400, 'invalid toolId');
   if (typeof body.button !== 'string' || !BUTTON_NAME.test(body.button)) return refuse(400, 'invalid button');
   const tool = await findToolForPress(anopod.anopodId, toolId);
-  if (tool === null) return refuse(404, 'tool not found');
-  const button = await findButton(toolId, body.button);
+  if (tool === null) return refuse(404, TOOL_GONE);
+  if (tool.cloud !== null && body.toolChanges !== tool.cloud.toolChanges) return refuse(409, TOOL_CHANGED);
+  const button = tool.cloud === null ? await findButton(toolId, body.button) : (tool.buttons.find((row) => row.name === body.button) ?? null);
   // A tool that was deleted since the line above found it has no button's
   // row any more: then it is the tool that is not there, not the button.
-  if (button === null) return refuse(404, (await findToolForPress(anopod.anopodId, toolId)) === null ? 'tool not found' : 'button not found');
+  if (button === null) return refuse(404, (await findToolForPress(anopod.anopodId, toolId)) === null ? TOOL_GONE : 'button not found');
+  if (!mayPress(button.settings, tool.cloud)) return refuse(403, NOT_YOURS);
+  // What a press reaches in an anoCloudTool goes by the tool's other buttons too.
+  const savedBy = reachOf(button, tool.buttons, tool.cloud, anopod.anopodId);
   const skill = SKILLS.get(button.skill);
   if (skill === undefined) return refuse(400, 'anoskill not built');
   // The picture of a form upload, held against what the signed request names.
@@ -366,11 +470,11 @@ export async function press(anopod, body, photo) {
     if (checked.refusal) return checked.refusal;
     file = { bytes: photo, kind: checked.kind };
   }
-  if (!skill.takesKey) return skill.run({ anopod, tool, settings: button.settings, body, left, file });
+  if (!skill.takesKey) return skill.run({ anopod, tool, settings: button.settings, savedBy, body, left, file });
   const key = decodeBytes(body.toolKey, [TOOL_KEY_BYTES]);
   if (key === null) return refuse(400, 'invalid toolKey');
   try {
-    return await skill.run({ anopod, tool, settings: button.settings, key, body, left, file });
+    return keyRefusal(key, tool.cloud) ?? (await skill.run({ anopod, tool, settings: button.settings, savedBy, key, body, left, file }));
   } finally {
     key.fill(0);
   }
@@ -381,14 +485,20 @@ export async function press(anopod, body, photo) {
  * own. 200 { toolId } when the tool is deleted. In one transaction, with
  * the pod's row and then the tool's row locked: every entry of the tool
  * that has not ended gets its end at this moment, and so does every
- * picture of the tool's own; the tool's layouts, its documents and its
- * typed words are deleted; and the rows of the tool's buttons and the
- * tool's own row are deleted. From then on the id names no tool, so
- * every later request for it is answered 404 tool not found, and no
- * read finds an entry of it. The entries' rows and the files of their
- * photos, and the pictures' files and rows, are deleted by the timer
- * (anotools.timer.js). A keeper that was made from a photo of the tool
- * stays.
+ * picture of the tool's own; the tool's layouts, its documents, its
+ * typed words and its readable copy are deleted; and the rows of the
+ * tool's buttons and the tool's own row are deleted. From then on the id
+ * names no tool, so every later request for it is answered 404 tool not
+ * found, and no read finds an entry of it. The entries' rows and the
+ * files of their photos, and the pictures' files and rows, are deleted
+ * by the timer (anotools.timer.js). A keeper that was made from a photo
+ * of the tool stays.
+ *
+ * An anoCloudTool is deleted for everybody in it, and by its owner alone.
+ * In the same transaction each other person in it gets a notification with
+ * the owner's username and the tool's title, and the list of people and
+ * the open invitations are deleted. Somebody who was invited and has not
+ * answered gets none: the invitation is gone.
  *
  * The pod's draft is deleted here too. A member throws a draft away
  * with this request and the draft's id: the draft is deleted as any
@@ -400,18 +510,23 @@ export async function press(anopod, body, photo) {
  *
  * The refusals, in the order of the checks: 403 not for a business pod;
  * 400 invalid toolId; 404 tool not found for an id that names no tool
- * of this pod.
+ * of this pod, also for a person in somebody else's anoCloudTool.
  */
 export async function deleteTool(anopod, body) {
   if (anopod.business) return refuse(403, BUSINESS);
   const toolId = decodeId(body.toolId);
   if (toolId === null) return refuse(400, 'invalid toolId');
-  if ((await findToolForPress(anopod.anopodId, toolId)) === null) return refuse(404, 'tool not found');
+  if (!(await ownsTool(anopod.anopodId, toolId))) return refuse(404, TOOL_GONE);
   return withTransaction(async (client) => {
     // The locks in the order in which the tool maker takes them (anotools.drafts.js): the pod's row, its draft's row, and then a tool's row.
     await lockAnopod(client, anopod.anopodId);
     const draft = await lockDraft(client, anopod.anopodId);
-    if (!(await lockTool(client, toolId))) return refuse(404, 'tool not found');
+    if (!(await lockTool(client, toolId))) return refuse(404, TOOL_GONE);
+    // The others in an anoCloudTool. An ordinary anoTool and a draft have none.
+    const title = await findToolTitle(toolId, client);
+    for (const person of await listPeople(toolId, client)) {
+      if (!person.owner) await notifyOfTool(client, decodeId(person.anopodId), 'anocloudtoolDeleted', { toolId, username: anopod.username, title });
+    }
     if (draft !== null && draft.changes !== null && draft.changes.equals(toolId)) {
       // The draft is a change of this tool.
       if (await lockTool(client, draft.toolId)) await deleteToolRows(client, draft.toolId);

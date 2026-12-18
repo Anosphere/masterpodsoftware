@@ -4,13 +4,18 @@ import { withTransaction } from '../db/transaction.js';
 import { lockAnopod } from '../keepers/keepers.queries.js';
 import { decodeId, randomId, toHex } from '../util/ids.js';
 import { ok, refuse } from '../util/result.js';
+import { seenThrough } from './anocloudtools.access.js';
+import { copyCloudTool, countToolChange, insertCloudTool, insertPerson } from './anocloudtools.queries.js';
+import { LAYOUTS_MAX } from './anotools.layouts.js';
 import { BUSINESS } from './anotools.photos.js';
 import {
   countEntries,
   countKeptTools,
+  deleteCopy,
   deleteDraft,
   deleteToolRows,
   deleteTypedOf,
+  deleteTypedOutside,
   findDraft,
   findTool,
   inTransaction,
@@ -18,6 +23,7 @@ import {
   insertKeep,
   insertTool,
   keptOfLastDay,
+  listButtons,
   listLayouts,
   lockDraft,
   lockTool,
@@ -43,6 +49,14 @@ import {
  * It counts toward neither of the two limits on tools. And a pod has
  * one at the most: a new tool, or a change of one kept tool, which its
  * row names.
+ *
+ * A draft has a type, as every tool has: an ordinary anoTool or an
+ * anoCloudTool. A new tool gets the one that its member chose before Joy
+ * made it, with the draft's first row, and a change has that of the kept
+ * tool. A new anoCloudTool has its keys from that moment on, because its
+ * member can save into it right away, and nobody but its owner is in it:
+ * an owner invites people when the tool is kept. A draft of the other type
+ * is another thing, as a draft of another tool is.
  *
  * Only a hand-over of Joy's writes a draft (writeDraft, called from
  * anotools.maker.js), after the check has taken the tool. No route
@@ -77,7 +91,13 @@ import {
  * `keeps` changes, the ends of the tool's entries and documents are
  * moved (moveEnds in anotools.queries.js), so the change itself deletes
  * nothing. The tool's typed words are deleted, because its forms may
- * have changed.
+ * have changed; not those of an anoCloudTool, where they are what others
+ * are typing at that moment (anotools.typed.js). And an anoCloudTool
+ * counts the change, so that a press of a wallet that still shows the tool
+ * of before is refused. The people in it get the changed tool at their
+ * next opening. Its readable copy is deleted too (anotools.readable.js),
+ * because its entries lie there as the fields of before read them: the
+ * next list makes it anew.
  *
  * A draft is thrown away with /delete-anotool, which deletes it as it
  * deletes any tool (anotools.service.js), and the timer deletes a draft
@@ -86,8 +106,8 @@ import {
  * The locks. A draft is written, kept and deleted in one transaction
  * that takes its locks in one order: the pod's row, the pod's row of
  * anotool_drafts, the kept tool's row, the draft's own row of anotools.
- * The timer takes the row of anotool_drafts with a lock that waits for
- * nobody.
+ * The row of a tool's readable copy comes last. The timer takes the row
+ * of anotool_drafts with a lock that waits for nobody.
  */
 
 /** What a pod is told that has its kept tools in all, and what a pod is told that has kept its tools of 24 hours. */
@@ -99,9 +119,9 @@ function sameId(one, other) {
   return one === null || other === null ? one === other : one.equals(other);
 }
 
-/** True when the draft is of the thing that `changes` names: a new tool when it is null, or a change of the kept tool with that id. */
-function isOf(draft, changes) {
-  return sameId(draft.changes, changes);
+/** True when the draft is of the thing that a message of the tool maker is about: a change of the kept tool with the id `changes`; or, when that is null, a new tool of the type that `cloud` says, true for an anoCloudTool. */
+function isOf(draft, changes, cloud) {
+  return sameId(draft.changes, changes) && (changes !== null || draft.cloud === cloud);
 }
 
 /**
@@ -127,22 +147,51 @@ export function limitRefusal(keep) {
   return keep.reason === TOO_MANY ? { ...refuse(409, TOO_MANY), perPod: keep.perPod } : { ...refuse(429, TOO_MANY_TODAY), nextAt: keep.nextAt, perDay: keep.perDay };
 }
 
+/** The names of an anoCloudTool's fields that were once the owner's alone and that the changed tool does not have any more, when `kept` becomes `changed`. What the entries hold in them stays there, so a later change that brings such a name back for everybody shows it to everybody (effectsOf). */
+function formerOwnersFields(kept, changed) {
+  const were = [...kept.cloud.formerFields, ...kept.fields.filter((field) => field.who === 'owner').map((field) => field.name)];
+  return [...new Set(were)].filter((name) => !changed.fields.some((field) => field.name === name));
+}
+
+/** What the buttons of an anoCloudTool show everybody from a change on, where each person saw only their own before: a list of 'entries' and 'documents', or of one of them, or an empty one (seenThrough of anocloudtools.access.js). */
+function openedBy(was, now) {
+  const others = { mine: false };
+  const before = seenThrough(was, others);
+  const after = seenThrough(now, others);
+  return Object.keys(after).filter((what) => after[what] && !before[what]);
+}
+
 /**
  * What keeping a change will do to what the kept tool saved: { fields,
- * entries, keeps }. `fields` are the labels of the kept tool's fields
- * whose values go out of sight: the fields that the changed tool no
- * longer has, or has with another kind. A field with another kind is
- * named although a value that also has the form of the new kind stays
- * in sight: this server cannot open an entry to look. `entries` is how
- * many entries the kept tool holds. `keeps` is the changed tool's
- * `keeps` when it differs from the kept tool's, and null when it does
- * not.
+ * entries, keeps, shown, opens }. `kept` and `changed` are the two tools,
+ * each with its `buttons`, and `entries` is how many entries the kept tool
+ * holds. `fields` are the labels of the kept tool's fields whose values go
+ * out of sight: the fields that the changed tool no longer has, or has
+ * with another kind. A field with another kind is named although a value
+ * that also has the form of the new kind stays in sight: this server
+ * cannot open an entry to look. `keeps` is the changed tool's `keeps` when
+ * it differs from the kept tool's, and null when it does not.
+ *
+ * The last two are for an anoCloudTool, and empty lists otherwise. `shown`
+ * are the labels of the fields that were the owner's alone and that
+ * everybody in the tool sees from then on, with what the entries hold in
+ * them: a field of the kept tool, also when it gets another kind, since a
+ * number is a text too and stays in sight as one; and a field under a name
+ * that an earlier change took out of the tool (formerOwnersFields). Such a
+ * field is not among `fields`. `opens` says whether everybody sees
+ * everybody's entries or documents from then on, where each person saw
+ * only their own (openedBy).
  */
 export function effectsOf(kept, changed, entries) {
+  const { cloud } = kept;
+  const ownersUntilNow = (name) => cloud !== null && (cloud.formerFields.includes(name) || kept.fields.some((was) => was.name === name && was.who === 'owner'));
+  const shown = changed.fields.filter((now) => now.who === 'everybody' && ownersUntilNow(now.name));
   return {
-    fields: kept.fields.filter((was) => !changed.fields.some((now) => now.name === was.name && now.kind === was.kind)).map((field) => field.label),
+    fields: kept.fields.filter((was) => !changed.fields.some((now) => now.name === was.name && (now.kind === was.kind || shown.includes(now)))).map((field) => field.label),
     entries,
     keeps: changed.keeps === kept.keeps ? null : changed.keeps,
+    shown: shown.map((field) => field.label),
+    opens: cloud === null ? [] : openedBy(kept.buttons, changed.buttons),
   };
 }
 
@@ -150,11 +199,12 @@ export function effectsOf(kept, changed, entries) {
  * POST /get-anotool-draft (setup). No body. 200 { draft, effects, keep }:
  *
  *   draft    the pod's draft, or null when it has none: { toolId, title,
- *            changes, changedAt, endsAt }. `changes` is null for a new
+ *            changes, changedAt, endsAt, cloud }. `changes` is null for a new
  *            tool, and for a change { toolId, title } of the kept tool
  *            that it changes. `changedAt` is the moment of Joy's last
  *            change of the draft, and `endsAt` the moment at which it
- *            is deleted, 24 hours later.
+ *            is deleted, 24 hours later. `cloud` is true for an
+ *            anoCloudTool.
  *   effects  for a draft that changes a kept tool, what keeping the
  *            change will do to what that tool saved (effectsOf); null
  *            otherwise
@@ -180,10 +230,11 @@ export async function getDraft(anopod) {
     const kept = await findTool(anopod.anopodId, draft.changes);
     if (kept === null) return nothing;
     changes = { toolId: toHex(kept.toolId), title: kept.title };
-    effects = effectsOf(kept, tool, await countEntries(kept.toolId));
+    const withButtons = async (one) => ({ ...one, buttons: await listButtons(one.toolId) });
+    effects = effectsOf(await withButtons(kept), await withButtons(tool), await countEntries(kept.toolId));
   }
   return ok(200, {
-    draft: { toolId: toHex(draft.toolId), title: tool.title, changes, changedAt: draft.changedAt.toISOString(), endsAt: draft.endsAt.toISOString() },
+    draft: { toolId: toHex(draft.toolId), title: tool.title, changes, changedAt: draft.changedAt.toISOString(), endsAt: draft.endsAt.toISOString(), cloud: draft.cloud },
     effects,
     keep,
   });
@@ -203,10 +254,17 @@ export async function getDraft(anopod) {
  * the draft's title, icon, colour, page, script, fields and two settings; the
  * draft's rows of buttons and of layouts take the place of the kept
  * tool's; the ends of the kept tool's entries and documents are moved
- * when `keeps` changed; the kept tool's typed words are deleted; and
- * the draft is deleted as a tool is deleted, with what its try-out
- * saved. The kept tool keeps its id. No row of what it saved is
- * written but for those ends, and a change counts toward neither limit.
+ * when `keeps` changed; the kept tool's typed words and its readable copy
+ * are deleted; and the draft is deleted as a tool is deleted, with what
+ * its try-out saved. The kept tool keeps its id. No row of what it
+ * saved is written but for those ends, and a change counts toward
+ * neither limit.
+ *
+ * In an anoCloudTool others go on using the kept tool while the draft
+ * waits. So of their typed words only those go whose form or list the
+ * changed tool does not have (deleteTypedOutside), a layout that somebody
+ * made meanwhile stays (moveButtonsAndLayouts), and the change is counted,
+ * so that a press of a page of before is refused (countToolChange).
  *
  * Both happen in one transaction, with the pod's row locked first, so
  * two requests of one pod come one after the other and both numbers
@@ -252,9 +310,14 @@ export async function keepTool(anopod, body) {
     const changed = (await lockTool(client, toolId)) ? await findTool(anopodId, toolId, client) : null;
     if (changed === null) return refuse(404, 'tool not found');
     await updateTool(client, kept.toolId, changed);
-    await moveButtonsAndLayouts(client, toolId, kept.toolId);
+    await moveButtonsAndLayouts(client, toolId, kept.toolId, kept.cloud === null ? null : LAYOUTS_MAX);
     if (changed.keeps !== kept.keeps) await moveEnds(client, kept.toolId, changed.keeps);
-    await deleteTypedOf(client, kept.toolId);
+    if (kept.cloud === null) await deleteTypedOf(client, kept.toolId);
+    else {
+      await deleteTypedOutside(client, kept.toolId, changed.html);
+      await countToolChange(client, kept.toolId, formerOwnersFields(kept, changed));
+    }
+    await deleteCopy(client, kept.toolId);
     await deleteToolRows(client, toolId);
     await deleteDraft(client, toolId);
     return ok(200, { toolId: toHex(kept.toolId) });
@@ -264,15 +327,16 @@ export async function keepTool(anopod, body) {
 /**
  * The tool that a message of the tool maker is about, as it stands:
  * { toolId, isDraft }. `changes` is null for a message about a new
- * tool, or the id of the kept tool that the message is to change. It is
+ * tool, or the id of the kept tool that the message is to change, and
+ * `cloud` says whether a new tool is to be an anoCloudTool. It is
  * the pod's draft, when the draft is of that thing; otherwise the kept
  * tool that the message names; otherwise null: the member has no tool
  * here yet. Joy's read_tool reads this tool, and her save_tool starts
  * from its layouts.
  */
-export async function standingTool(anopodId, changes) {
+export async function standingTool(anopodId, changes, cloud) {
   const draft = await findDraft(anopodId);
-  if (draft !== null && isOf(draft, changes)) return { toolId: draft.toolId, isDraft: true };
+  if (draft !== null && isOf(draft, changes, cloud)) return { toolId: draft.toolId, isDraft: true };
   return changes === null ? null : { toolId: changes, isDraft: false };
 }
 
@@ -286,6 +350,14 @@ export async function standingTool(anopodId, changes) {
  *   anopodId  the pod
  *   changes   null for a new tool, or the id of the kept tool that the
  *             message changes
+ *   keys      null for a new ordinary anoTool; for a new anoCloudTool
+ *             { photoKey, photoKeyPq, keySha256, secret }, what the
+ *             owner's wallet sent with the message: the public halves and
+ *             the hash of the tool's keys, and the owner's own copy of its
+ *             secret. They count when the draft is written for the first
+ *             time and never again: what its try-out saves is encrypted
+ *             with them. Not looked at for a change, whose draft has the
+ *             kept tool's
  *   from      what the hand-over started from: { toolId, layouts },
  *             the id of the standing tool, or null when there was
  *             none, and that tool's layouts as they were read then,
@@ -300,11 +372,12 @@ export async function standingTool(anopodId, changes) {
  * When the pod has a draft of the same thing, that draft is changed
  * where it stands: its row, the rows of its buttons and the rows of its
  * layouts are written anew, the ends of what its try-out saved are
- * moved when `keeps` changed, its typed words are deleted, and its 24
- * hours begin anew. Its id stays, and so does what its member saved
- * while trying it. Otherwise a new draft is written under a new id of
- * 32 random bytes, and a draft of another thing is deleted first, as a
- * tool is deleted.
+ * moved when `keeps` changed, its typed words and its readable copy are
+ * deleted, and its 24 hours begin anew. Its id stays, and so does what
+ * its member saved while trying it. Otherwise a new draft is written
+ * under a new id of 32 random bytes, for an anoCloudTool with its row of
+ * anocloudtools and its owner's of anocloudtool_people, and a draft of
+ * another thing is deleted first, as a tool is deleted.
  *
  * Returns { toolId, kept }: the draft's id, and for a change the kept
  * tool as its row is, null otherwise. Or { moved: true } when what the
@@ -315,11 +388,11 @@ export async function standingTool(anopodId, changes) {
  * message changes is not there any more. Nothing is written in either
  * of those two.
  */
-export async function writeDraft({ anopodId, changes, from, tool, layouts }) {
+export async function writeDraft({ anopodId, changes, keys, from, tool, layouts }) {
   return inTransaction(async (client) => {
     await lockAnopod(client, anopodId);
     const draft = await lockDraft(client, anopodId);
-    const same = draft !== null && isOf(draft, changes);
+    const same = draft !== null && isOf(draft, changes, keys !== null);
 
     let kept = null;
     if (changes !== null) {
@@ -339,6 +412,8 @@ export async function writeDraft({ anopodId, changes, from, tool, layouts }) {
       await writeLayouts(client, draft.toolId, layouts);
       if (tool.keeps !== before.keeps) await moveEnds(client, draft.toolId, tool.keeps);
       await deleteTypedOf(client, draft.toolId);
+      await deleteCopy(client, draft.toolId);
+      if (before.cloud !== null) await countToolChange(client, draft.toolId, formerOwnersFields(before, tool));
       await touchDraft(client, draft.toolId);
       return { toolId: draft.toolId, kept };
     }
@@ -351,7 +426,12 @@ export async function writeDraft({ anopodId, changes, from, tool, layouts }) {
     const toolId = randomId();
     await insertTool(client, { ...tool, toolId, anopodId });
     await writeButtons(client, toolId, tool.buttons);
-    await writeLayouts(client, toolId, layouts);
+    await writeLayouts(client, toolId, layouts, changes);
+    if (kept !== null && kept.cloud !== null) await copyCloudTool(client, kept.toolId, toolId, anopodId);
+    else if (kept === null && keys !== null) {
+      await insertCloudTool(client, { toolId, ...keys });
+      await insertPerson(client, { toolId, anopodId, secret: keys.secret });
+    }
     await insertDraft(client, { toolId, anopodId, changes });
     return { toolId, kept };
   });

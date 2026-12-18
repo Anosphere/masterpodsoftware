@@ -1,6 +1,7 @@
 import { answer } from '../util/result.js';
+import { answerInvite, invite, leave, people, remove, withdraw } from './anocloudtools.service.js';
 import { answerQuestion, recordQuestion } from './anotools.ask.js';
-import { downloadDocument, getDocument, removeDocument } from './anotools.documents.js';
+import { downloadDocument, getDocument, photosOfDocument, removeDocument } from './anotools.documents.js';
 import { getDraft, keepTool } from './anotools.drafts.js';
 import { answerLayout } from './anotools.layouts.js';
 import { answerMessage, prepareMessage, recordMessage } from './anotools.maker.js';
@@ -31,10 +32,14 @@ const BEAT_MS = 10_000;
  * `nextAt`, the moment at which it can save one more, and `perDay`, the
  * limit. A pod whose tools have asked a model its number of questions
  * of the day, a new layout among them, is told `nextAt`, the moment at
- * which the day ends, and `perDay`, the number. A pod that has kept its
+ * which the day ends, and `perDay`, the number. So is a pod that has
+ * sent its messages of the day in the tool maker. A pod that has kept its
  * tools of 24 hours is told `nextAt`, the moment at which it can keep
- * the next one, and `perDay`, the number. And a pod that has its kept
- * tools in all is told `perPod`, that number.
+ * the next one, and `perDay`, the number. A pod that has its kept
+ * tools in all is told `perPod`, that number. A pod whose tool is
+ * full is told `megabytes`, how many megabytes of entries a tool holds
+ * at the most. And the owner of an anoCloudTool that has no place left is
+ * told `people`, how many places it has.
  */
 function send(res, result) {
   if (!result.ok && result.nextAt !== undefined) {
@@ -45,6 +50,16 @@ function send(res, result) {
   if (!result.ok && result.perPod !== undefined) {
     console.log('failed:', result.reason);
     res.status(result.status).json({ error: result.reason, perPod: result.perPod });
+    return;
+  }
+  if (!result.ok && result.megabytes !== undefined) {
+    console.log('failed:', result.reason);
+    res.status(result.status).json({ error: result.reason, megabytes: result.megabytes });
+    return;
+  }
+  if (!result.ok && result.people !== undefined) {
+    console.log('failed:', result.reason);
+    res.status(result.status).json({ error: result.reason, people: result.people });
     return;
   }
   answer(res, result);
@@ -175,14 +190,14 @@ export async function pressAnotoolButton(req, res) {
   send(res, result);
 }
 
-/** POST /get-anotool-photos */
+/** POST /get-anotool-photos. The file of the documents needs the file of the photos, so its look-up of a document's photos is handed in here. */
 export async function getAnotoolPhotos(req, res) {
-  answer(res, await attempt('/get-anotool-photos', () => photos(req.anopod, req.body)));
+  answer(res, await attempt('/get-anotool-photos', () => photos(req.anopod, req.body, photosOfDocument)));
 }
 
-/** POST /get-anotool-photo-heads */
+/** POST /get-anotool-photo-heads. With the same look-up. */
 export async function getAnotoolPhotoHeads(req, res) {
-  answer(res, await attempt('/get-anotool-photo-heads', () => photoHeads(req.anopod, req.body)));
+  answer(res, await attempt('/get-anotool-photo-heads', () => photoHeads(req.anopod, req.body, photosOfDocument)));
 }
 
 /** POST /delete-anotool */
@@ -239,4 +254,34 @@ export async function getAnotoolDraft(req, res) {
 /** POST /keep-anotool */
 export async function keepAnotool(req, res) {
   send(res, await attempt('/keep-anotool', () => keepTool(req.anopod, req.body)));
+}
+
+/** POST /invite-to-anocloudtool */
+export async function inviteToAnocloudtool(req, res) {
+  send(res, await attempt('/invite-to-anocloudtool', () => invite(req.anopod, req.body)));
+}
+
+/** POST /withdraw-anocloudtool-invite */
+export async function withdrawAnocloudtoolInvite(req, res) {
+  answer(res, await attempt('/withdraw-anocloudtool-invite', () => withdraw(req.anopod, req.body)));
+}
+
+/** POST /answer-anocloudtool-invite */
+export async function answerAnocloudtoolInvite(req, res) {
+  answer(res, await attempt('/answer-anocloudtool-invite', () => answerInvite(req.anopod, req.body)));
+}
+
+/** POST /list-anocloudtool-people */
+export async function listAnocloudtoolPeople(req, res) {
+  answer(res, await attempt('/list-anocloudtool-people', () => people(req.anopod, req.body)));
+}
+
+/** POST /leave-anocloudtool */
+export async function leaveAnocloudtool(req, res) {
+  answer(res, await attempt('/leave-anocloudtool', () => leave(req.anopod, req.body)));
+}
+
+/** POST /remove-from-anocloudtool */
+export async function removeFromAnocloudtool(req, res) {
+  answer(res, await attempt('/remove-from-anocloudtool', () => remove(req.anopod, req.body)));
 }

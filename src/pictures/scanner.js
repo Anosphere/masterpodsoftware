@@ -115,7 +115,10 @@ function unavailable(which, why) {
  * picture, when the AI server passed it: that one is stored, never the
  * bytes that were uploaded. (For a post of a personal site, spec section
  * 43, the route encrypts that picture to the site's key first and stores
- * the encrypted bytes.) Otherwise { refusal }, what the route answers:
+ * the encrypted bytes.) A photo and a picture of an anoCloudTool do not
+ * come through here: the redraw server draws their sizes in one call of
+ * their own, and only the second half of this is asked for them
+ * (judgePicture). Otherwise { refusal }, what the route answers:
  *
  *   400 invalid picture: image could not be read      the redraw server could not open it
  *   400 invalid picture: image must be at most <n> bytes   the redrawn JPEG is heavier than the route allows
@@ -134,15 +137,26 @@ export async function scanPicture(picture, maxSide, maxBytes) {
   // The redraw server is not believed: what it hands back is read as the upload was.
   if (pictureProblem(redrawn, maxSide) !== null) return unavailable('redraw', 'not a JPEG within the limits');
   if (bytes.length > maxBytes) return { refusal: refuse(400, `invalid picture: image must be at most ${maxBytes} bytes`) };
+  const refusal = await judgePicture(bytes, CHECK_TIMEOUT_MS);
+  return refusal === null ? { picture: redrawn } : { refusal };
+}
 
-  const judged = await post(`${env.scanner.checkUrl}/check-picture`, { contentType: 'image/jpeg', image: bytes.toString('base64') }, CHECK_TIMEOUT_MS, CHECK_ANSWER_MAX_BYTES);
-  if (typeof judged === 'string') return unavailable('check', judged);
-  if (judged.status !== 200) return unavailable('check', told(judged));
-  if (!isObject(judged.body)) return unavailable('check', 'bad shape');
+/**
+ * The second half of the scanner by itself: the AI server judges one
+ * redrawn picture. `bytes` are a JPEG that the redraw server drew, and
+ * `timeoutMs` is how long the AI server gets. Returns null when the
+ * picture passed, or the refusal: 422 picture stopped: <rule>, or 503
+ * picture check unavailable.
+ */
+export async function judgePicture(bytes, timeoutMs) {
+  const judged = await post(`${env.scanner.checkUrl}/check-picture`, { contentType: 'image/jpeg', image: bytes.toString('base64') }, timeoutMs, CHECK_ANSWER_MAX_BYTES);
+  if (typeof judged === 'string') return unavailable('check', judged).refusal;
+  if (judged.status !== 200) return unavailable('check', told(judged)).refusal;
+  if (!isObject(judged.body)) return unavailable('check', 'bad shape').refusal;
   // Only an answer that is exactly a pass is a pass.
-  if (judged.body.verdict === 'pass' && Object.keys(judged.body).length === 1) return { picture: redrawn };
+  if (judged.body.verdict === 'pass' && Object.keys(judged.body).length === 1) return null;
   if (judged.body.verdict === 'stop' && typeof judged.body.rule === 'string' && RULE.test(judged.body.rule) && Object.keys(judged.body).length === 2) {
-    return { refusal: refuse(422, `picture stopped: ${judged.body.rule}`) };
+    return refuse(422, `picture stopped: ${judged.body.rule}`);
   }
-  return unavailable('check', 'bad shape');
+  return unavailable('check', 'bad shape').refusal;
 }

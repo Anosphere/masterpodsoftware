@@ -11,7 +11,8 @@ import { decodeId, toHex } from '../util/ids.js';
 import { isObject } from '../util/is-object.js';
 import { ok, refuse } from '../util/result.js';
 import { BUSY, UNAVAILABLE, openNumbers, outOfTime, photoIn } from './anotools.photos.js';
-import { findEntries, readPhotoEntries } from './anotools.queries.js';
+import { findEntries, findNumbers, readPhotosOfCopy } from './anotools.queries.js';
+import { openCopy } from './anotools.readable.js';
 import { WRONG_KEY, handedOut, openContent, valueOf, valuesIn } from './anotools.values.js';
 
 /**
@@ -31,12 +32,14 @@ import { WRONG_KEY, handedOut, openContent, valueOf, valuesIn } from './anotools
  *      be used, or this server holds no key for Anthropic, the sentence
  *      is searched as it was typed, with no days.
  *   2. The AI server has SigLIP 2 make the numbers of the words.
- *   3. The tool's entries that have a photo and have not ended are read,
- *      a thousand at a time, and each is opened with the tool's key that
- *      the press carried. Kept are the entries that pass the form's
- *      other filter boxes and whose photo was taken on the named days,
- *      when days are named. Of each, SigLIP 2's numbers are opened, and
- *      how close they are to the words' numbers is kept.
+ *   3. PostgreSQL picks the entries to look through out of the tool's
+ *      readable copy (anotools.readable.js): the ones that have a photo,
+ *      have not ended and pass the form's other filter boxes, and whose
+ *      photo was taken on the named days, when days are named. SigLIP
+ *      2's numbers of their photos are not in the copy. They are read
+ *      from the entries' own rows, a thousand at a time, and opened with
+ *      the tool's key that the press carried, and how close they are to
+ *      the words' numbers is kept.
  *   4. They are put in order, the closest first, and the first 35 are
  *      taken.
  *   5. The AI server has its model read, for each of those, the model's
@@ -64,6 +67,11 @@ import { WRONG_KEY, handedOut, openContent, valueOf, valuesIn } from './anotools
  * All of this is a search by words. A sentence that names only a time
  * has none: the function below says how it is answered.
  *
+ * In an anoCloudTool the search is one person's. For a button that works
+ * on one's own entries it looks through those alone, also at "Show more",
+ * whose ids come from the wallet; and the choices and tags of a field that
+ * is the owner's alone go into nobody else's reading and answer.
+ *
  * An entry without a photo is never found by a sentence: it has no
  * numbers. The order of the button's row is not used. No photo travels
  * at a search: the AI server, which is our own and keeps nothing, gets
@@ -81,7 +89,7 @@ const TRANSLATE_MS = 6_000;
 const WORDS_MS = 3_000;
 const READ_MS = 10_000;
 
-/** How many rows of a tool are read from the database at a time. */
+/** Of how many entries SigLIP 2's numbers are read from the database at a time. */
 const ROWS_AT_A_TIME = 1000;
 
 /** How many entries one answer of a search by words holds. */
@@ -234,17 +242,21 @@ function answerOf(entries, search) {
 
 /**
  * A press of a button of the anoSkill find_entries whose filter holds a
- * sentence. `press` is { tool, key, body, sentence, tests, left }: the
- * tool, the tool's key, the press's body, the sentence with the spaces
- * cut off its ends, the tests of the form's other filter boxes
- * (anotools.find.js), and the press's clock. Of the body it takes
- * `today`, the phone's own date, YYYY-MM-DD, at "Search"; or `search`,
- * what the answer before handed out, unchanged, at "Show more". The
- * body's `offset` and `kinds` are not read.
+ * sentence. `press` is { anopod, tool, savedBy, key, body, sentence,
+ * conditionsFor, left }: the caller, the tool with the fields that they
+ * may see, the pod whose entries alone the press works on, or null, the
+ * tool's key, the press's body, the sentence with the spaces cut off
+ * its ends, the function that makes the conditions of the form's other
+ * filter boxes for a readable copy (anotools.find.js), and the press's
+ * clock. Of the body it takes `today`, the phone's own date,
+ * YYYY-MM-DD, at "Search"; or `search`, what the answer before handed
+ * out, unchanged, at "Show more". The body's `offset` and `kinds` are
+ * not read.
  *
  * 200 { entries, found, sums, kinds, more, search }. For a sentence
  * with words to search by, `entries` is ten entries at the most, each
- * { entryId, savedAt, values, photo }, as a list's entry is answered:
+ * { entryId, savedAt, values, photo }, as a list's entry is answered,
+ * in an anoCloudTool with who saved and changed it:
  * the entries that the model named first, then the other entries that
  * were looked through; `found` is null, and `sums` and `kinds` are
  * empty: a search by a sentence counts nothing; `more` says whether
@@ -264,13 +276,18 @@ function answerOf(entries, search) {
  * entry.
  *
  * The refusals: 400 invalid search, for a `search` that is not what
- * this server hands out; 400 invalid today; 409 wrong tool key when an
- * entry of the tool does not open with the key; 503 anotools busy when
- * the AI server's line is full; 503 anotools unavailable when the AI
- * server gave no answer that can be used, in time, or the image scanner
- * is off, whose settings name it. Haiku giving no answer is no refusal.
+ * this server hands out; 400 invalid today; 404 tool not found when the
+ * tool was deleted while the press was on its way, or the caller was
+ * taken out of the anoCloudTool; 409 tool changed when a change of the
+ * anoCloudTool was kept meanwhile; 409 wrong tool key when an entry of
+ * the tool does not open with the key; 503 anotools busy when the AI
+ * server's line is full; 503 anotools unavailable when the AI server
+ * gave no answer that can be used, in time, when the image scanner is
+ * off, whose settings name it, or when the press's time was over while
+ * another press was making the tool's readable copy. Haiku giving no
+ * answer is no refusal.
  */
-export async function searchBySentence({ tool, key, body, sentence, tests, left }) {
+export async function searchBySentence({ anopod, tool, savedBy, key, body, sentence, conditionsFor, left }) {
   let fields;
   if (body.search !== undefined && body.search !== null) {
     fields = fieldsOfSearch(body.search);
@@ -284,7 +301,7 @@ export async function searchBySentence({ tool, key, body, sentence, tests, left 
   if (fields.words === '' && fields.days === null) return answerOf([], null);
 
   /** One entry as a list's entry is answered, from its row and what it says. */
-  const handed = (one) => ({ entryId: toHex(one.row.entryId), savedAt: one.row.savedAt.toISOString(), values: handedOut(tool.fields, valuesIn(one.said)), photo: one.row.hasPhoto });
+  const handed = (one) => ({ entryId: toHex(one.row.entryId), savedAt: one.row.savedAt.toISOString(), values: handedOut(tool.fields, valuesIn(one.said)), photo: one.row.hasPhoto, ...(tool.cloud === null ? {} : one.row.hands) });
 
   // The entries that were looked through and not answered yet, in the
   // sequence in which they are answered: their rows are read by their
@@ -294,7 +311,7 @@ export async function searchBySentence({ tool, key, body, sentence, tests, left 
   const waitingRow = new Map();
   let waiting = [];
   if (fields.words !== '' && fields.rest.length > 0) {
-    for (const row of await findEntries(tool.toolId, fields.rest.map((id) => Buffer.from(id, 'hex')))) waitingRow.set(toHex(row.entryId), row);
+    for (const row of await findEntries(tool.toolId, fields.rest.map((id) => Buffer.from(id, 'hex')), savedBy)) waitingRow.set(toHex(row.entryId), row);
     waiting = fields.rest.filter((id) => waitingRow.has(id));
   }
 
@@ -336,37 +353,37 @@ export async function searchBySentence({ tool, key, body, sentence, tests, left 
     words = Float32Array.from(read(numbered.numbers));
   }
 
-  // The tool's entries that have a photo, a thousand at a time. Of an
-  // entry that passes, only its id, the day and time its photo was taken
-  // and how close it is are kept. The id is kept as its hex text and not
-  // as the bytes that the database's library made of the row: those
-  // bytes share their piece of memory with the row's content and
-  // numbers, and keeping them would keep every page until the press has
-  // answered. How close: the sum of the 1,152 products of its numbers
-  // and the words' numbers.
+  // The entries to look through, out of the tool's readable copy. When
+  // the copy was deleted before they were read from it, because the tool
+  // was changed in that moment, it is made once more.
+  let photos = null;
+  while (photos === null) {
+    const opened = await openCopy({ tool, anopod, key, left });
+    if (opened.refusal) return opened.refusal;
+    const conditions = conditionsFor(opened.copy);
+    if (conditions.refusal) return conditions.refusal;
+    const { given } = conditions;
+    const days = fields.days === null ? '' : ` AND left(r.taken_at, 10) COLLATE "C" BETWEEN ${given.add(fields.days.first, 'text')} AND ${given.add(fields.days.last, 'text')}`;
+    photos = await readPhotosOfCopy({ values: given.values, where: `${conditions.where}${days}` });
+  }
+
+  // A time alone needs no more than that. With words, how close each one
+  // is: the sum of the 1,152 products of its numbers and the words'
+  // numbers. An entry that ended since the copy was read brings no
+  // numbers and is passed over.
   const order = [];
-  let last = null;
-  for (;;) {
-    const rows = await readPhotoEntries(tool.toolId, last, ROWS_AT_A_TIME);
-    for (const row of rows) {
-      const said = openContent(key, tool.toolId, row.entryId, row.content);
-      if (said === null) return refuse(409, WRONG_KEY);
-      const photo = photoIn(said);
-      if (photo === null || typeof photo.takenAt !== 'string') continue;
-      if (!tests.every((test) => test({ savedUs: row.savedUs, values: valuesIn(said) }))) continue;
-      const takenOn = photo.takenAt.slice(0, 10);
-      if (fields.days !== null && (takenOn < fields.days.first || takenOn > fields.days.last)) continue;
-      let closeness = 0;
-      if (words !== null) {
+  if (words === null) for (const one of photos) order.push({ id: toHex(one.entryId), takenAt: one.takenAt });
+  else {
+    for (let from = 0; from < photos.length; from += ROWS_AT_A_TIME) {
+      for (const row of await findNumbers(photos.slice(from, from + ROWS_AT_A_TIME).map((one) => one.entryId))) {
         const bytes = openNumbers(key, tool.toolId, row.entryId, row.numbers);
         if (bytes === null || bytes.length !== NUMBERS_BYTES) return refuse(409, WRONG_KEY);
         const numbers = read(bytes);
+        let closeness = 0;
         for (let index = 0; index < NUMBERS; index += 1) closeness += words[index] * numbers[index];
+        order.push({ id: toHex(row.entryId), closeness });
       }
-      order.push({ id: toHex(row.entryId), takenAt: photo.takenAt, closeness });
     }
-    if (rows.length < ROWS_AT_A_TIME) break;
-    last = { savedUs: rows.at(-1).savedUs, entryId: rows.at(-1).entryId };
   }
   // With words: the closest first. A time alone: the newest first, by
   // the day and time taken. Two entries that stand alike come in the
@@ -379,7 +396,7 @@ export async function searchBySentence({ tool, key, body, sentence, tests, left 
 
   // The candidates, read again by their ids and opened. One that was
   // deleted between the two reads is passed over.
-  const rowById = new Map((await findEntries(tool.toolId, candidates.map((one) => Buffer.from(one.id, 'hex')))).map((row) => [toHex(row.entryId), row]));
+  const rowById = new Map((await findEntries(tool.toolId, candidates.map((one) => Buffer.from(one.id, 'hex')), savedBy)).map((row) => [toHex(row.entryId), row]));
   const opened = [];
   for (const candidate of candidates) {
     const row = rowById.get(candidate.id);

@@ -10,6 +10,8 @@ import { SIZES, startClock } from '../keepers/keepers.service.js';
 import { decodeId, toHex } from '../util/ids.js';
 import { isObject } from '../util/is-object.js';
 import { ok, refuse } from '../util/result.js';
+import { TOOL_CHANGED, TOOL_GONE, keyRefusal, lockRefusal, seenThrough } from './anocloudtools.access.js';
+import { countChange, findNews } from './anocloudtools.queries.js';
 import { readRange } from './anotools.buckets.js';
 import { BUILD_MS, DOCUMENTS_OFF, PICTURE_NAME, buildDocument, documentsAreOn, isLayoutName } from './anotools.layouts.js';
 import { BUSINESS, BUSY, OFF, ONE_READ_MS, UNAVAILABLE, outOfTime, photoAad, photosAreOn } from './anotools.photos.js';
@@ -27,8 +29,9 @@ import {
   insertDocument,
   listDocuments,
   listPictures,
-  lockTool,
+  lockToWrite,
 } from './anotools.queries.js';
+import { whenFree } from './anotools.readable.js';
 import { WRONG_KEY, decimalsOf, handedOut, millionths, numberText, openContent, valueOf, valuesIn } from './anotools.values.js';
 
 /**
@@ -74,6 +77,15 @@ import { WRONG_KEY, decimalsOf, handedOut, millionths, numberText, openContent, 
  *
  * A photo is never copied into a document: the file of a photo belongs
  * to its entry and is deleted with it.
+ *
+ * In an anoCloudTool a document belongs to the tool, and the person who
+ * made it stands beside it. They can always open it. So can the owner, and
+ * everybody in the tool when a button that everybody may press lists all
+ * of its documents (seenThrough of anocloudtools.access.js). Whoever opens
+ * it is shown its entries, also ones that their own lists do not show, but
+ * never a field that is the owner's alone: its value and its sum are left
+ * out, and its place in the layout stays empty. Only the person who made
+ * it and the owner can delete it.
  *
  * The pod's wallet shows a document by filling its layout itself. For
  * the Word file, this server does what the wallet cannot hand to another
@@ -171,8 +183,10 @@ function decodeEntryIds(sent) {
 
 /**
  * A press of a button of the anoSkill make_document. `press` is
- * { anopod, tool, settings, key, body }: the caller, the tool, the
- * settings of the button's row, the tool's key, and the press's body.
+ * { anopod, tool, settings, savedBy, key, body, left }: the caller, the
+ * tool, the settings of the button's row, whose entries can go into the
+ * document (null for everybody's), the tool's key, the press's body, and
+ * the press's clock.
  * Of the row's settings a document takes:
  *
  *   layout      the name of the layout that the button's documents are
@@ -196,11 +210,12 @@ function decodeEntryIds(sent) {
  *   layout      the name that the member picked in the form's list of
  *               layouts; absent or null when the form holds none
  *
- * 201 { documentId, savedAt } when the document is saved; 200
- * { documentId, savedAt } when this tool has a document with that id
- * already, which is how a press that was sent a second time is
- * answered: the document is made once. The refusals, in the order of the
- * checks:
+ * 201 { documentId, savedAt } when the document is saved, in an
+ * anoCloudTool with the two numbers of that change, `change` and
+ * `before` (countChange); 200 { documentId, savedAt } when the caller
+ * has made a document with that id in this tool already, which is how a
+ * press that was sent a second time is answered: the document is made
+ * once. The refusals, in the order of the checks:
  *
  *   400 invalid documentId
  *   400 invalid boxes         no object of texts under boxes' names, or
@@ -213,17 +228,24 @@ function decodeEntryIds(sent) {
  *                             twice
  *   400 invalid layout        the picked name is no layout's name
  *   404 tool not found        the tool was deleted while the press was
- *                             on its way
- *   409 document id taken     another tool has a document with that id
+ *                             on its way, or the caller was taken out of
+ *                             the anoCloudTool
+ *   409 tool changed          a change of the anoCloudTool was kept while
+ *                             the press was on its way
+ *   409 document id taken     another tool, or another person in the same
+ *                             anoCloudTool, has a document with that id
  *   409 too many documents    the tool has ANOTOOLS_DOCUMENTS_PER_TOOL
  *                             documents that have not ended
  *   404 layout not found      the tool has no layout of the name that
  *                             came, or of the row's name
  *   404 entry not found       one of the ids names no entry of this tool
- *                             that has not ended
+ *                             that has not ended, or one that the press
+ *                             does not work on
  *   409 wrong tool key        for a row whose documents stay as they
  *                             were made: an entry does not open with the
  *                             key
+ *   503 anotools unavailable  in an anoCloudTool: other presses held the
+ *                             tool's row until this one's time was over
  *
  * The document is written in one transaction, with the tool's row
  * locked: whether the tool is still there, the id and the count are
@@ -233,15 +255,17 @@ function decodeEntryIds(sent) {
  * one that the row names, and the document gets its own copy of it. For
  * a row whose documents stay as they were made, each entry is opened
  * with the tool's key, and its values and the moment of its save go
- * into the document. In the same transaction, for a row that does not
- * keep its form, the typed words of the row's form and of the row's
- * list are deleted (anotools.typed.js), so that they cannot come back
- * after the document is made.
+ * into the document, also a value of a field that the caller may not
+ * see: what a reader is shown is picked when the document is read. In
+ * the same transaction, for a row that does not keep its form, the
+ * typed words of the row's form and of the row's list are deleted
+ * (anotools.typed.js), so that they cannot come back after the document
+ * is made.
  *
  * A document of a tool that keeps one year gets its end one year after
  * the save; a document of a tool with no end gets none.
  */
-export async function makeDocument({ anopod, tool, settings, key, body }) {
+export async function makeDocument({ anopod, tool, settings, savedBy, key, body, left }) {
   const documentId = decodeId(body.documentId);
   if (documentId === null) return refuse(400, 'invalid documentId');
   const boxes = readBoxes(body.boxes);
@@ -257,11 +281,12 @@ export async function makeDocument({ anopod, tool, settings, key, body }) {
   const stays = settings.stays === true;
 
   try {
-    return await withTransaction(async (client) => {
-      if (!(await lockTool(client, tool.toolId))) return refuse(404, 'tool not found');
-      // A document with this id: this tool's own is the same press sent again, another tool's is a refusal.
+    const write = async (client) => {
+      const stopped = lockRefusal(await lockToWrite(client, tool, anopod.anopodId));
+      if (stopped !== null) return stopped;
+      // A document with this id: the caller's own in this tool is the same press sent again, any other is a refusal.
       const holder = await findDocumentHolder(documentId, client);
-      if (holder !== null) return holder.toolId.equals(tool.toolId) ? ok(200, { documentId: toHex(documentId), savedAt: holder.savedAt.toISOString() }) : refuse(409, ID_TAKEN);
+      if (holder !== null) return holder.toolId.equals(tool.toolId) && holder.anopodId.equals(anopod.anopodId) ? ok(200, { documentId: toHex(documentId), savedAt: holder.savedAt.toISOString() }) : refuse(409, ID_TAKEN);
       if ((await countDocuments(tool.toolId, client)) >= env.anotools.documentsPerTool) return refuse(409, 'too many documents');
       const layout = layoutName === null ? null : await findLayout(tool.toolId, layoutName, client);
       if (layout === null) return refuse(404, 'layout not found');
@@ -269,7 +294,7 @@ export async function makeDocument({ anopod, tool, settings, key, body }) {
       // The entries. A document that stays as it was made takes their values and the moments of their saves along.
       const said = { boxes, list: typeof settings.list === 'string' ? settings.list : null, entryIds: entryIds.map(toHex), layout, stays };
       if (stays) {
-        const rowById = new Map((await findEntries(tool.toolId, entryIds, client)).map((row) => [toHex(row.entryId), row]));
+        const rowById = new Map((await findEntries(tool.toolId, entryIds, savedBy, client)).map((row) => [toHex(row.entryId), row]));
         if (rowById.size !== entryIds.length) return refuse(404, 'entry not found');
         said.entries = [];
         for (const entryId of entryIds) {
@@ -278,7 +303,7 @@ export async function makeDocument({ anopod, tool, settings, key, body }) {
           if (entry === null) return refuse(409, WRONG_KEY);
           said.entries.push({ values: valuesIn(entry), savedAt: row.savedAt.toISOString() });
         }
-      } else if ((await countLiveEntries(tool.toolId, entryIds, client)) !== entryIds.length) return refuse(404, 'entry not found');
+      } else if ((await countLiveEntries(tool.toolId, entryIds, savedBy, client)) !== entryIds.length) return refuse(404, 'entry not found');
 
       const savedAt = await insertDocument(client, {
         documentId,
@@ -289,11 +314,13 @@ export async function makeDocument({ anopod, tool, settings, key, body }) {
         endsAfterOneYear: tool.keeps === 'one_year',
       });
       if (settings.keeps_form !== true) {
-        if (typeof settings.form === 'string') await deleteTyped(tool.toolId, 'form', settings.form, client);
-        if (typeof settings.list === 'string') await deleteTyped(tool.toolId, 'list', settings.list, client);
+        if (typeof settings.form === 'string') await deleteTyped(tool.toolId, anopod.anopodId, 'form', settings.form, client);
+        if (typeof settings.list === 'string') await deleteTyped(tool.toolId, anopod.anopodId, 'list', settings.list, client);
       }
-      return ok(201, { documentId: toHex(documentId), savedAt: savedAt.toISOString() });
-    });
+      const numbers = tool.cloud === null ? {} : await countChange(client, tool.toolId, 'documents', [anopod.anopodId], anopod.anopodId);
+      return ok(201, { documentId: toHex(documentId), savedAt: savedAt.toISOString(), ...numbers });
+    };
+    return await whenFree(() => withTransaction(write), left);
   } catch (err) {
     // Documents of one tool are written one after the other, so an id
     // that turns up between the look and the write was written by
@@ -304,29 +331,41 @@ export async function makeDocument({ anopod, tool, settings, key, body }) {
 }
 
 /**
- * A press of a button of the anoSkill list_documents. `press` is { tool,
- * key, body }: the tool, the tool's key, and the press's body, of which
- * this anoSkill takes { offset }: where the page begins among the tool's
- * documents, 0 for the newest 30, 30 for the next, and so on.
+ * A press of a button of the anoSkill list_documents. `press` is {
+ * anopod, tool, savedBy, key, body }: the caller, the tool, whose
+ * documents the press lists (null for everybody's), the tool's key, and
+ * the press's body, of which this anoSkill takes { offset }: where the
+ * page begins among the tool's documents, 0 for the newest 30, 30 for
+ * the next, and so on.
  *
  * 200 { documents, more }: the tool's documents that have not ended, the
  * newest first, 30 at the most, each { documentId, title, savedAt }, the
  * title opened with the tool's key; and whether documents are left after
- * this page. The refusals, in the order of the checks: 400 invalid
- * offset for no whole number from 0 on; 409 wrong tool key when a title
- * does not open with the key.
+ * this page. In an anoCloudTool each document also has `savedBy`, the
+ * username of whoever made it, and the answer `lastChange`, the number of
+ * the last change of a document that the caller can see. That number is
+ * read before the documents: a document that is made between the two reads
+ * is told as news once more than it has to be, and never once too few.
+ * The refusals, in the order of the checks: 400 invalid offset for no
+ * whole number from 0 on; in an anoCloudTool 404 tool not found when the
+ * caller was taken out of it while the press was on its way, and 409 tool
+ * changed when a change of it was kept meanwhile; 409 wrong tool key when
+ * a title does not open with the key.
  */
-export async function listDocumentsOf({ tool, key, body }) {
+export async function listDocumentsOf({ anopod, tool, savedBy, key, body }) {
   const { offset } = body;
   if (!Number.isSafeInteger(offset) || offset < 0) return refuse(400, 'invalid offset');
-  const rows = await listDocuments(tool.toolId, offset, PAGE + 1);
+  const news = tool.cloud === null ? null : await findNews(tool.toolId, anopod.anopodId);
+  if (tool.cloud !== null && news === null) return refuse(404, TOOL_GONE);
+  if (news !== null && news.toolChanges !== tool.cloud.toolChanges) return refuse(409, TOOL_CHANGED);
+  const rows = await listDocuments(tool.toolId, offset, PAGE + 1, savedBy);
   const documents = [];
   for (const row of rows.slice(0, PAGE)) {
     const title = unseal(key, TITLE, tool.toolId, row.documentId, row.title);
     if (title === null) return refuse(409, WRONG_KEY);
-    documents.push({ documentId: toHex(row.documentId), title, savedAt: row.savedAt.toISOString() });
+    documents.push({ documentId: toHex(row.documentId), title, savedAt: row.savedAt.toISOString(), ...(tool.cloud === null ? {} : { savedBy: row.savedBy }) });
   }
-  return ok(200, { documents, more: rows.length > PAGE });
+  return ok(200, { documents, more: rows.length > PAGE, ...(news === null ? {} : { lastChange: news.documentsChange }) });
 }
 
 /** What a document says, out of the JSON text of its content: the object, or null when the text is not in the form in which makeDocument writes one. */
@@ -345,7 +384,7 @@ function saidOf(text) {
   return said;
 }
 
-/** The sum of each field of the kind number over these entries, each { values }: { <the field's name>: <the sum> }, a number as text with as many digits after the point as the entry with the most. Amounts are added as whole millionths, never as floating numbers, as a find adds them. */
+/** The sum of each field of the kind number over these entries, each { values }: { <the field's name>: <the sum> }, a number as text with as many digits after the point as the entry with the most. Amounts are added as whole millionths, never as floating numbers, so the sum is the one that PostgreSQL makes for a list of the same entries. */
 function sumsOf(fields, entries) {
   const sums = {};
   for (const field of fields) {
@@ -363,33 +402,21 @@ function sumsOf(fields, entries) {
   return sums;
 }
 
+/** Whose documents the caller may open: null for everybody's, which is so in an ordinary anoTool, for the owner of an anoCloudTool, and for everybody in one whose list shows all documents; or the id of the caller's pod for the ones that it made. */
+function opensDocumentsOf(anopod, tool) {
+  return seenThrough(tool.buttons, tool.cloud).documents ? null : anopod.anopodId;
+}
+
 /**
- * Reads one document of the tool and opens it with the tool's key:
- * { document }, or { refusal }.
- *
- * `document` is { title, savedAt, endsAt, stays, boxes, list, layout,
- * entries, sums }: the title; the moments of the save and of the end, as
- * Dates, the end null for a document that has none; whether it stays as
- * it was made; the boxes' texts; the name of its list, or null; the
- * layout that it is shown with, { name, html, css }; its entries in the
- * document's order, each { entryId, savedAt, values, file }, with the
- * id as a Buffer, the moment of the entry's save as text, the entry's
- * values by the names of the tool's fields, and where its photo lies,
- * { fileName, sizeBytes }, or null for an entry that has no photo or is
- * no longer there; and the sum of each number field of the tool over
- * those entries.
- *
- * Which layout, which values and which entries those are follows the
- * document's own setting, as the head of this file says.
- *
- * The refusals: 404 document not found when the id names no document of
- * this tool that has not ended; 409 wrong tool key when the document or
- * one of its entries does not open with the key; 503 anotools
- * unavailable, after one line in the log, when what the document says
- * is not in its form.
+ * The row of one document of the tool that the caller may open, with its
+ * title and what it says, opened with the tool's key: { row, title, said },
+ * or { refusal }: 404 document not found when the id names no document of
+ * this tool that has not ended and that the caller may open; 409 wrong
+ * tool key when it does not open with the key; 503 anotools unavailable,
+ * after one line in the log, when what it says is not in its form.
  */
-async function readDocument(tool, documentId, key) {
-  const row = await findDocument(tool.toolId, documentId);
+async function openDocument(anopod, tool, documentId, key) {
+  const row = await findDocument(tool.toolId, documentId, opensDocumentsOf(anopod, tool));
   if (row === null) return { refusal: refuse(404, 'document not found') };
   const title = unseal(key, TITLE, tool.toolId, documentId, row.title);
   const text = title === null ? null : unseal(key, CONTENT, tool.toolId, documentId, row.content);
@@ -399,10 +426,68 @@ async function readDocument(tool, documentId, key) {
     console.log('anotools: a document does not say its content in its form');
     return { refusal: refuse(503, UNAVAILABLE) };
   }
+  return { row, title, said };
+}
+
+/**
+ * Where the photos of one document of an anoCloudTool lie, for somebody
+ * who is not its owner: { files }, those of the entries `entryIds` that
+ * are in the document, as findEntryFiles of anotools.queries.js returns
+ * them, or { refusal }. `request` is the body of /get-anotool-photos or
+ * /get-anotool-photo-heads, which carries the document's id and the tool's
+ * key: which entries are in a document stands encrypted in its row. The
+ * refusals: 400 invalid documentId; 400 invalid toolKey; 409 wrong tool
+ * key; and those of openDocument. The key's bytes are written over with
+ * zeros.
+ */
+export async function photosOfDocument(anopod, tool, entryIds, request) {
+  const documentId = decodeId(request.documentId);
+  if (documentId === null) return { refusal: refuse(400, 'invalid documentId') };
+  const key = decodeBytes(request.toolKey, [TOOL_KEY_BYTES]);
+  if (key === null) return { refusal: refuse(400, 'invalid toolKey') };
+  try {
+    const refusal = keyRefusal(key, tool.cloud);
+    if (refusal !== null) return { refusal };
+    const opened = await openDocument(anopod, tool, documentId, key);
+    if (opened.refusal) return { refusal: opened.refusal };
+    const inDocument = new Set(opened.said.entryIds.map((id) => toHex(decodeId(id))));
+    return { files: await findEntryFiles(tool.toolId, entryIds.filter((entryId) => inDocument.has(toHex(entryId))), null) };
+  } finally {
+    key.fill(0);
+  }
+}
+
+/**
+ * Reads one document of the tool and opens it with the tool's key:
+ * { document }, or { refusal }.
+ *
+ * `document` is { title, savedBy, savedAt, endsAt, stays, boxes, list,
+ * layout, entries, sums }: the title; the username of whoever made it;
+ * the moments of the save and of the end, as Dates, the end null for a
+ * document that has none; whether it stays as it was made; the boxes'
+ * texts; the name of its list, or null; the layout that it is shown
+ * with, { name, html, css }; its entries in the document's order, each
+ * { entryId, savedAt, values, file }, with the id as a Buffer, the
+ * moment of the entry's save as text, the entry's values by the names
+ * of the tool's fields, and where its photo lies,
+ * { fileName, sizeBytes }, or null for an entry that has no photo or is
+ * no longer there; and the sum of each number field of the tool over
+ * those entries. The fields are the ones that the caller may see.
+ *
+ * Which layout, which values and which entries those are follows the
+ * document's own setting, as the head of this file says.
+ *
+ * The refusals are those of openDocument, and 409 wrong tool key also
+ * when one of its entries does not open with the key.
+ */
+async function readDocument(anopod, tool, documentId, key) {
+  const opened = await openDocument(anopod, tool, documentId, key);
+  if (opened.refusal) return { refusal: opened.refusal };
+  const { row, title, said } = opened;
 
   const entryIds = said.entryIds.map(decodeId);
   // Where the photos lie: of the document's entries that have not ended and have one.
-  const fileById = new Map((await findEntryFiles(tool.toolId, entryIds)).map((file) => [toHex(file.entryId), { fileName: file.fileName, sizeBytes: file.sizeBytes }]));
+  const fileById = new Map((await findEntryFiles(tool.toolId, entryIds, null)).map((file) => [toHex(file.entryId), { fileName: file.fileName, sizeBytes: file.sizeBytes }]));
   const entries = [];
   let { layout } = said;
   if (said.stays) {
@@ -411,18 +496,19 @@ async function readDocument(tool, documentId, key) {
     }
   } else {
     layout = (await findLayout(tool.toolId, said.layout.name)) ?? said.layout;
-    const rowById = new Map((await findEntries(tool.toolId, entryIds)).map((one) => [toHex(one.entryId), one]));
+    const rowById = new Map((await findEntries(tool.toolId, entryIds, null)).map((one) => [toHex(one.entryId), one]));
     for (const entryId of entryIds) {
       const entry = rowById.get(toHex(entryId));
       if (entry === undefined) continue;
-      const opened = openContent(key, tool.toolId, entryId, entry.content);
-      if (opened === null) return { refusal: refuse(409, WRONG_KEY) };
-      entries.push({ entryId, savedAt: entry.savedAt.toISOString(), values: handedOut(tool.fields, valuesIn(opened)), file: fileById.get(toHex(entryId)) ?? null });
+      const says = openContent(key, tool.toolId, entryId, entry.content);
+      if (says === null) return { refusal: refuse(409, WRONG_KEY) };
+      entries.push({ entryId, savedAt: entry.savedAt.toISOString(), values: handedOut(tool.fields, valuesIn(says)), file: fileById.get(toHex(entryId)) ?? null });
     }
   }
   return {
     document: {
       title,
+      savedBy: row.savedBy,
       savedAt: row.savedAt,
       endsAt: row.endsAt,
       stays: said.stays,
@@ -437,7 +523,7 @@ async function readDocument(tool, documentId, key) {
 
 /**
  * POST /get-anotool-document (setup). Body { toolId, documentId,
- * toolKey }: a tool of the caller's own, a document of that tool, and
+ * toolKey }: a tool that the caller uses, a document of that tool, and
  * the tool's key, 32 bytes as 64 hex characters.
  *
  * 200 { documentId, title, savedAt, endsAt, stays, boxes, list, layout,
@@ -458,10 +544,13 @@ async function readDocument(tool, documentId, key) {
  *   sums             for every field of the kind number, its sum over
  *                    those entries, a number as text
  *   count            how many entries those are
+ *   savedBy          in an anoCloudTool, the username of whoever made the
+ *                    document
  *
  * The refusals, in the order of the checks: 403 not for a business pod;
  * 400 invalid toolId; 400 invalid documentId; 400 invalid toolKey; 404
- * tool not found; and those of readDocument: 404 document not found,
+ * tool not found; 409 wrong tool key, for a key that is not the
+ * anoCloudTool's; and those of readDocument: 404 document not found,
  * 409 wrong tool key. The key's bytes are written over with zeros when
  * the request is answered.
  */
@@ -475,8 +564,10 @@ export async function getDocument(anopod, body) {
   if (key === null) return refuse(400, 'invalid toolKey');
   try {
     const tool = await findToolForPress(anopod.anopodId, toolId);
-    if (tool === null) return refuse(404, 'tool not found');
-    const read = await readDocument(tool, documentId, key);
+    if (tool === null) return refuse(404, TOOL_GONE);
+    const wrongKey = keyRefusal(key, tool.cloud);
+    if (wrongKey !== null) return wrongKey;
+    const read = await readDocument(anopod, tool, documentId, key);
     if (read.refusal) return read.refusal;
     const { document } = read;
     return ok(200, {
@@ -491,6 +582,7 @@ export async function getDocument(anopod, body) {
       entries: document.entries.map((entry) => ({ entryId: toHex(entry.entryId), savedAt: entry.savedAt, values: entry.values, photo: entry.file !== null })),
       sums: document.sums,
       count: document.entries.length,
+      ...(tool.cloud === null ? {} : { savedBy: document.savedBy }),
     });
   } finally {
     key.fill(0);
@@ -584,7 +676,7 @@ function readPictureKeys(sent, handed) {
  * POST /download-anotool-document (setup). Body { toolId, documentId,
  * toolKey, photoKeys, pictureKeys, timeZone, language }:
  *
- *   toolId, documentId  a tool of the caller's own, and a document of it
+ *   toolId, documentId  a tool that the caller uses, and a document of it
  *   toolKey             the tool's key, 32 bytes as 64 hex characters
  *   photoKeys           for each entry of the document that has a
  *                       photo: { entryId, key }, the entry's id and the
@@ -632,6 +724,7 @@ function readPictureKeys(sent, handed) {
  *                             knows
  *   400 invalid language      neither en nor th
  *   404 tool not found
+ *   409 wrong tool key        the key is not the anoCloudTool's
  *   404 document not found | 409 wrong tool key
  *                             as readDocument has them
  *   503 photos are off        the document has a photo or a picture to
@@ -672,8 +765,10 @@ export async function downloadDocument(anopod, body) {
     const tag = Object.hasOwn(LANGUAGE_TAGS, body.language) ? LANGUAGE_TAGS[body.language] : null;
     if (tag === null) return refuse(400, 'invalid language');
     const tool = await findToolForPress(anopod.anopodId, toolId);
-    if (tool === null) return refuse(404, 'tool not found');
-    const read = await readDocument(tool, documentId, key);
+    if (tool === null) return refuse(404, TOOL_GONE);
+    const wrongKey = keyRefusal(key, tool.cloud);
+    if (wrongKey !== null) return wrongKey;
+    const read = await readDocument(anopod, tool, documentId, key);
     if (read.refusal) return read.refusal;
     const { document } = read;
 
@@ -730,15 +825,23 @@ export async function downloadDocument(anopod, body) {
 
 /**
  * POST /delete-anotool-document (setup). Body { toolId, documentId }: a
- * tool of the caller's own, and a document of that tool. 200
+ * tool that the caller uses, and a document of that tool. 200
  * { documentId } when the document's row is deleted. The document's
  * entries and their photos stay. The request carries no tool's key:
- * nothing of the document is opened.
+ * nothing of the document is opened. In an anoCloudTool the person who
+ * made the document can delete it, and the owner. The delete gets a number
+ * there, under the lock of the tool's row, and the answer has `change` and
+ * `before` (countChange).
  *
  * The refusals, in the order of the checks: 403 not for a business pod;
  * 400 invalid toolId; 400 invalid documentId; 404 tool not found; 404
  * document not found for an id that names no document of this tool that
- * has not ended.
+ * has not ended, or one that the caller may not open; 403 not your
+ * document, for one in an anoCloudTool that somebody else made. In an
+ * anoCloudTool also 409 tool changed when a change of it was kept while
+ * the request was on its way, and 503 anotools unavailable when other
+ * requests held the tool's row for WRITE_WAIT_MS (whenFree of
+ * anotools.readable.js).
  */
 export async function removeDocument(anopod, body) {
   if (anopod.business) return refuse(403, BUSINESS);
@@ -746,7 +849,18 @@ export async function removeDocument(anopod, body) {
   if (toolId === null) return refuse(400, 'invalid toolId');
   const documentId = decodeId(body.documentId);
   if (documentId === null) return refuse(400, 'invalid documentId');
-  if ((await findToolForPress(anopod.anopodId, toolId)) === null) return refuse(404, 'tool not found');
-  if (!(await deleteDocument(toolId, documentId))) return refuse(404, 'document not found');
-  return ok(200, { documentId: toHex(documentId) });
+  const tool = await findToolForPress(anopod.anopodId, toolId);
+  if (tool === null) return refuse(404, TOOL_GONE);
+  if (tool.cloud === null) return (await deleteDocument(toolId, documentId)) ? ok(200, { documentId: toHex(documentId) }) : refuse(404, 'document not found');
+  const mayOpen = opensDocumentsOf(anopod, tool);
+  const write = async (client) => {
+    const stopped = lockRefusal(await lockToWrite(client, tool, anopod.anopodId));
+    if (stopped !== null) return stopped;
+    const document = await findDocument(toolId, documentId, mayOpen, client);
+    if (document === null) return refuse(404, 'document not found');
+    if (!tool.cloud.mine && !document.anopodId.equals(anopod.anopodId)) return refuse(403, 'not your document');
+    await deleteDocument(toolId, documentId, client);
+    return ok(200, { documentId: toHex(documentId), ...(await countChange(client, toolId, 'documents', [document.anopodId], anopod.anopodId)) });
+  };
+  return whenFree(() => withTransaction(write));
 }

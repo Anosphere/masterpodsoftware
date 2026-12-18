@@ -25,7 +25,7 @@ export async function checkUsernameHandler(req, res) {
 
 /** POST /check-anopod-status */
 export async function checkAnopodStatus(req, res) {
-  answer(res, await status(req.anopod));
+  answer(res, await status(req.anopod, req.body));
 }
 
 /** POST /get-anopod-profile */

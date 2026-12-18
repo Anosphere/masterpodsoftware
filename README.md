@@ -13,7 +13,7 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | A pod's username, first and last name, selfie, and whether it is vouched or can vouch | in the clear | every pod with a session |
 | A pod's id for its username, its session public keys, the credential ids of its passkeys | in the clear | anybody who asks, with no login; the credential ids to whoever knows the pod's id |
 | A pod's chat public keys | in the clear | every pod that has finished its setup |
-| A pod's notifications: what kind each is, what it is about, whether it is read | in the clear | the pod itself |
+| A pod's notifications: what kind each is, what it is about, whether it is read, and for an anoCloudTool a username and the tool's title | in the clear | the pod itself |
 | An open request to a seed to vouch: who asks whom | in the clear | the seed that is asked, with the requester's profile |
 | A pod's key blobs, its identity blob, its chat key blob, each account's key blobs, an added passkey's locked copies | ciphertext that the server cannot open | the pod itself |
 | The images and the texts of the two security buckets | ciphertext that the server cannot open | the pod itself; a moderator or an attestor on a case of the pod, who gets the bucket's key from the keyholders |
@@ -35,21 +35,22 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | A pod's wallet settings and its memory file for Joy | ciphertext that the server cannot open | the pod itself |
 | A message to Joy: the conversation, the opened memory file, a picture sent with it | they pass through in the clear and are stored nowhere | Anthropic or OpenAI, whichever answers; the description of a picture that Joy has made goes to OpenAI; OpenAI also gets a hash of the pod's id with each request |
 | Joy's three files and her shared memory | in the clear, the same for every member | the company that answers |
-| How many messages, tokens, web searches and pictures a pod used with Joy on a day | in the clear, with no text and no picture | nobody |
+| How many messages, tokens, web searches and pictures a pod used with Joy in her own chat on a day | in the clear, with no text and no picture | nobody |
 | A keeper's photo | the photo's file arrives in the clear, as bytes, with the notes that a camera wrote into it; the redraw server draws the three kept sizes from it, which carry none of those notes and which this server then encrypts to the pod's own key; the encrypted file lies at Cloudflare and at Google, and this server keeps no photo and nothing of the file that came. A request as JSON, with three drawings in the place of the file, is taken too, and its drawings are drawn again | the redraw server, which gets the file, and the AI server, which gets the picture of 720 pixels, and which keep nothing; the two companies hold the file, which only the pod opens; the pod itself |
 | What a keeper's row holds: the member's tags, the day and time the photo was taken, the place, the model's tags and text about the photo, and SigLIP 2's numbers | in the clear | the day and the tags to the pod itself; the place, the model's words and the numbers to nobody; at a search the tags and the model's words go to the AI server |
 | A search of a pod's keepers: the sentence that was typed | it passes through in the clear and is stored nowhere | Anthropic, with the pod's own tags and the phone's date; the AI server gets the English words, or the sentence as it was typed |
 | An anoTool, a small app of a member's own: its title, icon, page, fields and buttons with their instructions | in the clear | the pod itself; with each question that a button asks a model, Anthropic or OpenAI gets that button's instruction and, of the fields that its answer fills, the names, labels, kinds and choices |
 | A tool's script: the JavaScript that Joy writes for a tool when the parts of its page cannot do what the member asked for | in the clear, as a tool's page; this server never runs it | the tool's own pod; OpenAI, when Joy writes the tool or reads it |
 | What an entry of a tool says | it arrives in the clear, in a press that carries the tool's key; this server encrypts it with that key and writes ciphertext, which it cannot open without the key | the pod itself: this server opens it during a press that carries the key |
+| What the entries of a tool say while the tool is in use, with the day and time of their photos | in the clear, in a table of their own from which PostgreSQL makes the tool's lists, until about five minutes after the tool was last used; no backup holds that table, and on the other database servers it is empty; bytes of a deleted copy can stay on the leading server's disk for longer | the pod itself |
 | A tool's key | it arrives in a signed press, is used in memory for that press and is written nowhere | nobody |
-| Which tool and which pod an entry belongs to, when it was saved and when it ends | in the clear | nobody |
-| The photo of a tool's entry | it arrives in the clear in a press, as bytes: the photo's file for a tool that keeps the full photo, and for every other tool the one drawing of 720 pixels that the wallet sends (this server takes any JPEG, PNG or WebP file within a photo's limits there); the redraw server draws the two or three kept sizes from it, which this server then encrypts to the pod's own key; the encrypted file lies at Cloudflare and at Google, and this server keeps no photo. A press as JSON, with the sizes as drawings, is taken too, and its drawings are drawn again | the redraw server and the AI server, which keep nothing; the two companies hold the file, which only the pod's wallet can open; the pod itself |
-| The day and the place of a tool's photo, the model's tags and text about it, and SigLIP 2's numbers | ciphertext under the tool's key, in the entry's row | at a search by a sentence, the model's words and the entry's tags and choices go to the AI server; nothing else to anybody |
+| Which tool and which pod an entry belongs to, when it was saved and when it ends | in the clear | nobody; who saved an entry of an anoCloudTool and when, to the pods that are handed the entry |
+| The photo of a tool's entry | it arrives in the clear in a press, as bytes: the photo's file for a tool that keeps the full photo, and for every other tool the one drawing of 720 pixels that the wallet sends (this server takes any JPEG, PNG or WebP file within a photo's limits there); the redraw server draws the two or three kept sizes from it, which this server then encrypts to the pod's own key, or in an anoCloudTool to the tool's; the encrypted file lies at Cloudflare and at Google, and this server keeps no photo. A press as JSON, with the sizes as drawings, is taken too, and its drawings are drawn again | the redraw server and the AI server, which keep nothing; the two companies hold the file, which only the pod's wallet can open; the pod itself |
+| The day and the place of a tool's photo, the model's tags and text about it, and SigLIP 2's numbers | ciphertext under the tool's key, in the entry's row; the day and time also in the clear while the tool is in use, as told above | at a search by a sentence, the model's words and the entry's tags and choices go to the AI server; nothing else to anybody |
 | A search of a tool's photos by a sentence | it passes through in the clear and is stored nowhere | Anthropic, with the phone's date and nothing that the tool saved; the AI server gets the English words, or the sentence as it was typed |
 | The keys of the sizes of a tool's photo, at "Make it a keeper" | they arrive in a signed press, open that photo's sizes in memory and are written nowhere | nobody |
 | A keeper that was made from a tool's photo | as every keeper: the photo encrypted to the pod's own key, and its row in the clear, with the day, the place, the model's words and the numbers | as every keeper |
-| Which pod saved a photo into a tool, and when; which file belongs to which entry, and how long its sizes are | in the clear | nobody |
+| Which pod saved a photo into a tool, and when; which file belongs to which entry, and how long its sizes are | in the clear | nobody; who saved the entry of an anoCloudTool as told above |
 | A question that a tool's button asks a model: the text of the tool's boxes, a photo that was just picked, and the model's answer | they pass through in the clear and are stored nowhere | Anthropic or OpenAI, by the button's row; OpenAI also gets a hash of the pod's id |
 | A saved photo of a tool, at a question about it | its 720-pixel size is opened in memory with a key that the wallet hands over, and written nowhere | Anthropic or OpenAI, by the button's row |
 | The key of the 720-pixel size of a tool's photo, at a question | it arrives in a signed press, is used in memory for that press and is written nowhere | nobody |
@@ -58,10 +59,18 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | A description of a new layout, with the tool's title, the names, labels and kinds of its fields, and the names of its boxes, lists and pictures | they pass through in the clear and are stored nowhere | OpenAI, which also gets a hash of the pod's id; the AI server gets those names, and the fields' kinds, with the layout that it checks |
 | What a document says: its title, the boxes' texts, which entries go with it, its copy of the layout, and for a document that stays as it was made its entries' values | it arrives in the clear, in a press that carries the tool's key; this server encrypts it with that key and writes ciphertext | the pod itself; the AI server, during a download, in the clear |
 | A document's entries, their photos and a tool's own pictures, at a download | the entries' values are opened with the tool's key and the 720-pixel sizes with keys that the wallet hands over, in memory, and written nowhere | the AI server, which builds them into the Word file and keeps nothing; the pod itself, inside the file |
-| A picture of a tool's own, at its upload | it arrives in the clear, as bytes: the wallet sends one drawing of 720 pixels, and this server takes any JPEG, PNG or WebP file within a photo's limits; the redraw server draws the two kept sizes from it, and they are encrypted by this server to the pod's own key; the encrypted file lies at Cloudflare and at Google | the redraw server, which keeps nothing; the two companies hold the file |
-| Which tool and which pod a document, a picture and a row of typed words belong to, their moments, a picture's name and file, and a typed row's form name and length | in the clear | nobody |
+| A picture of a tool's own, at its upload | it arrives in the clear, as bytes: the wallet sends one drawing of 720 pixels, and this server takes any JPEG, PNG or WebP file within a photo's limits; the redraw server draws the two kept sizes from it, and they are encrypted by this server to the pod's own key, or in an anoCloudTool to the tool's; the encrypted file lies at Cloudflare and at Google | the redraw server, and for an anoCloudTool the AI server, which judges the picture, and which keep nothing; the two companies hold the file |
+| Which tool and which pod a document, a picture and a row of typed words belong to, their moments, a picture's name and file, and a typed row's form name and length | in the clear | nobody; who made a document of an anoCloudTool and when, to the pods that may open it |
 | Typed words: what stands in a form of a tool's page, or which entries of a list are ticked, before a button is pressed | bytes that the wallet encrypted with a key that this server is never handed | the pod itself |
+| An anoCloudTool, an anoTool that several members use together: all that the rows above tell of an anoTool | as those rows say | where a row above says the pod itself, the pods that are in the tool, its owner's and those of the people who accepted an invitation: the script to whoever agreed to it, the entries, photos and documents as far as the tool's settings let each of them see them, and the typed words to the pod that typed them |
+| The secret of an anoCloudTool, encrypted for each person in it and for each who is invited: every key of the tool comes out of it | ciphertext that the server cannot open | the pod that the copy is encrypted for, once it is in the tool |
+| The public key to which an anoCloudTool's photos are encrypted, and the SHA-256 of the key of its entries | in the clear | nobody |
+| What a person who is invited to an anoCloudTool is told before they answer: its title, icon and colour, whose it is, whether it has a script, and whether it sends texts or photos to an AI company | in the clear | the pod that is invited; in its notification the title and the username stay, also when it does not accept or is removed later |
+| Who is in an anoCloudTool and since when, and who is invited | in the clear | who is in it and since when to everybody in it; who is invited to its owner |
+| Whether a person in an anoCloudTool agreed to its script and to its questions to an AI company | in the clear | nobody |
+| Who changed an entry of an anoCloudTool last, and when | in the clear | the pods that are handed the entry |
 | A message in the tool maker, where a member has Joy make or change a tool: the chat's words and the member's memory file | they pass through in the clear and are stored nowhere | OpenAI, which also gets a hash of the pod's id |
+| How many messages a pod sent in the tool maker on a day, and how many tokens OpenAI counted for them | in the clear, with no text | nobody |
 | A draft, a tool that Joy made and that its member has not kept yet: its title, page, fields, buttons with their instructions, and layouts | in the clear, as every tool | the pod itself; OpenAI, when Joy reads it or hands it over; the AI server gets the layouts for their check, with the names of the tool's boxes, lists, fields and pictures |
 | A kept tool, when its member has Joy change it | in the clear | OpenAI, when Joy reads it |
 | How many entries and documents a tool holds | counted from rows that are in the clear | OpenAI, with the tool that Joy reads |
@@ -406,20 +415,26 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 
 | Route | Level | What it does |
 | --- | --- | --- |
-| `/list-anotools` | setup | The caller's kept anoTools in the order in which they were made, each with its id, title, icon and colour; a draft is left out. |
-| `/get-anotool` | setup | One anoTool of the caller's, whole: title, icon, colour, two settings, fields, buttons, page and script; beside it its layouts' names, typed words and a photo's limits. |
-| `/press-anotool-button` | setup | One press of a button of the caller's tool, which runs the button's anoSkill: on entries, a keeper, a document, a layout, a picture, or a question to a model. |
-| `/get-anotool-photos` | setup | One size of the photos of up to 30 entries of the caller's tool, each encrypted, as it lies in the photo's file. |
+| `/list-anotools` | setup | The caller's kept anoTools and the anoCloudTools that it is in, each with its id, title, icon and colour, and the invitations that wait for its answer; no draft. |
+| `/get-anotool` | setup | One tool, whole: what makes it up, its layouts' names, the caller's typed words and a photo's limits; or what a person in an anoCloudTool has yet to agree to. |
+| `/press-anotool-button` | setup | One press of a button of a tool that the caller uses, which runs its anoSkill: on entries, a keeper, a document, a layout, a picture, or a question to a model. |
+| `/get-anotool-photos` | setup | One size of the photos of up to 30 entries of a tool, each encrypted, as it lies in the photo's file. |
 | `/get-anotool-photo-heads` | setup | The first 1,601 bytes of each size of the photos of up to 30 entries: the wallet works a size's key out from them. |
-| `/delete-anotool` | setup | Deletes one anoTool of the caller's, a draft too, with its buttons, layouts, documents and typed words; its entries and pictures end, and the timer deletes them. |
-| `/get-anotool-document` | setup | One document of the caller's tool, opened with the tool's key: its texts, its layout, its entries' values, their sums and their count. |
+| `/delete-anotool` | setup | Deletes one tool of the caller's, a draft too, with all that belongs to it, an anoCloudTool for everybody in it; the timer deletes its entries and pictures. |
+| `/get-anotool-document` | setup | One document of a tool, opened with the tool's key: its texts, its layout, its entries' values, their sums and their count. |
 | `/download-anotool-document` | setup | The Word file of one document: its photos are opened with keys that the wallet hands over, and the AI server's builder makes the file. |
-| `/delete-anotool-document` | setup | Deletes one document of the caller's tool; its entries and their photos stay. |
-| `/get-anotool-pictures` | setup | The own pictures of the caller's tool: each one's small size, encrypted, and the first 1,601 bytes of its 720-pixel size. |
+| `/delete-anotool-document` | setup | Deletes one document of a tool, in an anoCloudTool the caller's own, or any for its owner; its entries and their photos stay. |
+| `/get-anotool-pictures` | setup | The own pictures of a tool: each one's small size, encrypted, and the first 1,601 bytes of its 720-pixel size. |
 | `/save-anotool-typed` | setup | Writes what a member typed into a form of a tool's page, or ticked in a list, as bytes that this server cannot open; with no bytes, deletes the row. |
 | `/ask-tool-maker` | setup | A message to Joy in the tool maker: OpenAI answers as a stream, and a tool that Joy hands over and that passes the check is written as the pod's draft. |
 | `/get-anotool-draft` | setup | The caller's draft, the tool that Joy made and that is not kept yet; what keeping a change would do; and whether the pod can keep a new tool now. |
 | `/keep-anotool` | setup | Keeps the caller's draft: a new tool becomes a kept tool, within the pod's two limits, and a change is written into the kept tool that it changes. |
+| `/invite-to-anocloudtool` | setup | The owner of an anoCloudTool invites a vouched member to it, with the tool's secret encrypted for them; the member gets a notification. |
+| `/withdraw-anocloudtool-invite` | setup | The owner takes back an invitation that has no answer yet. |
+| `/answer-anocloudtool-invite` | setup | A yes or a no to an invitation; with a yes, what the caller agreed to: the tool's script and its questions to an AI company. Its owner gets a notification. |
+| `/list-anocloudtool-people` | setup | Everybody in an anoCloudTool, with their profiles and since when; for its owner also the open invitations. |
+| `/leave-anocloudtool` | setup | Takes the caller out of somebody else's anoCloudTool; what they saved stays in it. |
+| `/remove-from-anocloudtool` | setup | The owner takes a person out of an anoCloudTool; from their next request on nothing of the tool is handed to them. They get a notification. |
 
 ### recovery/
 
@@ -542,11 +557,11 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `noted_transactions` | one note of a pod on a ledger transaction: the ledger's facts in the clear, the private part as ciphertext. |
 | `wallet_settings` | one pod's wallet settings, as one blob of ciphertext. |
 | `joy_memories` | one pod's memory file for Joy, as one blob of ciphertext. |
-| `joy_usage` | one pod's use of Joy on one day: messages, tokens, web searches and pictures, with no text and no picture. |
+| `joy_usage` | one pod's use of Joy in her own chat on one day: messages, tokens, web searches and pictures, with no text and no picture. |
 | `joy_files` | one of the files that Joy reads with her tool: its name and its whole text, in the clear. |
 | `keepers` | one keeper, a photo that a pod keeps: the name of its encrypted file, the day and the place of the photo, and what the two models made of it. |
 | `keeper_tags` | one tag that a member put on one keeper, in the clear. |
-| `anotools` | one anoTool, a small app of a member's own: its title, icon and colour, its page as HTML and CSS, its script, its fields and its two settings. |
+| `anotools` | one tool, an anoTool of a member's own or an anoCloudTool: its title, icon and colour, its page as HTML and CSS, its script, its fields and its two settings. |
 | `anotool_buttons` | one button of a tool: the name that it carries in the page, the anoSkill that it calls and that anoSkill's settings. |
 | `anotool_entries` | one entry that a tool saved: what it says as ciphertext under the tool's key, and whose it is, when it was saved and when it ends. |
 | `anotool_photo_saves` | one photo, or one picture of a tool's own, that a pod saved into a tool in the last 24 hours: the day's count of photos is read from these rows. |
@@ -556,8 +571,14 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `anotool_documents` | one document that a tool made: its title and its content as ciphertext under the tool's key, and whose it is, when it was saved and when it ends. |
 | `anotool_pictures` | one upload of a picture of a tool's own, such as a logo: its name, the name of its encrypted file, the two lengths, and when it ended. |
 | `anotool_typed` | what a member typed into one form of a tool's page, or ticked in one list, and has not saved yet: bytes that this server cannot open. |
+| `anocloudtools` | what makes a tool an anoCloudTool, for several members: its photos' public key, its key's SHA-256, fields once its owner's alone, and the numbers of its changes. |
+| `anocloudtool_people` | one person in an anoCloudTool, the owner too: the tool's secret encrypted for them, since when they are in it, and what they agreed to. |
+| `anocloudtool_invites` | one invitation to an anoCloudTool that waits for its answer, with the tool's secret encrypted for the person invited. |
 | `anotool_drafts` | one draft, a tool that Joy made for a pod and that is not kept yet: which tool it is, which kept tool it changes, and the moment of Joy's last change. |
 | `anotool_keeps` | one tool that a pod kept in the last 24 hours: the day's count of kept tools is read from these rows. |
+| `tool_maker_usage` | one pod's messages in the tool maker on one day: how many it sent, and the tokens that OpenAI counted for them, with no text. |
+| `anotool_readable_copies` | one tool that is in use and has a readable copy of its entries: the hash of the key that it was made with, and when it was last used. |
+| `anotool_readable_entries` | one entry of such a tool, in the clear: its values, from which PostgreSQL makes the tool's lists; deleted five minutes after the tool was last used. |
 | `recovery_cases` | one recovery case: the lookup id, the pod that is recovered, the contact email and phone, and the status. |
 | `recovery_pods` | one case's recovery pod: the recovery passkey, its session, and the hybrid key that the bankers encrypt shares to. |
 | `recovery_shares` | one share that a keyholder posted to a case, as posted. |
@@ -643,7 +664,7 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `JOY_MODEL` | `claude-haiku-5-5` | Anthropic's model that writes Joy's answers. |
 | `JOY_EFFORT` | `medium` | How hard Anthropic's model thinks before it answers: `low`, `medium` or `high`. |
 | `JOY_MAX_TOKENS` | `16000` | The most tokens that one request to Anthropic may write, the model's thinking among them. |
-| `JOY_DAILY_MESSAGES` | `300` | How many messages one pod may send Joy in one day (UTC). |
+| `JOY_DAILY_MESSAGES` | `300` | How many messages one pod may send Joy in her own chat in one day (UTC); a message in the tool maker is counted apart (`ANOTOOLS_MAKER_MESSAGES_PER_DAY`). |
 | `JOY_MAX_SEARCHES` | `3` | The most web searches for one message to Joy; `0` switches web search off. |
 | `JOY_DAILY_SEARCHES` | `100` | From how many web searches in one day a pod's further messages go out without web search; `0` switches it off. |
 | `OPENAI_API_KEY` | none | OpenAI's key: without it Joy makes no picture, she is off while `JOY_PROVIDER` is `openai`, no tool's button asks the large model, and the tool maker is off. |
@@ -653,8 +674,8 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `JOY_PICTURE_FORMAT` | `jpeg` | The file format of such a picture: `jpeg`, `png` or `webp`. |
 | `JOY_DAILY_PICTURES` | `30` | From how many pictures in one day a pod's further messages go out without the picture tool; `0` switches pictures off. |
 | `JOY_PROVIDER` | `anthropic` | The company whose model writes Joy's answers: `anthropic` or `openai`. |
-| `JOY_OPENAI_MODEL` | `gpt-6.2-sol` | OpenAI's model that writes Joy's answers while `JOY_PROVIDER` is `openai`, and with which Joy makes anoTools in the tool maker under any `JOY_PROVIDER`. |
-| `JOY_OPENAI_EFFORT` | `medium` | How hard that model thinks before it answers: `low`, `medium` or `high`. In the tool maker too. |
+| `JOY_OPENAI_MODEL` | `gpt-6.2-sol` | OpenAI's model that writes Joy's answers while `JOY_PROVIDER` is `openai`. |
+| `JOY_OPENAI_EFFORT` | `medium` | How hard that model thinks before it answers: `low`, `medium` or `high`. |
 | `JOY_OPENAI_MAX_TOKENS` | `16000` | The most tokens that one request to OpenAI for an answer may write, the model's thinking among them. |
 | `JOY_DAILY_UPLOADS` | `50` | How many pictures one pod may send Joy in one day (UTC); `0` switches uploads off. |
 | `PICTURE_REDRAW_URL` | none: the image scanner is off | Where the redraw server is called; set together with `PICTURE_CHECK_URL` or not at all. Keepers need the scanner on. |
@@ -668,8 +689,9 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `KEEPERS_GOOGLE_BUCKET` | none | The name of the keepers' bucket at Google, which holds a second copy of every file. |
 | `KEEPERS_GOOGLE_ACCESS_ID` | none | The id of this server's key for that bucket, which can only add a file. |
 | `KEEPERS_GOOGLE_SECRET` | none | That key's secret. |
-| `ANOTOOLS_ENTRIES_PER_TOOL` | `10000` | How many entries one anoTool holds at the most. |
-| `ANOTOOLS_DOCUMENTS_PER_TOOL` | `200` | How many documents one anoTool holds at the most. |
+| `ANOTOOLS_MEGABYTES_PER_TOOL` | `100` | How many megabytes of entries one anoTool holds at the most, each entry counted as its encrypted text and 600 bytes for its row. |
+| `ANOTOOLS_DOCUMENTS_PER_TOOL` | `1000` | How many documents one anoTool holds at the most. |
+| `ANOTOOLS_PEOPLE_PER_TOOL` | `50` | How many people one anoCloudTool has at the most, its owner and the open invitations counted with them. |
 | `ANOTOOLS_PHOTOS_PER_DAY` | `100` | How many photos one pod saves into its anoTools in any 24 hours. |
 | `ANOTOOLS_R2_ENDPOINT` | none: a tool's photos are off | Cloudflare's address for the bucket of the tools' photos, `https://` and a host; its seven settings are set together or not at all. |
 | `ANOTOOLS_R2_BUCKET` | none | The name of the bucket of the tools' photos at Cloudflare. |
@@ -681,6 +703,9 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `ANOTOOLS_SMALL_QUESTIONS_PER_DAY` | `200` | How many questions one pod's anoTools ask the small model, Claude Haiku 5.5 at Anthropic, in one day (UTC); `0` switches it off for tools. |
 | `ANOTOOLS_LARGE_QUESTIONS_PER_DAY` | `50` | How many questions one pod's anoTools ask the large model in one day (UTC); `0` switches it off for tools. |
 | `ANOTOOLS_LARGE_MODEL` | `gpt-6.2-sol` | OpenAI's model that a tool's button asks as the large model; its default is the default of `JOY_OPENAI_MODEL`. |
+| `ANOTOOLS_MAKER_MODEL` | `gpt-6.3-astra` | OpenAI's model with which Joy makes and changes anoTools in the tool maker, under any `JOY_PROVIDER`. |
+| `ANOTOOLS_MAKER_EFFORT` | `high` | How hard that model thinks before it answers in the tool maker: `low`, `medium` or `high`. |
+| `ANOTOOLS_MAKER_MESSAGES_PER_DAY` | `40` | How many messages one pod sends in the tool maker in one day (UTC); they are not counted among its messages to Joy in her own chat. |
 | `ANOTOOLS_TOOLS_PER_DAY` | `4` | How many anoTools one pod keeps in any 24 hours: a tool that Joy made in the tool maker counts when its member keeps it. |
 | `ANOTOOLS_TOOLS_PER_POD` | `200` | How many kept anoTools one pod has at the most. |
 | `HELP_CHAT_KEEP_DAYS` | `30` | For how many days of 24 hours an ended help chat can still be read; then the timer of the help chats deletes it. A whole number from 1 to 89,478,485. |
@@ -736,7 +761,7 @@ src/
   wallet-memory/   what a wallet remembers for its pod: its notes on transactions and its settings
   joy/             Joy, the wallet's AI: her routes, the calls to Anthropic and to OpenAI, her memory, her pictures and her files
   keepers/         keepers, the photos that a pod keeps: saving, the list, the search, and the calls to the two servers, Anthropic and the two buckets
-  anotools/        anoTools, the small apps of a member's own: the list, one tool, a press of a button, the ten anoSkills, the questions to the two models, a tool's photos in their two buckets, the search by a sentence, documents and their layouts, a tool's own pictures, typed words, the delete of a tool, the timer, and the tool maker: a message to Joy, the check of a tool, and the draft
+  anotools/        anoTools, the small apps of a member's own: the list, one tool, a press of a button, the ten anoSkills, the readable copy of a tool in use, from which PostgreSQL makes its lists, the questions to the two models, a tool's photos in their two buckets, the search by a sentence, documents and their layouts, a tool's own pictures, typed words, the delete of a tool, the timer, the tool maker: a message to Joy, the check of a tool, and the draft; and the anoCloudTools, which several members use together: who is in one, the invitations, and what each person is let see and do
   recovery/        the recovery of a locked-out person: the case, its recovery pod, the moderators' part, the shares and the finish
   attesting/       the attestors' cases on assisted trades and on disputed escrows, and the person's part in them
   break-glass/     the break-glass moves of a recovery, and the attestors' sign-offs on them

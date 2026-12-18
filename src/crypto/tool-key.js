@@ -4,12 +4,15 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
  * Encrypting with a tool's key: AES-256-GCM under 32 bytes that arrive in
  * a signed request and are gone when the request is answered. A tool is
  * an anoTool, a small app of a member's own (src/anotools/), and its key
- * is 32 bytes that the pod's wallet works out for that one tool. This
+ * is 32 bytes that the pod's wallet works out for that one tool, or for a
+ * tool that several members use together the wallet of each of them. This
  * server takes the key as it comes, uses it in the memory of that one
  * request and writes it nowhere: not to the database, not to a log, not
  * to a disk. So what this file makes cannot be opened from the database,
  * and this server opens it only while a request that carries the key
- * runs.
+ * runs. What it opened of a tool's entries for a list stands readable in
+ * the database until the tool was not used for five minutes
+ * (src/anotools/anotools.readable.js).
  *
  * Of this server's three encryptions it is the one that this server also
  * opens. The other two, hybrid.js and anopod-key.js, encrypt to a public

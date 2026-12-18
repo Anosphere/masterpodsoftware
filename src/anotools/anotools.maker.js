@@ -1,24 +1,23 @@
 import { env } from '../config/env.js';
+import { decodeBytes } from '../crypto/bytes.js';
 import { sha256 } from '../crypto/hash.js';
 // Joy's own pieces, used as they are: the shared memory file, which
 // every request for Joy begins with; her tool read_file and its read;
 // the bound of a member's memory file; the one function that sends a
 // request to OpenAI and reads its stream, with how a failed request is
-// named and told in the log; and the count of a pod's messages of the
-// day, with the write of the tokens that OpenAI counted for one.
+// named and told in the log.
 import { SHARED_MEMORY } from '../joy/joy.common.js';
 import { READ_FILE_TOOL, readJoyFile } from '../joy/joy.files.js';
 import { MEMORY_MAX_BYTES } from '../joy/joy.memory.js';
 import { describeFailure, failureOf, joyIsOn as openaiHasKey, send } from '../joy/joy.openai.js';
-import { addTokens, countMessage } from '../joy/joy.queries.js';
 import { decodeId, toHex } from '../util/ids.js';
 import { isObject } from '../util/is-object.js';
 import { refuse } from '../util/result.js';
-import { COLOURS, ICONS, KINDS, LIMITS, SKILLS, checkTool, shown } from './anotools.check.js';
+import { CLOUD_KINDS, COLOURS, ENTRIES, ICONS, KINDS, LIMITS, SKILLS, WHO, checkTool, shown } from './anotools.check.js';
 import { effectsOf, limitRefusal, standingTool, whetherPodCanKeep, writeDraft } from './anotools.drafts.js';
 import { checkLayout, documentsAreOn } from './anotools.layouts.js';
 import { BUSINESS } from './anotools.photos.js';
-import { countDocuments, countEntries, findDraft, findLayout, findTool, findToolForPress, listButtons, listLayoutNames, listLayouts } from './anotools.queries.js';
+import { addMakerTokens, countDocuments, countEntries, countMakerMessage, findDraft, findLayout, findTool, listButtons, listLayoutNames, listLayouts } from './anotools.queries.js';
 import { toolOut } from './anotools.service.js';
 
 /**
@@ -30,14 +29,16 @@ import { toolOut } from './anotools.service.js';
  * A message is the signed request /ask-tool-maker. It carries what a
  * message to Joy carries, the chat's words so far and the member's
  * memory file, and for a change the id of the kept tool. It counts as
- * one of the pod's messages to Joy of the day (JOY_DAILY_MESSAGES), on
- * the row of joy_usage. The answer is a stream of lines, as the answer
- * to a message for Joy is.
+ * one of the pod's messages of the day in the tool maker
+ * (ANOTOOLS_MAKER_MESSAGES_PER_DAY), on the pod's row of the day in
+ * tool_maker_usage, and not among its messages to Joy in her own chat.
+ * Every message counts, also one that Joy answers in words alone. The
+ * answer is a stream of lines, as the answer to a message for Joy is.
  *
- * OpenAI answers, with the model and the level of Joy's own settings
- * for OpenAI, also on a server whose JOY_PROVIDER has Anthropic answer
- * as Joy: the tools that members get were made with that model, and no
- * other was tried with the guide. So the tool maker is on where this
+ * OpenAI answers, with a model and a level of the tool maker's own
+ * (ANOTOOLS_MAKER_MODEL and ANOTOOLS_MAKER_EFFORT), and also on a
+ * server whose JOY_PROVIDER has Anthropic answer as Joy: no setting of
+ * Joy's own chat has a job here. So the tool maker is on where this
  * server holds OPENAI_API_KEY. One message is up to MAX_REQUESTS
  * requests to OpenAI, one after the other, each read as a stream, with
  * nothing kept at OpenAI (`store` is false). After each request in
@@ -64,6 +65,15 @@ import { toolOut } from './anotools.service.js';
  * Nothing but save_tool writes a tool, and only into the pod's one
  * draft. Between two messages only the chat's words travel, as in a
  * chat with Joy, so for a change she reads the tool again.
+ *
+ * A member chooses the type of a new tool before they write to her: an
+ * ordinary anoTool, or an anoCloudTool, which they use with the members
+ * whom they invite. A message about a new anoCloudTool carries its keys,
+ * which the member's wallet made, and the message about a change is of the
+ * kept tool's type. For an anoCloudTool Joy is told so, and the form of
+ * save_tool has three more keys: who sees a field, who may press a button,
+ * and on whose entries a button works. She reads no tool that is not the
+ * member's own, and only its owner can have an anoCloudTool changed.
  *
  * What goes to OpenAI: the shared memory file, the tool maker's text
  * with today's date and the member's memory file, the chat's words, the
@@ -123,6 +133,12 @@ When the tool is saved, tell the member in a few short sentences, in their langu
 
 Here you cannot search the web, make a picture or change the member's memory file.`;
 
+/** What Joy is told beside that when the message is about an anoCloudTool. */
+const CLOUD_TEXT = `This one is an anoCloudTool: an anoTool that the member you are talking to, its owner, uses together with other members whom they invite. Everybody in it saves into the same place. In the file "anotools" read the part "anoCloudTools" too. It says what such a tool has beside an ordinary one: who sees a field ("who" of a field), who may press a button ("who" of a button) and on whose entries a button works ("entries" of a button), and what you pick when the member says nothing about it. When the tool is saved, tell the member also what you picked of these.`;
+
+/** The lengths in bytes of the four things that a wallet sends with a message about a new anoCloudTool. */
+const KEY_BYTES = Object.freeze({ photoKey: 33, photoKeyPq: 1568, keySha256: 32, secret: 1725 });
+
 /** A text of a tool that Joy names, or null. */
 const NULLABLE = Object.freeze({ type: ['string', 'null'] });
 
@@ -138,9 +154,11 @@ function asFunction(name, description, parameters) {
  * and a row's sixteen, and beside them the layouts that are new or
  * changed and the names of layouts to take away. OpenAI holds Joy to
  * that form, in which every key is required, so a tool that has no
- * script carries an empty text under `script`.
+ * script carries an empty text under `script`. With `cloud`, for an
+ * anoCloudTool, a field has the key `who` too and can be of the kind
+ * person, and a row has `who` and `entries`.
  */
-const TOOLS = Object.freeze([
+const toolsFor = (cloud) => Object.freeze([
   asFunction(READ_FILE_TOOL.name, READ_FILE_TOOL.description, { ...READ_FILE_TOOL.input_schema, additionalProperties: false }),
   asFunction(
     'read_tool',
@@ -165,8 +183,14 @@ const TOOLS = Object.freeze([
           items: {
             type: 'object',
             additionalProperties: false,
-            required: ['name', 'label', 'kind', 'choices'],
-            properties: { name: { type: 'string' }, label: { type: 'string' }, kind: { type: 'string', enum: [...KINDS] }, choices: { type: 'array', items: { type: 'string' } } },
+            required: ['name', 'label', 'kind', 'choices', ...(cloud ? ['who'] : [])],
+            properties: {
+              name: { type: 'string' },
+              label: { type: 'string' },
+              kind: { type: 'string', enum: [...(cloud ? CLOUD_KINDS : KINDS)] },
+              choices: { type: 'array', items: { type: 'string' } },
+              ...(cloud ? { who: { type: 'string', enum: [...WHO] } } : {}),
+            },
           },
         },
         buttons: {
@@ -174,7 +198,7 @@ const TOOLS = Object.freeze([
           items: {
             type: 'object',
             additionalProperties: false,
-            required: ['name', 'skill', 'form', 'list', 'instruction', 'fills', 'answer', 'web_search', 'with_photo', 'sort_by', 'newest_first', 'delete', 'layout', 'stays', 'picture', 'keeps_form'],
+            required: ['name', 'skill', 'form', 'list', 'instruction', 'fills', 'answer', 'web_search', 'with_photo', 'sort_by', 'newest_first', 'delete', 'layout', 'stays', 'picture', 'keeps_form', ...(cloud ? ['who', 'entries'] : [])],
             properties: {
               name: { type: 'string' },
               skill: { type: 'string', enum: [...SKILLS] },
@@ -192,6 +216,7 @@ const TOOLS = Object.freeze([
               stays: { type: 'boolean' },
               picture: NULLABLE,
               keeps_form: { type: 'boolean' },
+              ...(cloud ? { who: { type: 'string', enum: [...WHO] }, entries: { type: 'string', enum: [...ENTRIES] } } : {}),
             },
           },
         },
@@ -204,6 +229,10 @@ const TOOLS = Object.freeze([
     },
   ),
 ]);
+
+/** Her tools for an ordinary anoTool, and for an anoCloudTool. */
+const TOOLS = toolsFor(false);
+const CLOUD_TOOLS = toolsFor(true);
 
 /** What Joy is answered when her tools cannot do their work. Each tells her what to say to the member, who hears nothing of a tool's outcome but through her. */
 const ANSWERS = Object.freeze({
@@ -259,12 +288,19 @@ export function toolMakerIsOn() {
 /** One line for the log when this server starts: whether the tool maker of the anoTools is on, and why not. */
 export function whetherToolMakerIsOn() {
   if (!toolMakerIsOn()) return 'anotools: the tool maker is off (OPENAI_API_KEY is not set)';
-  return `anotools: the tool maker is on, ${env.joy.openaiModel} at OpenAI; a pod keeps ${env.anotools.toolsPerDay} tools in 24 hours and ${env.anotools.toolsPerPod} in all`;
+  return `anotools: the tool maker is on, ${env.anotools.makerModel} at OpenAI at the level ${env.anotools.makerEffort}; a pod sends ${env.anotools.makerMessagesPerDay} messages in one day, keeps ${env.anotools.toolsPerDay} tools in 24 hours and ${env.anotools.toolsPerPod} in all`;
+}
+
+/** The keys of a new anoCloudTool out of a message's `anocloudtool`: { photoKey, photoKeyPq, keySha256, secret }, each as a Buffer; or null when what came is not the four of them in their lengths. */
+function readKeys(sent) {
+  if (!isObject(sent)) return null;
+  const keys = Object.fromEntries(Object.entries(KEY_BYTES).map(([name, bytes]) => [name, decodeBytes(sent[name], [bytes])]));
+  return Object.values(keys).includes(null) ? null : keys;
 }
 
 /**
  * The checks of POST /ask-tool-maker (setup), before anything is sent
- * to OpenAI. Body { messages, memory, changes }:
+ * to OpenAI. Body { messages, memory, changes, anocloudtool }:
  *
  *   messages  the chat's words, oldest first, each { role: 'user' |
  *             'assistant', text }, the member's new message last, as
@@ -272,6 +308,16 @@ export function whetherToolMakerIsOn() {
  *   memory    the member's memory file, as text
  *   changes   the id of the kept tool that the member wants changed;
  *             absent or null for a new tool
+ *   anocloudtool
+ *             for a new anoCloudTool what the member's wallet made for it,
+ *             each as hex: { photoKey, photoKeyPq, keySha256, secret }, the
+ *             two public halves of the tool's own key, 33 and 1,568 bytes,
+ *             the SHA-256 of the key of its entries, and the member's own
+ *             copy of the tool's secret, 1,725 bytes. Absent or null for an
+ *             ordinary anoTool. A wallet sends new ones with every message
+ *             about a new anoCloudTool, and they count with the one that
+ *             has the draft written for the first time (writeDraft in
+ *             anotools.drafts.js). Not read for a change
  *
  * A picture on a message is not read: a member sends Joy no picture in
  * the tool maker. The refusals, in the order of the checks, each
@@ -285,16 +331,20 @@ export function whetherToolMakerIsOn() {
  *   400 conversation too long    their texts are over 120,000 bytes
  *   400 memory too long          the memory file is over 10,240 bytes
  *   400 invalid toolId           `changes` is no id
+ *   400 invalid anocloudtool     for a new tool: not the four keys in
+ *                                their lengths
  *   404 tool not found           `changes` names no kept tool of this
- *                                pod
+ *                                pod's own
  *   503 tool maker is off        this server holds no key for OpenAI
  *   409 too many tools           a new tool, while the pod has no
  *                                draft: the pod has its kept tools in
  *                                all; with `perPod`
  *   429 too many tools today     the same: the pod has kept its tools of
  *                                24 hours; with `nextAt` and `perDay`
- *   429 daily limit reached      the pod has sent Joy its messages of
- *                                the day
+ *   429 too many messages today  the pod has sent its messages of the
+ *                                day in the tool maker; with `nextAt`,
+ *                                the moment at which that day of UTC
+ *                                ends, and `perDay`
  *
  * A pod that cannot keep a tool does not have one made. A pod that has
  * a draft can go on with it, and keeps it when a place is free.
@@ -323,38 +373,45 @@ export async function prepareMessage(anopod, body) {
 
   const changes = body.changes === undefined || body.changes === null ? null : decodeId(body.changes);
   if (changes === null && body.changes !== undefined && body.changes !== null) return refuse(400, 'invalid toolId');
+  const ordinary = body.anocloudtool === undefined || body.anocloudtool === null;
+  const keys = changes !== null || ordinary ? null : readKeys(body.anocloudtool);
+  if (changes === null && !ordinary && keys === null) return refuse(400, 'invalid anocloudtool');
   const { anopodId } = anopod;
   const draft = await findDraft(anopodId);
-  // A kept tool: a tool of this pod that is not its draft.
-  if (changes !== null && ((await findToolForPress(anopodId, changes)) === null || (draft !== null && draft.toolId.equals(changes)))) return refuse(404, 'tool not found');
+  // A kept tool: a tool of this pod's own that is not its draft.
+  const kept = changes === null ? null : await findTool(anopodId, changes);
+  if (changes !== null && (kept === null || (draft !== null && draft.toolId.equals(changes)))) return refuse(404, 'tool not found');
 
   if (!toolMakerIsOn()) return refuse(503, 'tool maker is off');
   if (changes === null && draft === null) {
     const keep = await whetherPodCanKeep(anopodId);
     if (!keep.can) return limitRefusal(keep);
   }
-  const counted = await countMessage(anopodId, env.joy.dailyMessages);
-  if (counted === null) return refuse(429, 'daily limit reached');
+  const perDay = env.anotools.makerMessagesPerDay;
+  const { day, dayEnds } = await countMakerMessage(anopodId, perDay);
+  if (day === null) return { ...refuse(429, 'too many messages today'), nextAt: dayEnds.toISOString(), perDay };
   return {
     ok: true,
     status: 200,
-    message: { anopodId, changes, history, memory: body.memory, day: counted.day, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, searches: 0, pictures: 0 } },
+    message: { anopodId, changes, keys, cloud: kept === null ? keys !== null : kept.cloud !== null, history, memory: body.memory, day, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
   };
 }
 
 /**
  * The second text of a request: what Joy is told for the tool maker,
- * today's date, and the member's memory file between its two marks. The
- * sentence of the date and the two that introduce the memory file are
- * those of a message to Joy (memberPart in src/joy/joy.common.js). Its
- * sentence on the tools that change the memory file is not here: Joy
- * has none of them in the tool maker.
+ * and for an anoCloudTool what she is told beside it, today's date, and
+ * the member's memory file between its two marks. The sentence of the
+ * date and the two that introduce the memory file are those of a
+ * message to Joy (memberPart in src/joy/joy.common.js). Its sentence on
+ * the tools that change the memory file is not here: Joy has none of
+ * them in the tool maker.
  */
-function makerPart(memory) {
+function makerPart(memory, cloud) {
   const now = new Date();
   const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' }).format(now);
   return [
     MAKER_TEXT,
+    ...(cloud ? ['', CLOUD_TEXT] : []),
     '',
     `Today is ${weekday}, ${now.toISOString().slice(0, 10)}, by the clock of UTC. The member's own date can be a day ahead of it or a day behind.`,
     '',
@@ -388,7 +445,7 @@ async function readTool(message, input) {
     let standing = null;
     let tool = null;
     for (let look = 1; look <= 2 && tool === null; look += 1) {
-      standing = await standingTool(message.anopodId, message.changes);
+      standing = await standingTool(message.anopodId, message.changes, message.cloud);
       if (standing === null) return ANSWERS.noTool;
       tool = await findTool(message.anopodId, standing.toolId);
       if (tool === null && !standing.isDraft) return ANSWERS.toolGone;
@@ -429,9 +486,11 @@ function named(value) {
  * name, its anoSkill and its fourteen settings in their forms: a name
  * or null, a list of names, or true or false. A script that holds
  * nothing but spaces is written as the empty text, which is what a tool
- * with no script holds.
+ * with no script holds. With `cloud`, for an anoCloudTool, a field is
+ * written with `who` too, and a row with `who` and `entries`, each in one
+ * of its two words.
  */
-function asWritten(tool) {
+function asWritten(tool, cloud) {
   return {
     title: tool.title,
     icon: tool.icon,
@@ -439,7 +498,7 @@ function asWritten(tool) {
     html: tool.html,
     css: typeof tool.css === 'string' ? tool.css : '',
     script: typeof tool.script === 'string' && tool.script.trim() !== '' ? tool.script : '',
-    fields: (Array.isArray(tool.fields) ? tool.fields : []).map((field) => ({ name: field.name, label: field.label, kind: field.kind, choices: Array.isArray(field.choices) ? field.choices : [] })),
+    fields: (Array.isArray(tool.fields) ? tool.fields : []).map((field) => ({ name: field.name, label: field.label, kind: field.kind, choices: Array.isArray(field.choices) ? field.choices : [], ...(cloud ? { who: field.who } : {}) })),
     keeps: tool.keeps,
     fullPhoto: tool.full_photo,
     buttons: (Array.isArray(tool.buttons) ? tool.buttons : []).map((row) => ({
@@ -460,6 +519,7 @@ function asWritten(tool) {
         stays: row.stays === true,
         picture: named(row.picture),
         keeps_form: row.keeps_form === true,
+        ...(cloud ? { who: row.who, entries: row.entries } : {}),
       },
     })),
   };
@@ -520,7 +580,7 @@ async function saveTool(message, input, leaving) {
   let from;
   try {
     // 1. The layouts that the tool would have.
-    const standing = await standingTool(message.anopodId, message.changes);
+    const standing = await standingTool(message.anopodId, message.changes, message.cloud);
     from = { toolId: standing === null ? null : standing.toolId, layouts: standing === null ? [] : await listLayouts(standing.toolId) };
     const has = new Map(from.layouts.map((one) => [one.name, one]));
     // The names that the tool has before anything is taken away: a name that stands twice in remove_layouts is one layout taken away.
@@ -536,7 +596,7 @@ async function saveTool(message, input, leaving) {
     const would = [...has.values(), ...new Map(handed.map((one) => [one.name, one])).values()];
 
     // 2. The check of the tool.
-    const { problems, names } = checkTool(tool, layoutNames);
+    const { problems, names } = checkTool(tool, layoutNames, message.cloud);
     for (const sentence of problems) if (own.length < SENTENCES_MAX) own.push(sentence);
 
     // 3. The check of each layout, on the AI server.
@@ -568,8 +628,8 @@ async function saveTool(message, input, leaving) {
     if (all.length > 0) return { answer: `Not saved. ${all.length === 1 ? 'One thing is' : `${all.length} things are`} wrong:\n${all.map((sentence, index) => `${index + 1}. ${sentence}`).join('\n')}`.toWellFormed(), toolId: null };
 
     // 6. The draft.
-    const written = asWritten(tool);
-    outcome = await writeDraft({ anopodId: message.anopodId, changes: message.changes, from, tool: written, layouts: would });
+    const written = asWritten(tool, message.cloud);
+    outcome = await writeDraft({ anopodId: message.anopodId, changes: message.changes, keys: message.keys, from, tool: written, layouts: would });
     if (outcome.gone) return { answer: `Not saved. ${ANSWERS.toolGone}`, toolId: null };
     if (outcome.moved) return { answer: ANSWERS.moved, toolId: null };
 
@@ -578,7 +638,8 @@ async function saveTool(message, input, leaving) {
     let answer = ANSWERS.savedChange;
     let effects = null;
     try {
-      effects = effectsOf(outcome.kept, written, await countEntries(outcome.kept.toolId));
+      const { kept } = outcome;
+      effects = effectsOf({ ...kept, buttons: await listButtons(kept.toolId) }, written, await countEntries(kept.toolId));
     } catch (err) {
       // The draft is written. What the change does to the kept tool is told by the wallet before the member keeps it.
       console.log(`anotools: the entries of a kept tool were not counted for the tool maker: ${errorWord(err)}`);
@@ -589,6 +650,8 @@ async function saveTool(message, input, leaving) {
       }
       if (effects.keeps === 'no_end') answer += ' With this change the tool keeps everything with no end.';
       if (effects.keeps === 'one_year') answer += ' With this change the tool keeps things for one year: what it holds today ends one year after the change.';
+      if (effects.shown.length > 0) answer += ` With this change everybody in the tool sees what the owner alone could see until now, in ${effects.shown.map((label) => `"${label}"`).join(', ')}: say so.`;
+      if (effects.opens.length > 0) answer += ` With this change everybody in the tool sees everybody's ${effects.opens.join(' and ')}, where each of them saw only their own until now: say so.`;
     }
     return { answer, toolId: outcome.toolId };
   } catch (err) {
@@ -615,16 +678,17 @@ function backOf(item) {
  * throws, a WalletGone, or an AnswerBroke.
  *
  * The request is a request for Joy (askOpenAI in that file) with other
- * tools and a longer answer: the shared memory file first, with its
- * mark for OpenAI's cache; then the tool maker's text; then the chat's
- * words; then what the earlier requests of this message added. The
+ * tools, a longer answer and the tool maker's own model and level: the
+ * shared memory file first, with its mark for OpenAI's cache; then the
+ * tool maker's text; then the chat's words; then what the earlier
+ * requests of this message added. The
  * tokens that OpenAI counted are added to `message.tokens` as each
  * request ends, split as that file's addUsage() splits them.
  */
 async function ask(message, { leaving, onText, onLine, onStream }) {
   const head = [
     { role: 'developer', content: [{ type: 'input_text', text: SHARED_MEMORY, prompt_cache_breakpoint: { mode: 'explicit' } }] },
-    { role: 'developer', content: [{ type: 'input_text', text: makerPart(message.memory) }] },
+    { role: 'developer', content: [{ type: 'input_text', text: makerPart(message.memory, message.cloud) }] },
   ];
   const who = toHex(sha256(message.anopodId));
   const items = message.history.map(({ role, text }) => ({ role, content: text }));
@@ -659,14 +723,14 @@ async function ask(message, { leaving, onText, onLine, onStream }) {
   for (let request = 1; request <= MAX_REQUESTS; request += 1) {
     const seen = await send(
       JSON.stringify({
-        model: env.joy.openaiModel,
+        model: env.anotools.makerModel,
         store: false,
         stream: true,
-        reasoning: { effort: env.joy.openaiEffort },
+        reasoning: { effort: env.anotools.makerEffort },
         max_output_tokens: MAX_TOKENS,
         safety_identifier: who,
         include: ['reasoning.encrypted_content'],
-        tools: TOOLS,
+        tools: message.cloud ? CLOUD_TOOLS : TOOLS,
         input: [...head, ...items],
       }),
       leaving,
@@ -775,8 +839,9 @@ export async function answerMessage(message, calls) {
 
 /**
  * Adds the tokens that OpenAI counted for a message of the tool maker
- * to the pod's row of joy_usage of the day on which the message was
- * counted. Called when the answer's stream has ended, however it ended.
+ * to the pod's row of tool_maker_usage of the day on which the message
+ * was counted. Called when the answer's stream has ended, however it
+ * ended.
  * Nothing is written when OpenAI named no count. A write that fails
  * leaves one line in the log, and the answer stands. Never throws.
  */
@@ -784,7 +849,7 @@ export async function recordMessage(message) {
   const { input, output, cacheRead, cacheWrite } = message.tokens;
   if (input + output + cacheRead + cacheWrite === 0) return;
   try {
-    await addTokens(message.anopodId, message.day, message.tokens);
+    await addMakerTokens(message.anopodId, message.day, message.tokens);
   } catch (err) {
     console.log(`anotools: the tokens of a message in the tool maker were not written: ${errorWord(err)}`);
   }

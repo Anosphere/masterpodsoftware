@@ -1,9 +1,11 @@
 import { env } from '../config/env.js';
 import { isObject } from '../util/is-object.js';
 import { refuse } from '../util/result.js';
+import { TOOL_GONE } from './anocloudtools.access.js';
 import { answerSchema, askModel, describeFailure, failureOf, modelIsOn } from './anotools.models.js';
 import { BUSY, UNAVAILABLE } from './anotools.photos.js';
-import { countLayouts, countQuestion, findToolTitle, inTransaction, listButtons, lockTool, writeLayout } from './anotools.queries.js';
+import { countLayouts, countQuestion, findToolTitle, inTransaction, listButtons, lockToWrite, writeLayout } from './anotools.queries.js';
+import { whenFree } from './anotools.readable.js';
 
 /**
  * The layouts of a tool's documents: "Make a layout", the anoSkill
@@ -37,6 +39,10 @@ import { countLayouts, countQuestion, findToolTitle, inTransaction, listButtons,
  * row, or the HTML and the CSS in the place of the ones of that name.
  * When the second answer fails the check too, nothing is kept.
  *
+ * In an anoCloudTool a layout belongs to the tool, and everybody in it has
+ * it from their next opening of the tool on. The model is told the fields
+ * that the person who presses may see, and no other.
+ *
  * The press counts as one question to the large model on the pod's row
  * of the day, and is refused at the day's number
  * (ANOTOOLS_LARGE_QUESTIONS_PER_DAY). The second request is not counted
@@ -63,7 +69,7 @@ import { countLayouts, countQuestion, findToolTitle, inTransaction, listButtons,
  */
 
 /** A tool holds at most this many layouts. The bounds of this file stand here and are no settings: another number would change what a tool is. */
-const LAYOUTS_MAX = 20;
+export const LAYOUTS_MAX = 20;
 
 /** A layout's name has at most this many characters, a description at most this many, and the note that the model writes about what it left out is cut at this many. */
 const NAME_MAX_CHARS = 40;
@@ -297,7 +303,7 @@ export async function makeLayout({ anopod, tool, body }) {
   // the press is counted: a tool that they cannot be made from is this
   // press's failure, and not a question.
   const title = await findToolTitle(tool.toolId);
-  if (title === null) return refuse(404, 'tool not found');
+  if (title === null) return refuse(404, TOOL_GONE);
   const pictures = pictureNamesOf(await listButtons(tool.toolId));
   const told = toldText({ title, fields: tool.fields, boxes: page.boxes, lists: page.lists, pictures }, typed.description);
   const names = { boxes: page.boxes, lists: page.lists, fields: tool.fields.map((field) => ({ name: field.name, kind: field.kind })), pictures };
@@ -308,7 +314,7 @@ export async function makeLayout({ anopod, tool, body }) {
   return {
     ok: true,
     status: 200,
-    layout: { model: 'large', toolId: tool.toolId, anopodId: anopod.anopodId, name: typed.name, told, names, day, tokens: { input: 0, cached: 0, output: 0, searches: 0 } },
+    layout: { model: 'large', tool, anopodId: anopod.anopodId, name: typed.name, told, names, day, tokens: { input: 0, cached: 0, output: 0, searches: 0 } },
   };
 }
 
@@ -328,7 +334,9 @@ export async function makeLayout({ anopod, tool, body }) {
  *                               failed the check too; the model reached
  *                               its longest answer or declined; or,
  *                               while the model wrote, the tool was
- *                               deleted or got its 20 layouts
+ *                               deleted or got its 20 layouts, or the
+ *                               anoCloudTool was changed or the caller
+ *                               taken out of it
  *   { error: <reason> }         a request failed: anotools busy (OpenAI
  *                               limits the rate or is overloaded, or the
  *                               builder's line is full), anotools
@@ -377,14 +385,16 @@ export async function answerLayout(layout, calls) {
   // locked, and this transaction's client listens for a database that
   // went away meanwhile (inTransaction).
   try {
-    const kept = await inTransaction(async (client) => {
-      if (!(await lockTool(client, layout.toolId))) return false;
-      const held = await countLayouts(layout.toolId, layout.name, client);
+    const write = async (client) => {
+      const { toolId } = layout.tool;
+      if ((await lockToWrite(client, layout.tool, layout.anopodId)) !== null) return false;
+      const held = await countLayouts(toolId, layout.name, client);
       if (held.layouts >= LAYOUTS_MAX && !held.named) return false;
-      await writeLayout(client, layout.toolId, layout.name, text.html, text.css);
+      await writeLayout(client, toolId, layout.name, text.html, text.css);
       return true;
-    });
-    if (!kept) return { error: NOT_MADE };
+    };
+    const kept = await whenFree(() => inTransaction(write));
+    if (kept !== true) return { error: kept === false ? NOT_MADE : UNAVAILABLE };
   } catch (err) {
     console.log(`anotools: a new layout was not written: ${typeof err?.code === 'string' && /^[0-9A-Z]{5}$/.test(err.code) ? `the database said ${err.code}` : (err?.name ?? 'Error')}`);
     return { error: UNAVAILABLE };
