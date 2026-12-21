@@ -9,6 +9,7 @@ import { attestingRouter } from './attesting/attesting.router.js';
 import { authRouter } from './auth/auth.router.js';
 import { breakGlassRouter } from './break-glass/break-glass.router.js';
 import { businessRouter } from './business/business.router.js';
+import { callsRouter } from './calls/calls.router.js';
 import { chatRouter } from './chat/chat.router.js';
 import { env } from './config/env.js';
 import { daoRouter } from './dao/dao.router.js';
@@ -69,6 +70,7 @@ export function createApp() {
   app.use(securityRouter); // owns /add-to-security-bucket-one, /add-to-security-bucket-two, /list-security-records
   app.use(chatRouter); // owns the nineteen chat routes, /create-chat-room to /get-chat-public-keys
   app.use(helpRouter); // owns the seven routes of the help requests, /request-help to /end-help-chat
+  app.use(callsRouter); // owns the two routes of the calls, /start-chat-call and /join-chat-call
   app.use(stickersRouter); // owns /list-stickers and GET /sticker-picture/:set/:number
   app.use(marketplaceRouter); // owns /create-listing, /close-listing, /list-listings, /get-listing
   app.use(anosAccountsRouter); // owns /create-anos-account, /mark-anos-account-submitted, /list-anos-accounts, /store-first-key-blob, /get-anos-account

@@ -9,7 +9,8 @@ import { encodeImage } from '../util/images.js';
  * 2026-11-22), chat_room_members with chat_hpke, chat_room_invites,
  * chat_room_join_requests, chat_room_messages, and chat_room_trades with
  * chat_trade_text_cut, which say which escrow trade belongs to which
- * marketplace chat. Ids and keys are Buffers, matching the BYTEA columns.
+ * marketplace chat. The list of a pod's rooms also reads chat_room_calls,
+ * whose own SQL is in src/calls/calls.queries.js. Ids and keys are Buffers, matching the BYTEA columns.
  * Reads take an optional `db` (a client inside a transaction; the pool by
  * default); writes take the transaction's client first.
  */
@@ -505,7 +506,9 @@ export async function insertRoomTrade(client, { transactionId, chatRoomId, anopo
  * invite, a picture and a listing. chat_room_trades has no trigger
  * (db/schema.sql, the chat trade block, says why), so /record-chat-trade
  * calls this itself, after its insert, which leaves a request that stores
- * nothing without any write. It must stay the only statement of that
+ * nothing without any write. The start and the end of a video call call
+ * it the same way, after their write to chat_room_calls (src/calls/). It
+ * must stay the only statement of that
  * transaction that touches chat_rooms: a run of db/schema.sql holds
  * chat_rooms against writers from early on and locks it whole further
  * down, so a transaction that had read chat_rooms, or locked the room's
@@ -660,7 +663,7 @@ export async function listChangeNumbersFor(anopodId) {
  * gives it, and, for a room about an attestor case (chat_rooms.case_id: a
  * private room made with a caseId), the case's id and its kind ('trade',
  * 'dispute' or 'recovery'), both null on any other room: { chatRoomId,
- * type, name, pictureAt, listingId, listing, caseId, caseKind, help,
+ * type, name, pictureAt, listingId, listing, caseId, caseKind, help, call,
  * creatorAnopodId, hpkeKey, members, invited, lastMessage, lastPosition,
  * createdAt }. `pictureAt` is when the room's picture was last set, null
  * for a room without one (2026-11-22). `chatRoomIds`, when it is not null,
@@ -680,6 +683,9 @@ export async function listChangeNumbersFor(anopodId) {
  * `deletedAfter` is null while the help request is current; for an ended
  * one it is the moment before which the timer of the help chats deletes
  * nothing of the chat: `helpChatKeepDays` days of 24 hours after the end.
+ * A room in which a video call is running carries `call`, which is null
+ * on every other room: { callId, startedBy, startedAt }, the call's id,
+ * the pod that started it and when (chat_room_calls, src/calls/).
  */
 export async function listRoomsFor(anopodId, chatRoomIds, helpChatKeepDays) {
   const { rows } = await pool.query(
@@ -687,6 +693,7 @@ export async function listRoomsFor(anopodId, chatRoomIds, helpChatKeepDays) {
             r.listing_id, ${ROOM_LISTING_COLUMNS}, r.case_id, r.case_kind, rp.updated_at AS picture_at,
             r.help_request_id, hr.status AS help_status, hr.anopod_id AS help_anopod_id, ha.username AS help_username,
             hr.ended_at + make_interval(hours => $3::int * 24) AS help_deleted_after,
+            rc.call_id, rc.started_by AS call_started_by, rc.started_at AS call_started_at,
             ${LAST_MESSAGE_COLUMNS},
             CASE WHEN r.type = 'private' AND r.listing_id IS NOT NULL
                  THEN (SELECT COALESCE(json_agg(encode(t.transaction_id, 'hex') ORDER BY t.position), '[]'::json)
@@ -714,6 +721,7 @@ export async function listRoomsFor(anopodId, chatRoomIds, helpChatKeepDays) {
      LEFT JOIN chat_room_pictures rp ON rp.chat_room_id = r.chat_room_id
      LEFT JOIN help_requests hr ON hr.help_request_id = r.help_request_id
      LEFT JOIN anopods ha ON ha.anopod_id = hr.anopod_id
+     LEFT JOIN chat_room_calls rc ON rc.chat_room_id = r.chat_room_id AND rc.ended_at IS NULL
      ${LAST_MESSAGE_JOINS}
      WHERE cm.anopod_id = $1
        AND ($2::bytea[] IS NULL OR r.chat_room_id = ANY($2::bytea[]))
@@ -738,6 +746,10 @@ export async function listRoomsFor(anopodId, chatRoomIds, helpChatKeepDays) {
             member: { anopodId: toHex(row.help_anopod_id), username: row.help_username },
             deletedAfter: row.help_deleted_after === null ? null : row.help_deleted_after.toISOString(),
           },
+    call:
+      row.call_id === null
+        ? null
+        : { callId: toHex(row.call_id), startedBy: toHex(row.call_started_by), startedAt: row.call_started_at.toISOString() },
     creatorAnopodId: toHex(row.creator_anopod_id),
     hpkeKey: toHex(row.hpke_key),
     members: row.members,

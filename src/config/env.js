@@ -430,6 +430,48 @@ function readAnotools() {
   });
 }
 
+/**
+ * The settings of the calls (src/calls/): the video calls in chat rooms.
+ * LIVEKIT_URL is the media server's address as a wallet connects to it:
+ * ws:// or wss://, a host and maybe a port, with no path; a trailing slash
+ * is dropped. This server sends its own requests to the same address, with
+ * http in the place of ws. LIVEKIT_API_KEY and LIVEKIT_API_SECRET are the
+ * pair that LiveKit on the media server has in its own settings: this
+ * server signs every access token and every request of its own with the
+ * secret. The three go together: with all three lines calls are on, with
+ * none they are off, and one or two of them stop the boot. CALL_MAX_PEOPLE
+ * is how many people one call takes. An error names the variable and
+ * never its value.
+ */
+function readCalls() {
+  const url = optionalText('LIVEKIT_URL');
+  const apiKey = optionalText('LIVEKIT_API_KEY');
+  const apiSecret = optionalText('LIVEKIT_API_SECRET');
+  const set = [url, apiKey, apiSecret].filter((value) => value !== null).length;
+  if (set !== 0 && set !== 3) {
+    throw new Error('LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET go together: set all three or none');
+  }
+  let address = null;
+  if (url !== null) {
+    address = url.replace(/\/+$/, '');
+    const wrong = new Error('LIVEKIT_URL must be ws:// or wss://, a host and maybe a port, with no path');
+    if (!/^wss?:\/\/[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$/.test(address)) throw wrong;
+    let parsed;
+    try {
+      parsed = new URL(address);
+    } catch {
+      throw wrong;
+    }
+    if (parsed.port === '0') throw wrong;
+  }
+  return Object.freeze({
+    url: address,
+    apiKey,
+    apiSecret,
+    maxPeople: optionalInteger('CALL_MAX_PEOPLE', 50),
+  });
+}
+
 export const env = Object.freeze({
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT) || 3100,
@@ -439,7 +481,7 @@ export const env = Object.freeze({
   // the process that is started is the primary process, which answers no
   // request itself. It starts that many workers with Node.js's cluster
   // module, hands them the connections that come in on PORT, and runs the
-  // five timers. A worker has the settings of the primary process. Every
+  // six timers. A worker has the settings of the primary process. Every
   // one of those processes has a pool of its own (src/db/pool.js), so a
   // server holds up to ten database connections for each of them.
   workers: optionalCount('WORKERS', 0),
@@ -614,4 +656,12 @@ export const env = Object.freeze({
   // the people in it the moment. A whole number from 1 to
   // HELP_CHAT_KEEP_DAYS_MAX.
   helpChatKeepDays: optionalIntegerAtMost('HELP_CHAT_KEEP_DAYS', 30, HELP_CHAT_KEEP_DAYS_MAX),
+
+  // The calls (src/calls/): the video calls in chat rooms. With
+  // LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET set, calls are
+  // on: the media server's address, and the pair with which this server
+  // signs access tokens. None of the three set: calls are off, and the
+  // two routes answer 503. CALL_MAX_PEOPLE is how many people one call
+  // takes, 50 unless it names another number.
+  calls: readCalls(),
 });
