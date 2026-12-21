@@ -4442,3 +4442,70 @@ COMMENT ON COLUMN tool_maker_usage.input_tokens       IS 'The tokens in that Ope
 COMMENT ON COLUMN tool_maker_usage.output_tokens      IS 'The tokens out that OpenAI counted for those messages, the model''s thinking included, summed.';
 COMMENT ON COLUMN tool_maker_usage.cache_read_tokens  IS 'The tokens in that OpenAI read from its cache for those messages, summed.';
 COMMENT ON COLUMN tool_maker_usage.cache_write_tokens IS 'The tokens in that OpenAI wrote to its cache for those messages, summed.';
+
+-- ---------------------------------------------------------------------------
+-- The calls block: the video calls in chat rooms, in one new table. The
+-- design is in forclaude/video-chat-plan-1.md.
+--
+-- A call is one session of video chat in a chat room: from the moment a
+-- member starts it until the last person has left it. The wallets send
+-- picture and sound to the media server, which runs LiveKit, and never
+-- to this server. This server decides who may join a call, by an access
+-- token that it signs (src/calls/).
+--
+-- chat_room_calls is one row for each call: the chat it was in, who
+-- started it, when it started, and when it ended. It holds no row and no
+-- column for a person who joins a call. /start-chat-call writes the row
+-- after LiveKit has created the call. The end is written when this
+-- server finds that LiveKit no longer has the call: by the timer of the
+-- calls (src/calls/calls.timer.js), or by /join-chat-call or
+-- /start-chat-call when somebody asks for the call before the timer came
+-- to it. A row is never deleted.
+--
+-- chat_room_calls_one_running allows a chat one call whose end is not
+-- written. It is an exclusion constraint: a unique index over the rows
+-- with no end, which can be declared inside the table. Two starts in one
+-- chat at the same moment write one row, and the second joins the call
+-- of the first. Its index holds the running calls alone, and every read
+-- of a chat's running call goes through it: /list-chat-rooms for each
+-- room, and the timer's read of all of them.
+--
+-- A start and an end each give the chat's room its next people_seq
+-- (raiseRoomPeopleSeq in src/chat/chat.queries.js), so /list-chat-rooms
+-- hands the room whole, with its `call`, to the wallets of its members.
+--
+-- What the table does not have, and why: no index by a statement of its
+-- own, no trigger and no updated_at. Each of those would make this file
+-- lock the table against writers at every update.
+--
+-- The locks. A transaction that writes a row here writes to chat_rooms
+-- after it and reads no table in between. A run of this file never
+-- locks chat_room_calls, so it never waits for such a transaction, and
+-- the transaction holds nothing that the run asks for: the two cannot
+-- wait in a ring.
+--
+-- For a later block: an ALTER TABLE of chat_room_calls would lock it
+-- whole, and the transactions above hold a row of it while they wait for
+-- chat_rooms: the two could wait in a ring.
+--
+-- The code of before this block does not read the table, so it runs on a
+-- database that has the block. The code of this block reads it at every
+-- read of a chat list, so the block goes onto a database before that
+-- code runs. Stand-alone: no foreign keys. Idempotent: IF NOT EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS chat_room_calls (
+  call_id      BYTEA       PRIMARY KEY CHECK (octet_length(call_id) = 32),
+  chat_room_id BYTEA       NOT NULL CHECK (octet_length(chat_room_id) = 32),
+  started_by   BYTEA       NOT NULL CHECK (octet_length(started_by) = 32),
+  started_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ended_at     TIMESTAMPTZ,
+  CONSTRAINT chat_room_calls_one_running EXCLUDE USING btree (chat_room_id WITH =) WHERE (ended_at IS NULL)
+);
+
+COMMENT ON TABLE  chat_room_calls              IS 'The video calls of the chat rooms, one row per call: the chat, who started it, when it started and when it ended. Holds nobody who joined a call, and no picture and no sound. Written by /start-chat-call; the end by the timer of the calls or by a join. Never deleted.';
+COMMENT ON COLUMN chat_room_calls.call_id      IS 'Random id, 32 raw bytes, made by this server when the call starts. LiveKit on the media server knows the call by this id alone, and the wallets derive the call''s key from the chat''s key and this id.';
+COMMENT ON COLUMN chat_room_calls.chat_room_id IS 'The chat the call is in: chat_rooms.chat_room_id of a private room that is about no listing and no attestor case and is no help chat.';
+COMMENT ON COLUMN chat_room_calls.started_by   IS 'The pod that started the call: the session that sent /start-chat-call, never a value of the request.';
+COMMENT ON COLUMN chat_room_calls.started_at   IS 'When the call started: when its row was written, after LiveKit had created the call. Set by default, never changed.';
+COMMENT ON COLUMN chat_room_calls.ended_at     IS 'When this server found that the media server no longer has the call, which is some seconds after the last person left it. Null while the call is running.';

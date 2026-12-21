@@ -439,7 +439,8 @@ export async function leave(anopod, body) {
  * `seq` before, the answer holds only what changed after it: a room whose
  * people, picture or listing changed, or for which a trade was recorded
  * (/record-chat-trade), or whose help request was ended (/end-help-chat),
- * whole, a room with only a new message
+ * or in which a video call started or ended (src/calls/), whole, a room
+ * with only a new message
  * as { chatRoomId, lastMessage, lastPosition }, and the invites and the
  * join requests written since. Without `since` it holds everything.
  * Since spec section 31 an edit or a delete of a message counts as a new

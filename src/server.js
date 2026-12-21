@@ -5,6 +5,8 @@ import { whetherModelsAreOn } from './anotools/anotools.models.js';
 import { whetherPhotosAreOn } from './anotools/anotools.photos.js';
 import { startAnotoolsTimer, stopAnotoolsTimer } from './anotools/anotools.timer.js';
 import { createApp } from './app.js';
+import { whetherCallsAreOn } from './calls/calls.livekit.js';
+import { startCallsTimer, stopCallsTimer } from './calls/calls.timer.js';
 import { env } from './config/env.js';
 import { startDaoClock, stopDaoClock } from './dao/dao-clock.js';
 import { closePool, query } from './db/pool.js';
@@ -20,14 +22,14 @@ import { startPaymentClock, stopPaymentClock } from './site-payments/payment-clo
  * (src/config/env.js) and Node.js's cluster module.
  *
  * WORKERS not set, or 0: one process does everything. It answers the
- * requests and runs the five timers.
+ * requests and runs the six timers.
  *
  * WORKERS a number: the process that is started is the primary process. It
  * answers no request. It starts that many workers, each a process of this
  * same file with the settings that the primary process read at its own
  * start, and the cluster module has it hold the port and hand each
  * connection that comes in to a worker, each worker in its turn. It runs
- * the five timers. When a worker has ended, it starts a new one
+ * the six timers. When a worker has ended, it starts a new one
  * WORKER_AGAIN_MS later.
  *
  * A worker answers requests and runs no timer. A security alert that one
@@ -121,6 +123,14 @@ function whenListening() {
   // then every minute, the help chats whose help request was ended more
   // than HELP_CHAT_KEEP_DAYS days ago are deleted.
   startHelpTimer();
+  // Whether the video calls in chat rooms are on, where the media server
+  // is and how many people a call takes (src/calls/calls.livekit.js).
+  console.log(whetherCallsAreOn());
+  // And the timer of the calls (src/calls/calls.timer.js): once now, then
+  // every 15 seconds, the calls whose end is not written yet are asked
+  // of the media server, and the end of each call that it no longer has
+  // is written. With calls off it is not started.
+  startCallsTimer();
 }
 
 /** Starts one worker. */
@@ -188,6 +198,7 @@ async function shutdown(signal) {
   stopPaymentClock();
   stopAnotoolsTimer();
   stopHelpTimer();
+  stopCallsTimer();
   // One line for a shutdown, from the process that was started first.
   if (!isWorker) console.log(`\n${signal} received, shutting down...`);
 

@@ -24,6 +24,8 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | A help request: who asked the moderators for help and when, where it stands, and which moderators started and ended the chat | in the clear, and an ended one for good | the pending and the current ones to every moderator, with how many are pending; a member's own, until it is ended, to that member; an ended one's id, state and member to the people in its chat |
 | Which room is the help chat of which help request | in the clear | the people in that chat; every moderator while the help request is current |
 | Which moderators have a help invite to a help chat, and the room key wrapped for each | the names in the clear, the key as ciphertext that the server cannot open | each moderator is told of its own invite alone, and takes its key when it joins |
+| A video call in a chat: in which chat it runs or ran, who started it, when it started and when it ended | in the clear, and an ended one for good | the running one to the members of the chat. No picture and no sound of a call reaches this server: the wallets send them to the media server, a machine of its own that runs LiveKit, the open-source program that passes them on between the people in a call. This server writes no row for a person who joins |
+| A pod's access token for a video call: the call's id and the pod's id, signed with the media server's secret | made at each start and each join, and stored nowhere | the pod itself, which shows it to the media server. The media server so learns which pods are in which call, and never which chat a call belongs to |
 | The stickers: the sets, the tags and the pictures | in the clear, the same for everybody | the lists to every pod that has finished its setup; a picture to anybody |
 | A listing: its side, quantity, currency, country, price, status and owner | in the clear | every pod that has finished its setup |
 | A DAO proposal, and every support and vote with the voter's username, weight and time | in the clear | every pod that has finished its setup |
@@ -356,6 +358,13 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/join-help-chat` | setup and moderator | The caller, who has a help invite, joins the chat of a current help request. |
 | `/end-help-chat` | moderator | Ends the chat of a current help request: nobody writes in it any more, and the member can ask again. |
 
+### calls/
+
+| Route | Level | What it does |
+| --- | --- | --- |
+| `/start-chat-call` | setup | A member of a chat with one person or of a group chat starts a video call there or joins the running one: the call, the media server's address, an access token. |
+| `/join-chat-call` | setup | A member of the chat joins the call that is running in it; refused when the media server no longer has the call, and when the call is full. |
+
 ### stickers/
 
 | Route | Level | What it does |
@@ -549,6 +558,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `chat_trade_text_cut` | the table's one row: the message position up to which a chat's trade is still found by an id in a message's text. |
 | `help_requests` | one help request of a member to the moderators: who asked, where it stands, who started and ended its chat; never deleted. |
 | `help_invites` | one moderator's help invite to one help chat: the room key wrapped for it, until it joins, the chat ends or it is revoked. |
+| `chat_room_calls` | one video call in a chat: the chat, who started it, when it started and when it ended; never deleted. |
 | `sticker_sets` | one set of stickers, with its place in the row of sets. |
 | `stickers` | one sticker: its set, its number, its place in the set and its picture. |
 | `sticker_tags` | one tag of one sticker: a word that brings the sticker up while a person types. |
@@ -631,7 +641,7 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | --- | --- | --- |
 | `NODE_ENV` | `development` | Read at the start; nothing in this program acts on it. |
 | `PORT` | `3100` | The port that the server listens on. |
-| `WORKERS` | `0` | How many workers answer the requests. `0`, or not set: one process does everything. A number: a primary process starts that many workers and runs the five timers itself. |
+| `WORKERS` | `0` | How many workers answer the requests. `0`, or not set: one process does everything. A number: a primary process starts that many workers and runs the six timers itself. |
 | `PGHOST` | `127.0.0.1` | The host of PostgreSQL. |
 | `PGPORT` | `5432` | The port of PostgreSQL. |
 | `PGDATABASE` | none: required | The name of the database. |
@@ -709,6 +719,10 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `ANOTOOLS_TOOLS_PER_DAY` | `4` | How many anoTools one pod keeps in any 24 hours: a tool that Joy made in the tool maker counts when its member keeps it. |
 | `ANOTOOLS_TOOLS_PER_POD` | `200` | How many kept anoTools one pod has at the most. |
 | `HELP_CHAT_KEEP_DAYS` | `30` | For how many days of 24 hours an ended help chat can still be read; then the timer of the help chats deletes it. A whole number from 1 to 89,478,485. |
+| `LIVEKIT_URL` | none: video calls are off | The media server's address, `ws://` or `wss://` and a host. With one or two of its three settings set, or another form, this server does not start. |
+| `LIVEKIT_API_KEY` | none | The name of the key with which this server signs its requests to the media server and every access token. |
+| `LIVEKIT_API_SECRET` | none | That key's secret. |
+| `CALL_MAX_PEOPLE` | `50` | How many people one video call takes. |
 
 ## Genesis and appointments
 
@@ -733,7 +747,7 @@ inserts the `appointments` row with `appointed_by = 'operator'`, or ends the pod
 
 ```
 src/
-  server.js        starts the server, its workers when the setting WORKERS names a number, and its five timers, and shuts down cleanly
+  server.js        starts the server, its workers when the setting WORKERS names a number, and its six timers, and shuts down cleanly
   app.js           builds the Express app, sets the largest body and mounts the routers
   config/          the settings, read and checked once at the start
   db/              the shared connection pool, and the helper for a transaction
@@ -754,6 +768,7 @@ src/
   security/        the two security buckets
   chat/            rooms, invites, join requests, messages, a room's picture, and which trade belongs to which marketplace chat
   help/            the help requests: a member asks the moderators for help; their list, the start, the join and the end of a help chat, and the timer that deletes an ended one
+  calls/           video calls in chats: the start and the join of a call, the requests to the media server, the access tokens, and the timer that writes a call's end
   pictures/        the image scanner: the call to the redraw server and the call to the AI server; and the checks of a photo's file
   stickers/        the stickers: the list, a picture, and the rules of a set's name and of a sticker's number
   marketplace/     the listings
@@ -780,7 +795,7 @@ docs/              old papers, frozen: see the last part
 
 Each feature folder has its router (the paths and their levels), its handlers (HTTP in and out only), its service (the checks, in order, which answer `ok(status, body)` or `refuse(status, reason)`) and its queries (the SQL). Every write of more than one row is one transaction through `src/db/transaction.js`.
 
-Five timers run in the process, each once at the start and then every minute: the DAO clock (`src/dao/dao-clock.js`), the alert sender (`src/alerts/alert-sender.js`), the payment clock (`src/site-payments/payment-clock.js`), the timer of the anoTools (`src/anotools/anotools.timer.js`) and the timer of the help chats (`src/help/help.timer.js`). With the setting `WORKERS` they run in the primary process alone; a worker runs none of them, and still sends at once a security alert that a request of its own raised. Three files call the validators: `src/dao/validators.client.js` for the DAO stakes, `src/license/fund-payments.client.js` for what an account paid into the fund, and `src/site-payments/confirm.client.js` for whether a transfer is written.
+Six timers run in the process, each once at the start. Five then run every minute: the DAO clock (`src/dao/dao-clock.js`), the alert sender (`src/alerts/alert-sender.js`), the payment clock (`src/site-payments/payment-clock.js`), the timer of the anoTools (`src/anotools/anotools.timer.js`) and the timer of the help chats (`src/help/help.timer.js`). The sixth, the timer of the calls (`src/calls/calls.timer.js`), runs every 15 seconds, and only while the three settings of the media server are set. With the setting `WORKERS` they run in the primary process alone; a worker runs none of them, and still sends at once a security alert that a request of its own raised. Three files call the validators: `src/dao/validators.client.js` for the DAO stakes, `src/license/fund-payments.client.js` for what an account paid into the fund, and `src/site-payments/confirm.client.js` for whether a transfer is written.
 
 ## Not built, by decision
 
