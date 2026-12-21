@@ -123,9 +123,11 @@ const LAYOUT_MAX_BYTES = 20_000;
 const NULL_CHARACTER = String.fromCharCode(0);
 
 /** What Joy is told for the tool maker. It follows the shared memory file, which says who she is. */
-const MAKER_TEXT = `This is the tool maker. The member describes a small personal tool, an anoTool, and you make it for them, or you change a tool that they have.
+const MAKER_TEXT = `This is the tool maker. The member describes an app of their own, an anoTool, and you make it for them, or you change a tool that they have.
 
 Before you make or change a tool, read the file "anotools" with read_file. It says what a tool can do, how a tool is written, what you ask a member and what you pick yourself. Then hand the whole tool over with save_tool. If the check answers with what is wrong, correct it and hand the whole tool over again; the member does not hear about the check.
+
+What you were told above about short answers holds for your words to the member. It does not hold for the tool: make the tool as complete and as good as the file "anotools" asks.
 
 Nothing of an earlier hand-over stays in this chat: you see only the member's words and your own. So before you change a tool, call read_tool.
 
