@@ -5,6 +5,7 @@ import { countPendingHelpRequests } from '../help/help.queries.js';
 import { find as findChallenge, take as takeChallenge } from '../auth/challenges.queries.js';
 import { insertBusinessPod } from '../business/business-pods.queries.js';
 import { businessFactsOf, businessStatusOf, hasBusinessShape } from '../business/business.service.js';
+import { statusOfLive } from '../live/live.service.js';
 import { hasSignatureShape, verifySignatures } from '../auth/signed-request.js';
 import {
   decodeBase64Url,
@@ -364,15 +365,27 @@ export async function checkUsername(body) {
  * is not in such a tool, or no longer. The wallet holds the three numbers
  * against the ones that it knows. It is one more statement, after the six
  * reads, which no other request makes.
+ *
+ * For a pod that has finished its setup the answer also says what is
+ * live (src/live/live.service.js, statusOfLive, which names every field):
+ * `live`, the running live streams whose posts are in the caller's
+ * anoBox, which is one more read beside the six; `siteLive`, when the
+ * body names `site`, the site whose page the wallet shows; and
+ * `liveStreams`, when the body names `liveStreams`, the live streams
+ * whose posts the page on the screen shows, each with its number of
+ * viewers, its end and where its comments stand. So a live stream's post
+ * appears, changes its number and changes to its end in an open wallet
+ * with no request of its own.
  */
 export async function status(anopod, body) {
-  const [vouchCount, seeds, buckets, role, business, anoBoxNew] = await Promise.all([
+  const [vouchCount, seeds, buckets, role, business, anoBoxNew, live] = await Promise.all([
     countVouches(anopod.anopodId),
     seedStatus(anopod.anopodId),
     countBucketRows(anopod.anopodId),
     findLiveRole(anopod.anopodId),
     businessStatusOf(anopod),
     countNewPosts(anopod),
+    statusOfLive(anopod, body),
   ]);
   const help = role === 'moderator' ? { helpPending: await countPendingHelpRequests() } : {};
   const shownTool = isObject(body) && body.anocloudtool !== undefined && body.anocloudtool !== null ? decodeId(body.anocloudtool) : undefined;
@@ -392,6 +405,7 @@ export async function status(anopod, body) {
     anoBoxNew,
     ...help,
     ...news,
+    ...live,
   });
 }
 

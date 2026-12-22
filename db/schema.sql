@@ -4509,3 +4509,141 @@ COMMENT ON COLUMN chat_room_calls.chat_room_id IS 'The chat the call is in: chat
 COMMENT ON COLUMN chat_room_calls.started_by   IS 'The pod that started the call: the session that sent /start-chat-call, never a value of the request.';
 COMMENT ON COLUMN chat_room_calls.started_at   IS 'When the call started: when its row was written, after LiveKit had created the call. Set by default, never changed.';
 COMMENT ON COLUMN chat_room_calls.ended_at     IS 'When this server found that the media server no longer has the call, which is some seconds after the last person left it. Null while the call is running.';
+
+-- ---------------------------------------------------------------------------
+-- The live streams block: the live streams of the sites, in two new tables.
+-- The design is in forclaude/live-streams-plan-1.md.
+--
+-- A live stream is one session in which the owner of a site sends their
+-- camera's picture and their microphone's sound to members who only
+-- watch, from the request that starts it until it ends. It is a post on
+-- the site: the post is written once the streamer's picture or sound is
+-- at the media server, it arrives in the followers' anoBoxes like every
+-- post, and it stays after the end. A business pod goes live while its
+-- license is paid, and every anoPod with a finished setup can watch. A
+-- personal anoPod goes live on its personal site, and only its followers
+-- can watch. The wallets send and receive picture and sound at the media
+-- server, which runs LiveKit, and never at this server. This server
+-- decides who may go live and who may watch, by the access tokens that it
+-- signs (src/live/, src/calls/calls.livekit.js). Nothing is recorded.
+--
+-- site_live_streams is one row for each live stream. /start-live-stream
+-- writes it after LiveKit has created the room, with no post yet.
+-- /announce-live-stream writes the post, once LiveKit says that the
+-- streamer is in the room and sends, and puts the post's id and the
+-- start into the row: from then on the live stream is announced. A live
+-- stream that is never announced has no post, and no member sees it. The
+-- end is written by /end-live-stream, by the owner's /delete-site-post
+-- and a moderator's /take-down-site-post of the live stream's post, by
+-- the timer of the calls (src/calls/calls.timer.js), and by a
+-- /start-live-stream or a /watch-live-stream that finds the room gone. A
+-- row is never deleted.
+--
+-- site_live_stream_viewers is one row for each member who watches a live
+-- stream: the member's anoPod and a made-up id, which is the id that
+-- LiveKit and every wallet in the room know that member by. A row is
+-- written the first time /watch-live-stream lets a member in, and it is
+-- in the clear. No route hands a row out. When a live stream ends, its
+-- rows are counted, the number goes into site_live_streams.watched, and
+-- the rows are deleted, all in the transaction that writes the end. So
+-- this table holds who watches the live streams that are running, and
+-- nobody who watched one that has ended.
+--
+-- site_live_streams_one_running allows a site one live stream whose end
+-- is not written. It is an exclusion constraint, as the calls' is: a
+-- unique index over the rows with no end, which can be declared inside
+-- the table. The reads of the running live streams go through it: the
+-- one of /check-anopod-status for every open wallet, and a site's own.
+--
+-- site_live_streams_room_open is an index and no rule: the id is the
+-- primary key, so no two rows can ever break it. It holds the live
+-- streams whose room LiveKit may still have, which are the running ones
+-- and the ended ones whose room this server has not yet seen gone. The
+-- timer reads exactly those rows at each of its runs, and the table
+-- keeps every live stream there ever was. It is declared as an exclusion
+-- constraint because that is the one way to declare an index over a
+-- part of the rows inside a table.
+--
+-- What the two tables do not have, and why: no index by a statement of
+-- its own, no trigger and no updated_at. Each of those would make this
+-- file lock the table against writers at every update. site_posts gets
+-- no column: a post's live stream is found by the post's id
+-- (site_live_streams_post_id_key), because a new column would make this
+-- file lock site_posts whole at every update, and the anoBox's reads
+-- take the sites' tables in another order than this file locks them
+-- (the personal sites block says so of its own text table).
+--
+-- The locks. A run of this file never locks either table, so it waits
+-- for no transaction's row here. A transaction that writes the post of a
+-- live stream locks the site's row first, as /create-site-post does,
+-- then the live stream's row, then writes a new row of site_posts and,
+-- for a personal site, of site_post_texts, and writes the live stream's
+-- row last. The owner's delete and a moderator's take-down write their
+-- row of site_posts first and end the live stream after it; the post of
+-- an announce is a new row that neither of them can name yet. A
+-- transaction that only ends a live stream, or that writes a viewer's
+-- row, touches these two tables alone: it locks the live stream's row
+-- first, then the viewers' rows. So no two of them wait for each other
+-- in a ring.
+--
+-- For a later block: an ALTER TABLE of either table would lock it whole,
+-- and the transactions above hold a row of site_posts while they wait
+-- for a row here: the two could wait in a ring.
+--
+-- The code of before this block does not read the tables, so it runs on
+-- a database that has the block. The code of this block reads
+-- site_live_streams at every /check-anopod-status of a pod with a
+-- finished setup and at every list of posts, so the block goes onto a
+-- database before that code runs. Stand-alone: no foreign keys.
+-- Idempotent: IF NOT EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS site_live_streams (
+  live_stream_id  BYTEA       PRIMARY KEY CHECK (octet_length(live_stream_id) = 32),
+  anopod_id       BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  post_id         BYTEA       CHECK (octet_length(post_id) = 32),
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  started_at      TIMESTAMPTZ,
+  ended_at        TIMESTAMPTZ,
+  ended_by        TEXT        CHECK (ended_by IN ('streamer', 'streamer gone', 'not announced', 'room gone', 'post deleted', 'post taken down')),
+  gone_since      TIMESTAMPTZ,
+  no_sender_since TIMESTAMPTZ,
+  watching        INTEGER     NOT NULL DEFAULT 0 CHECK (watching >= 0),
+  watched         INTEGER     CHECK (watched >= 0),
+  room_closed_at  TIMESTAMPTZ,
+  CONSTRAINT site_live_streams_post_id_key UNIQUE (post_id),
+  CONSTRAINT site_live_streams_one_running EXCLUDE USING btree (anopod_id WITH =) WHERE (ended_at IS NULL),
+  CONSTRAINT site_live_streams_room_open EXCLUDE USING btree (live_stream_id WITH =) WHERE (room_closed_at IS NULL),
+  CONSTRAINT site_live_streams_announced_check
+    CHECK ((post_id IS NULL) = (started_at IS NULL)),
+  CONSTRAINT site_live_streams_ended_check
+    CHECK ((ended_at IS NULL) = (ended_by IS NULL) AND (ended_at IS NULL) = (watched IS NULL))
+);
+
+COMMENT ON TABLE  site_live_streams                 IS 'The live streams of the sites, one row per live stream: the site, its post once it is announced, when it started and ended and how it ended, since when the streamer is gone, how many were watching at the timer''s last run, and how many different members watched. Holds no picture and no sound, and nobody who watched. Written by /start-live-stream; the post by /announce-live-stream; the end by /end-live-stream, by a delete or a take-down of its post, by the timer of the calls, or by a request that finds the room gone. Never deleted. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN site_live_streams.live_stream_id  IS 'Random id, 32 raw bytes, made by this server when the live stream starts. LiveKit on the media server knows the live stream''s room by this id alone, and for a personal site the wallets derive the live stream''s key from the site''s secret and this id.';
+COMMENT ON COLUMN site_live_streams.anopod_id       IS 'The site that is live: the id of its business pod, or of the personal anoPod whose personal site it is. The streamer is in the room under this id. A site has one live stream with no end at the most (site_live_streams_one_running).';
+COMMENT ON COLUMN site_live_streams.post_id         IS 'The live stream''s post: site_posts.post_id, written by /announce-live-stream. Null until then, and for good for a live stream that was never announced. A post has one live stream at the most (site_live_streams_post_id_key); the lists of posts find a post''s live stream by this column.';
+COMMENT ON COLUMN site_live_streams.created_at      IS 'When the row was written: /start-live-stream, after LiveKit had created the room. Set by default, never changed. A live stream that is not announced two minutes after it is ended by the timer.';
+COMMENT ON COLUMN site_live_streams.started_at      IS 'When the live stream started for the members: the moment its post was written, which is site_posts.created_at of that post. Null until it is announced (site_live_streams_announced_check).';
+COMMENT ON COLUMN site_live_streams.ended_at        IS 'When the live stream ended; null while it is running. For an end because the streamer was gone for two minutes it is the moment in gone_since, so that the wait is not counted into the live stream''s length. Set with ended_by and watched (site_live_streams_ended_check).';
+COMMENT ON COLUMN site_live_streams.ended_by        IS 'How it ended: streamer (the owner''s /end-live-stream), streamer gone (the timer: the streamer was gone for two minutes), not announced (the timer: no post two minutes after the row was written), room gone (LiveKit no longer had the room, as after its restart), post deleted (the owner deleted the post), post taken down (a moderator took the post down).';
+COMMENT ON COLUMN site_live_streams.gone_since      IS 'For a running live stream that is announced: the moment at which the timer first found the streamer gone, which is when LiveKit''s record says that the streamer is not in the room and LiveKit counts nobody there who sends; null while the streamer is there. The timer empties it when the streamer is back, and ends the live stream once it is two minutes old. /announce-live-stream empties it too.';
+COMMENT ON COLUMN site_live_streams.no_sender_since IS 'For a running live stream that is announced: the moment at which the timer first found that LiveKit''s record says that the streamer is in the room while LiveKit counts nobody there who sends; null otherwise. LiveKit''s count of the people who send is a second sign beside its record of the streamer, which the timer asks for with GetParticipant: the record is written at events and could be left behind by one. Once this moment is two minutes old the timer ends the live stream, as it does for a streamer who is gone.';
+COMMENT ON COLUMN site_live_streams.watching        IS 'How many viewers LiveKit counted in the room at the timer''s last run: its number of people, less one while LiveKit counts somebody who sends, which in a live stream only the streamer can. The lists of posts and /check-anopod-status hand it out for a post whose wallet is not connected to the live stream. 0 once the live stream has ended.';
+COMMENT ON COLUMN site_live_streams.watched         IS 'How many different members watched: the number of rows that the live stream had in site_live_stream_viewers at the moment at which its end was written. Null while it is running.';
+COMMENT ON COLUMN site_live_streams.room_closed_at  IS 'When this server saw that LiveKit no longer has the live stream''s room; null while LiveKit may still have it. After an end the timer sends DeleteRoom again at each of its runs until this is set. The timer reads the rows in which it is null (site_live_streams_room_open).';
+
+CREATE TABLE IF NOT EXISTS site_live_stream_viewers (
+  live_stream_id BYTEA       NOT NULL CHECK (octet_length(live_stream_id) = 32),
+  anopod_id      BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  viewer_id      BYTEA       NOT NULL CHECK (octet_length(viewer_id) = 32),
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (live_stream_id, anopod_id)
+);
+
+COMMENT ON TABLE  site_live_stream_viewers                IS 'Who watches the live streams that are running, one row per live stream and member: written the first time /watch-live-stream lets the member in, in the clear, and handed out by no route. When a live stream ends, its rows are counted into site_live_streams.watched and deleted, in the transaction that writes the end: the table holds nobody who watched a live stream that has ended. It has no index of its own and no trigger. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN site_live_stream_viewers.live_stream_id IS 'The live stream: site_live_streams.live_stream_id.';
+COMMENT ON COLUMN site_live_stream_viewers.anopod_id      IS 'The member who watches: the session that sent /watch-live-stream, never a value of the request. A member has one row for a live stream, however often they leave and come back (the primary key). The streamer has none.';
+COMMENT ON COLUMN site_live_stream_viewers.viewer_id      IS 'The made-up id under which this member is in the live stream''s room: 32 random bytes that this server made for this member in this live stream. It stands in the member''s access token in the place of the anoPod''s id, so that LiveKit, the streamer''s wallet and the other viewers'' wallets are told a made-up id and never who a viewer is. It is the same for every connection of the member to this live stream, so a second connection takes the place of the first.';
+COMMENT ON COLUMN site_live_stream_viewers.created_at     IS 'When the member was first let in. Set by default, never changed.';

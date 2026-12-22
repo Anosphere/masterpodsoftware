@@ -18,6 +18,7 @@ import { helpRouter } from './help/help.router.js';
 import { joyRouter } from './joy/joy.router.js';
 import { keepersRouter } from './keepers/keepers.router.js';
 import { licenseRouter } from './license/license.router.js';
+import { liveRouter } from './live/live.router.js';
 import { sitePaymentsRouter } from './site-payments/site-payments.router.js';
 import { sitesRouter } from './sites/sites.router.js';
 import { marketplaceRouter } from './marketplace/marketplace.router.js';
@@ -71,6 +72,7 @@ export function createApp() {
   app.use(chatRouter); // owns the nineteen chat routes, /create-chat-room to /get-chat-public-keys
   app.use(helpRouter); // owns the seven routes of the help requests, /request-help to /end-help-chat
   app.use(callsRouter); // owns the two routes of the calls, /start-chat-call and /join-chat-call
+  app.use(liveRouter); // owns the four routes of the live streams of the sites, /start-live-stream, /announce-live-stream, /watch-live-stream and /end-live-stream
   app.use(stickersRouter); // owns /list-stickers and GET /sticker-picture/:set/:number
   app.use(marketplaceRouter); // owns /create-listing, /close-listing, /list-listings, /get-listing
   app.use(anosAccountsRouter); // owns /create-anos-account, /mark-anos-account-submitted, /list-anos-accounts, /store-first-key-blob, /get-anos-account

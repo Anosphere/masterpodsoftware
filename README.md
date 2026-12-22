@@ -26,6 +26,9 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | Which moderators have a help invite to a help chat, and the room key wrapped for each | the names in the clear, the key as ciphertext that the server cannot open | each moderator is told of its own invite alone, and takes its key when it joins |
 | A video call in a chat: in which chat it runs or ran, who started it, when it started and when it ended | in the clear, and an ended one for good | the running one to the members of the chat. No picture and no sound of a call reaches this server: the wallets send them to the media server, a machine of its own that runs LiveKit, the open-source program that passes them on between the people in a call. This server writes no row for a person who joins |
 | A pod's access token for a video call: the call's id and the pod's id, signed with the media server's secret | made at each start and each join, and stored nowhere | the pod itself, which shows it to the media server. The media server so learns which pods are in which call, and never which chat a call belongs to |
+| A live stream of a site: which site is or was live, its post, when it started and ended and how it ended, how many were watching at the timer's last run, and after the end how many different members watched | in the clear, and an ended one for good | with its post: to every pod that has finished its setup for a business's site, to the owner and the followers for a personal site. No picture and no sound of a live stream reaches this server, and nothing of one is recorded |
+| Who watches a running live stream: one row for each member, with the pod's id and a made-up id | in the clear, until the live stream ends: its rows are then counted and deleted | nobody. The media server and the wallets in a live stream are told the made-up id and the site's pod id, and never a viewer's pod id |
+| A pod's access token for a live stream: the live stream's id and, for the streamer, the site's pod id or, for a viewer, the made-up id, signed with the media server's secret | made at each start and each time a live picture starts, and stored nowhere | the pod itself, which shows it to the media server |
 | The stickers: the sets, the tags and the pictures | in the clear, the same for everybody | the lists to every pod that has finished its setup; a picture to anybody |
 | A listing: its side, quantity, currency, country, price, status and owner | in the clear | every pod that has finished its setup |
 | A DAO proposal, and every support and vote with the voter's username, weight and time | in the clear | every pod that has finished its setup |
@@ -212,7 +215,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/check-username` | none | Says whether a username follows the rule and is free. |
 | `/get-anopod-id` | none | The id of the anoPod with a username, with no login: the wallet's page for a lost passkey asks it. |
 | `/get-anopod-session-keys` | none | A pod's current session public keys and when they run out, for the keyholders' check of who is asking. |
-| `/check-anopod-status` | session | The caller's own state: vouched, setup, role, buckets, business facts, new posts in its anoBox, and for a moderator how many help requests are pending. |
+| `/check-anopod-status` | session | The caller's state: vouched, setup, role, buckets, business facts, new posts in its anoBox, what is live, and for a moderator how many help requests are pending. |
 | `/get-anopod-profile` | session | A pod's public profile with its selfie. |
 | `/complete-setup` | vouched | Stores the pod's key blobs, its backup code keys, its chat keys and its identity blob, once. |
 
@@ -263,10 +266,10 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/set-site-about` | setup | The owner of a site sets the few lines about itself; a business only while its license is paid. |
 | `/create-site-post` | setup | The owner of a site writes a post: a text and up to four pictures, which are checked before they are stored. |
 | `/edit-site-post` | setup | A new text for a post of the caller's own site; the pictures stay. |
-| `/delete-site-post` | setup | The owner deletes a post of its own site; no route hands it out again. |
+| `/delete-site-post` | setup | The owner deletes a post of its own site; no route hands it out again. The post of a running live stream ends that live stream. |
 | `/list-business-reports` | moderator | The open reports about businesses, the oldest first, but for those about the caller's own business. |
 | `/close-business-report` | moderator | One moderator closes a report as upheld or dismissed; an upheld one starts the business's three months again. |
-| `/take-down-site-post` | moderator | A moderator takes a single post of a business's site down; the business is notified. |
+| `/take-down-site-post` | moderator | A moderator takes a single post of a business's site down; the business is notified. The post of a running live stream ends that live stream. |
 | `GET /site-post-picture/:postId/:number` | none | One picture of a post that stands; a personal site's picture is handed out as it is stored, encrypted. |
 | `/create-personal-site` | setup | A personal anoPod makes its site, once: the public halves of the site's key and the owner's wrapped copy of its secret. |
 | `/request-site-follow` | setup | The caller asks to follow a personal site; its owner is notified. |
@@ -364,6 +367,15 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | --- | --- | --- |
 | `/start-chat-call` | setup | A member of a chat with one person or of a group chat starts a video call there or joins the running one: the call, the media server's address, an access token. |
 | `/join-chat-call` | setup | A member of the chat joins the call that is running in it; refused when the media server no longer has the call, and when the call is full. |
+
+### live/
+
+| Route | Level | What it does |
+| --- | --- | --- |
+| `/start-live-stream` | setup | The owner of a site starts a live stream on it or comes back into the running one: the live stream, the media server's address, the streamer's access token. |
+| `/announce-live-stream` | setup | Writes the live stream's post, once the media server says that the streamer is in the room and sends; the post then arrives in the followers' anoBoxes. |
+| `/watch-live-stream` | setup | A viewer's access token, asked when a live picture is about to start; refused when the live stream has ended or is full, and for a personal site's without a follow. |
+| `/end-live-stream` | setup | The owner ends the live stream of its own site: the end, how many different members watched, and the room is closed for everybody. |
 
 ### stickers/
 
@@ -559,6 +571,8 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `help_requests` | one help request of a member to the moderators: who asked, where it stands, who started and ended its chat; never deleted. |
 | `help_invites` | one moderator's help invite to one help chat: the room key wrapped for it, until it joins, the chat ends or it is revoked. |
 | `chat_room_calls` | one video call in a chat: the chat, who started it, when it started and when it ended; never deleted. |
+| `site_live_streams` | one live stream of a site: the site, its post, when it started and ended, how many were watching and how many watched; never deleted. |
+| `site_live_stream_viewers` | one member who watches a running live stream, with a made-up id; deleted when the live stream ends. |
 | `sticker_sets` | one set of stickers, with its place in the row of sets. |
 | `stickers` | one sticker: its set, its number, its place in the set and its picture. |
 | `sticker_tags` | one tag of one sticker: a word that brings the sticker up while a person types. |
@@ -723,6 +737,7 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `LIVEKIT_API_KEY` | none | The name of the key with which this server signs its requests to the media server and every access token. |
 | `LIVEKIT_API_SECRET` | none | That key's secret. |
 | `CALL_MAX_PEOPLE` | `50` | How many people one video call takes. |
+| `LIVE_MAX_VIEWERS` | `500` | How many viewers one live stream of a site takes. It is the live streams' one setting: they are on while the calls are, with the calls' three. |
 
 ## Genesis and appointments
 
@@ -769,6 +784,7 @@ src/
   chat/            rooms, invites, join requests, messages, a room's picture, and which trade belongs to which marketplace chat
   help/            the help requests: a member asks the moderators for help; their list, the start, the join and the end of a help chat, and the timer that deletes an ended one
   calls/           video calls in chats: the start and the join of a call, the requests to the media server, the access tokens, and the timer that writes a call's end
+  live/            live streams of the sites: going live in two requests, watching, the ends, and what the calls' timer does for a running live stream
   pictures/        the image scanner: the call to the redraw server and the call to the AI server; and the checks of a photo's file
   stickers/        the stickers: the list, a picture, and the rules of a set's name and of a sticker's number
   marketplace/     the listings
@@ -795,7 +811,7 @@ docs/              old papers, frozen: see the last part
 
 Each feature folder has its router (the paths and their levels), its handlers (HTTP in and out only), its service (the checks, in order, which answer `ok(status, body)` or `refuse(status, reason)`) and its queries (the SQL). Every write of more than one row is one transaction through `src/db/transaction.js`.
 
-Six timers run in the process, each once at the start. Five then run every minute: the DAO clock (`src/dao/dao-clock.js`), the alert sender (`src/alerts/alert-sender.js`), the payment clock (`src/site-payments/payment-clock.js`), the timer of the anoTools (`src/anotools/anotools.timer.js`) and the timer of the help chats (`src/help/help.timer.js`). The sixth, the timer of the calls (`src/calls/calls.timer.js`), runs every 15 seconds, and only while the three settings of the media server are set. With the setting `WORKERS` they run in the primary process alone; a worker runs none of them, and still sends at once a security alert that a request of its own raised. Three files call the validators: `src/dao/validators.client.js` for the DAO stakes, `src/license/fund-payments.client.js` for what an account paid into the fund, and `src/site-payments/confirm.client.js` for whether a transfer is written.
+Six timers run in the process, each once at the start. Five then run every minute: the DAO clock (`src/dao/dao-clock.js`), the alert sender (`src/alerts/alert-sender.js`), the payment clock (`src/site-payments/payment-clock.js`), the timer of the anoTools (`src/anotools/anotools.timer.js`) and the timer of the help chats (`src/help/help.timer.js`). The sixth, the timer of the calls (`src/calls/calls.timer.js`), runs every 15 seconds, and only while the three settings of the media server are set; the same run looks after the live streams of the sites (`src/live/live.timer.js`). With the setting `WORKERS` they run in the primary process alone; a worker runs none of them, and still sends at once a security alert that a request of its own raised. Three files call the validators: `src/dao/validators.client.js` for the DAO stakes, `src/license/fund-payments.client.js` for what an account paid into the fund, and `src/site-payments/confirm.client.js` for whether a transfer is written.
 
 ## Not built, by decision
 

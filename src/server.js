@@ -13,6 +13,7 @@ import { closePool, query } from './db/pool.js';
 import { startHelpTimer, stopHelpTimer } from './help/help.timer.js';
 import { whoAnswersJoy } from './joy/joy.answer.js';
 import { whetherKeepersAreOn } from './keepers/keepers.service.js';
+import { whetherLiveStreamsAreOn } from './live/live.service.js';
 import { whetherPicturesAreScanned } from './pictures/scanner.js';
 import { howPaymentsAreConfirmed } from './site-payments/confirm.client.js';
 import { startPaymentClock, stopPaymentClock } from './site-payments/payment-clock.js';
@@ -126,10 +127,15 @@ function whenListening() {
   // Whether the video calls in chat rooms are on, where the media server
   // is and how many people a call takes (src/calls/calls.livekit.js).
   console.log(whetherCallsAreOn());
+  // Whether the live streams of the sites are on, and how many viewers
+  // one takes: they are on while the calls are
+  // (src/live/live.service.js).
+  console.log(whetherLiveStreamsAreOn());
   // And the timer of the calls (src/calls/calls.timer.js): once now, then
   // every 15 seconds, the calls whose end is not written yet are asked
   // of the media server, and the end of each call that it no longer has
-  // is written. With calls off it is not started.
+  // is written. The same tick looks after the live streams of the sites
+  // (src/live/live.timer.js). With calls off it is not started.
   startCallsTimer();
 }
 

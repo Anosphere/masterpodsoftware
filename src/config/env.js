@@ -441,7 +441,8 @@ function readAnotools() {
  * secret. The three go together: with all three lines calls are on, with
  * none they are off, and one or two of them stop the boot. CALL_MAX_PEOPLE
  * is how many people one call takes. An error names the variable and
- * never its value.
+ * never its value. The live streams of the sites (src/live/) use the
+ * same three settings and are on while the calls are.
  */
 function readCalls() {
   const url = optionalText('LIVEKIT_URL');
@@ -664,4 +665,12 @@ export const env = Object.freeze({
   // two routes answer 503. CALL_MAX_PEOPLE is how many people one call
   // takes, 50 unless it names another number.
   calls: readCalls(),
+
+  // The live streams of the sites (src/live/). They have no address and
+  // no key of their own: they use the calls' three settings for the
+  // media server, and are on while the calls are. LIVE_MAX_VIEWERS is
+  // how many viewers one live stream takes, 500 unless it names another
+  // number. This server lets no viewer in once LiveKit counts that many,
+  // and has LiveKit create a live stream's room for 50 people more.
+  live: Object.freeze({ maxViewers: optionalInteger('LIVE_MAX_VIEWERS', 500) }),
 });
