@@ -4,7 +4,7 @@ import { answerQuestion, recordQuestion } from './anotools.ask.js';
 import { downloadDocument, getDocument, photosOfDocument, removeDocument } from './anotools.documents.js';
 import { getDraft, keepTool } from './anotools.drafts.js';
 import { answerLayout } from './anotools.layouts.js';
-import { answerMessage, prepareMessage, recordMessage } from './anotools.maker.js';
+import { carryMessage, getMessage, prepareMessage, recordMessage, stopMessage } from './anotools.maker.js';
 import { photoHeads, photos } from './anotools.photos.js';
 import { pictures } from './anotools.pictures.js';
 import { attempt, deleteTool, get, list, press } from './anotools.service.js';
@@ -67,8 +67,8 @@ function send(res, result) {
 
 /**
  * Answers a request that passed its checks and whose work takes a
- * model's time, a question to a model, a new layout or a message in the
- * tool maker, as a stream with status 200: lines of JSON with a line
+ * model's time, a question to a model or a new layout, as a stream
+ * with status 200: lines of JSON with a line
  * break after each (application/x-ndjson), as the answer to a message
  * for Joy is. `answerOf` does the work: it is called with the calls
  * below, hands on what comes meanwhile through them, and returns the
@@ -93,19 +93,6 @@ function send(res, result) {
  * "name": "...", "note": "..." } when the layout is kept, { "error":
  * "layout not made" } when it is not, or one of the three errors above
  * (answerLayout in anotools.layouts.js).
- *
- * The lines of a message in the tool maker (answerMessage in
- * anotools.maker.js):
- *
- *   { "text": "..." }      a piece of Joy's answer, as she writes it
- *   { "making": true }     Joy has begun to hand a tool over
- *   { "tool": "<id>" }     a hand-over was taken, and the pod's draft is
- *                          written under this id
- *   { "done": true, "stop": "end" | "length" | "refused" }
- *                          the last line of an answer that ended
- *   { "error": "joy busy" | "joy unavailable" | "joy was cut off" }
- *                          the last line of an answer that failed, in
- *                          the words of /ask-joy
  *
  * An empty line may come between them and means nothing.
  *
@@ -154,6 +141,67 @@ async function streamAnswer(res, answerOf, record) {
   }
 
   await record();
+}
+
+/**
+ * Answers a message in the tool maker that passed its checks, as a
+ * stream of the same form as streamAnswer writes. One thing differs:
+ * when the wallet goes away before the end, nothing is stopped. The
+ * wallet is told nothing more, Joy's work goes on to its end, and the
+ * pod's row of tool_maker_messages says where the message stands
+ * (carryMessage in anotools.maker.js). So a message whose wallet went
+ * away while it was still being checked is carried out too. The lines:
+ *
+ *   { "text": "..." }      a piece of Joy's answer, as she writes it
+ *   { "making": true }     Joy has begun to hand a tool over
+ *   { "tool": "<id>" }     a hand-over was taken, and the pod's draft is
+ *                          written under this id
+ *   { "done": true, "stop": "end" | "length" | "refused" }
+ *                          the last line of an answer that ended
+ *   { "error": "joy busy" | "joy unavailable" | "joy was cut off" }
+ *                          the last line of an answer that failed, in
+ *                          the words of /ask-joy
+ *   { "stopped": true }    the last line of an answer that the member
+ *                          stopped (/stop-tool-maker)
+ *
+ * An empty line may come between them and means nothing. The first
+ * empty line goes out at once, before OpenAI is asked: a proxy in front
+ * of this server hands an answer's beginning on only with its first
+ * piece, and a wallet that has the beginning knows that its message was
+ * taken, also when it reads no line after it. The tokens that OpenAI
+ * counted are written when Joy's work has ended.
+ */
+async function streamMessage(res, message) {
+  let gone = res.destroyed; // the wallet's connection closed before the answer ended
+  let ended = false;
+  res.on('close', () => {
+    if (!ended) gone = true;
+  });
+
+  if (!gone) {
+    res.status(200).set({ 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.flushHeaders();
+  }
+  const write = (text) => {
+    if (!gone) res.write(text);
+  };
+  write('\n');
+  const beat = setInterval(() => write('\n'), BEAT_MS);
+
+  try {
+    const last = await carryMessage(message, {
+      onText: (text) => write(`${JSON.stringify({ text })}\n`),
+      onLine: (line) => write(`${JSON.stringify(line)}\n`),
+      walletGone: () => gone,
+    });
+    write(`${JSON.stringify(last)}\n`);
+  } finally {
+    clearInterval(beat);
+    ended = true;
+    if (!gone) res.end();
+  }
+
+  await recordMessage(message);
 }
 
 /** POST /list-anotools */
@@ -232,18 +280,28 @@ export async function saveAnotoolTyped(req, res) {
 
 /**
  * POST /ask-tool-maker. A message that passed its checks is answered as
- * a stream (streamAnswer), and the tokens that OpenAI counted for it
- * are written when the stream has ended. A refusal is answered as JSON
- * with its status.
+ * a stream (streamMessage), and Joy's work on it goes on to its end
+ * also when the wallet goes away meanwhile; the tokens that OpenAI
+ * counted for it are written when that work has ended. A refusal is
+ * answered as JSON with its status.
  */
 export async function askToolMaker(req, res) {
   const result = await attempt('/ask-tool-maker', () => prepareMessage(req.anopod, req.body));
   if (result.ok) {
-    const { message } = result;
-    await streamAnswer(res, (calls) => answerMessage(message, calls), () => recordMessage(message));
+    await streamMessage(res, result.message);
     return;
   }
   send(res, result);
+}
+
+/** POST /get-tool-maker-message */
+export async function getToolMakerMessage(req, res) {
+  answer(res, await attempt('/get-tool-maker-message', () => getMessage(req.anopod)));
+}
+
+/** POST /stop-tool-maker */
+export async function stopToolMaker(req, res) {
+  answer(res, await attempt('/stop-tool-maker', () => stopMessage(req.anopod, req.body)));
 }
 
 /** POST /get-anotool-draft */

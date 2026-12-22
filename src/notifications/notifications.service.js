@@ -11,7 +11,7 @@ const MAX_LIMIT = 500;
 const MAX_MARK = 500;
 
 /**
- * The forty-one kinds of a notification: the names in the check on
+ * The forty-two kinds of a notification: the names in the check on
  * notifications.kind (db/schema.sql; spec section 6). `kinds` of
  * /list-notifications takes these names and no other. Three are a
  * business pod's (spec section 39), four are the business sites' (spec
@@ -21,9 +21,12 @@ const MAX_MARK = 500;
  * of the entries of an anoTool that come within 30 days of their end
  * (src/anotools/anotools.timer.js), one, helpChatStarted, is that of a
  * member whose help chat a moderator has started
- * (src/help/help.service.js), and the last five are those of the
+ * (src/help/help.service.js), five are those of the
  * anoCloudTools: an invitation, its two answers, somebody taken out of
- * a tool, and a tool deleted (src/anotools/anocloudtools.service.js).
+ * a tool, and a tool deleted (src/anotools/anocloudtools.service.js),
+ * and the last, toolMakerAnswered, tells a pod that Joy answered its
+ * message in the tool maker, or made its tool, after the wallet had gone
+ * (src/anotools/anotools.maker.js).
  */
 const KINDS = [
   'vouchRequest', 'vouchApproved', 'vouchDeclined', 'vouched',
@@ -42,6 +45,7 @@ const KINDS = [
   'anotoolEntriesEnding',
   'helpChatStarted',
   'anocloudtoolInvite', 'anocloudtoolAccepted', 'anocloudtoolDeclined', 'anocloudtoolRemoved', 'anocloudtoolDeleted',
+  'toolMakerAnswered',
 ];
 
 /** True when a body names a field: the value is there and not null. */
@@ -54,7 +58,7 @@ function isNumberFrom(value, min) {
   return Number.isSafeInteger(value) && value >= min;
 }
 
-/** True for the `kinds` of /list-notifications: a list of 1 to 41 of the kinds, each of them once. */
+/** True for the `kinds` of /list-notifications: a list of 1 to 42 of the kinds, each of them once. */
 function areKinds(value) {
   return (
     Array.isArray(value) &&

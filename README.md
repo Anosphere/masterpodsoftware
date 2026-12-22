@@ -76,6 +76,8 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | Who changed an entry of an anoCloudTool last, and when | in the clear | the pods that are handed the entry |
 | A message in the tool maker, where a member has Joy make or change a tool: the chat's words and the member's memory file | they pass through in the clear and are stored nowhere | OpenAI, which also gets a hash of the pod's id |
 | How many messages a pod sent in the tool maker on a day, and how many tokens OpenAI counted for them | in the clear, with no text | nobody |
+| Where a pod's last message in the tool maker stands: whether it is about a new tool or which kept tool, whether Joy's work is under way and how it ended, and whether it wrote the draft | in the clear, until the pod's next message there and for 24 hours at the most | the pod itself |
+| Joy's answer to a pod's last message in the tool maker | this server encrypts it to the pod's own key when Joy's work has ended and writes ciphertext, which it cannot open; until the pod's next message there and for 24 hours at the most | the pod itself |
 | A draft, a tool that Joy made and that its member has not kept yet: its title, page, fields, buttons with their instructions, and layouts | in the clear, as every tool | the pod itself; OpenAI, when Joy reads it or hands it over; the AI server gets the layouts for their check, with the names of the tool's boxes, lists, fields and pictures |
 | A kept tool, when its member has Joy change it | in the clear | OpenAI, when Joy reads it |
 | How many entries and documents a tool holds | counted from rows that are in the clear | OpenAI, with the tool that Joy reads |
@@ -187,7 +189,7 @@ A request that carries a photo is a form upload (`multipart/form-data`) in the p
 
 Both signatures are over the RFC 8785 canonical bytes of `payload` (`canonicalize` on both ends). `src/auth/require-session.js` checks, in order: the shape, the pod exists, the session has not expired (`EPHEMERAL_KEY_HOURS`), `path` is this route, `timestamp` is within `TIMESTAMP_WINDOW_SECONDS` of the server clock, both signatures verify, and `nonce` is new (`401 replay` otherwise). `body` is the route's own object, an empty object where a route has none. Who is asking always comes from the verified signature, never from the body.
 
-Ids are 32 random bytes, hex on the wire, `BYTEA` in the database. Byte strings are hex (base64 accepted) except images and the WebAuthn JSON, which are base64 / base64url as the browser produces them.
+Ids are 32 random bytes, hex on the wire, `BYTEA` in the database; the id of a message in the tool maker is 16 bytes, which its wallet makes. Byte strings are hex (base64 accepted) except images and the WebAuthn JSON, which are base64 / base64url as the browser produces them.
 
 ## Routes
 
@@ -447,7 +449,9 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/delete-anotool-document` | setup | Deletes one document of a tool, in an anoCloudTool the caller's own, or any for its owner; its entries and their photos stay. |
 | `/get-anotool-pictures` | setup | The own pictures of a tool: each one's small size, encrypted, and the first 1,601 bytes of its 720-pixel size. |
 | `/save-anotool-typed` | setup | Writes what a member typed into a form of a tool's page, or ticked in a list, as bytes that this server cannot open; with no bytes, deletes the row. |
-| `/ask-tool-maker` | setup | A message to Joy in the tool maker: OpenAI answers as a stream, and a tool that Joy hands over and that passes the check is written as the pod's draft. |
+| `/ask-tool-maker` | setup | A message to Joy in the tool maker, answered as a stream: her work goes on when the wallet goes away, and a tool that passes the check becomes the pod's draft. |
+| `/get-tool-maker-message` | setup | Where the caller's last message in the tool maker stands, with Joy's answer to it, encrypted to the pod's own key. |
+| `/stop-tool-maker` | setup | The caller stops its message in the tool maker that is under way: its process reads the stop within 5 seconds, and a draft that was written stays. |
 | `/get-anotool-draft` | setup | The caller's draft, the tool that Joy made and that is not kept yet; what keeping a change would do; and whether the pod can keep a new tool now. |
 | `/keep-anotool` | setup | Keeps the caller's draft: a new tool becomes a kept tool, within the pod's two limits, and a change is written into the kept tool that it changes. |
 | `/invite-to-anocloudtool` | setup | The owner of an anoCloudTool invites a vouched member to it, with the tool's secret encrypted for them; the member gets a notification. |
@@ -601,6 +605,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `anotool_drafts` | one draft, a tool that Joy made for a pod and that is not kept yet: which tool it is, which kept tool it changes, and the moment of Joy's last change. |
 | `anotool_keeps` | one tool that a pod kept in the last 24 hours: the day's count of kept tools is read from these rows. |
 | `tool_maker_usage` | one pod's messages in the tool maker on one day: how many it sent, and the tokens that OpenAI counted for them, with no text. |
+| `tool_maker_messages` | one pod's last message in the tool maker: what it is about, where it stands, and Joy's answer as ciphertext; deleted 24 hours after the message came. |
 | `anotool_readable_copies` | one tool that is in use and has a readable copy of its entries: the hash of the key that it was made with, and when it was last used. |
 | `anotool_readable_entries` | one entry of such a tool, in the clear: its values, from which PostgreSQL makes the tool's lists; deleted five minutes after the tool was last used. |
 | `recovery_cases` | one recovery case: the lookup id, the pod that is recovered, the contact email and phone, and the status. |
@@ -792,7 +797,7 @@ src/
   wallet-memory/   what a wallet remembers for its pod: its notes on transactions and its settings
   joy/             Joy, the wallet's AI: her routes, the calls to Anthropic and to OpenAI, her memory, her pictures and her files
   keepers/         keepers, the photos that a pod keeps: saving, the list, the search, and the calls to the two servers, Anthropic and the two buckets
-  anotools/        anoTools, the small apps of a member's own: the list, one tool, a press of a button, the ten anoSkills, the readable copy of a tool in use, from which PostgreSQL makes its lists, the questions to the two models, a tool's photos in their two buckets, the search by a sentence, documents and their layouts, a tool's own pictures, typed words, the delete of a tool, the timer, the tool maker: a message to Joy, the check of a tool, and the draft; and the anoCloudTools, which several members use together: who is in one, the invitations, and what each person is let see and do
+  anotools/        anoTools, the small apps of a member's own: the list, one tool, a press of a button, the ten anoSkills, the readable copy of a tool in use, from which PostgreSQL makes its lists, the questions to the two models, a tool's photos in their two buckets, the search by a sentence, documents and their layouts, a tool's own pictures, typed words, the delete of a tool, the timer, the tool maker: a message to Joy, where a pod's last message stands, the check of a tool, and the draft; and the anoCloudTools, which several members use together: who is in one, the invitations, and what each person is let see and do
   recovery/        the recovery of a locked-out person: the case, its recovery pod, the moderators' part, the shares and the finish
   attesting/       the attestors' cases on assisted trades and on disputed escrows, and the person's part in them
   break-glass/     the break-glass moves of a recovery, and the attestors' sign-offs on them

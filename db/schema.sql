@@ -391,7 +391,8 @@ CREATE TABLE IF NOT EXISTS notifications (
                         'anotoolEntriesEnding',
                         'helpChatStarted',
                         'anocloudtoolInvite', 'anocloudtoolAccepted', 'anocloudtoolDeclined',
-                        'anocloudtoolRemoved', 'anocloudtoolDeleted')),
+                        'anocloudtoolRemoved', 'anocloudtoolDeleted',
+                        'toolMakerAnswered')),
   reference_id        BYTEA       NOT NULL CHECK (octet_length(reference_id) = 32),
   read_at             TIMESTAMPTZ,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -410,8 +411,8 @@ CREATE OR REPLACE TRIGGER notifications_set_updated_at
 COMMENT ON TABLE  notifications                     IS 'One row per event a pod should hear about, written inside the transaction of the event it reports. Read, never deleted.';
 COMMENT ON COLUMN notifications.notification_number IS 'Random id, 32 raw bytes.';
 COMMENT ON COLUMN notifications.anopod_id           IS 'The pod notified.';
-COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected, or, for the comments of a site''s post (spec section 44), sitePostCommented or siteCommentAnswered, or, for a payment on a business site (spec section 45), sitePaymentReceived, or, for the entries of an anoTool that come within 30 days of their end, anotoolEntriesEnding, or, for a member whose help chat a moderator has started, helpChatStarted, or, for an anoCloudTool, anocloudtoolInvite, anocloudtoolAccepted, anocloudtoolDeclined, anocloudtoolRemoved or anocloudtoolDeleted.';
-COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected), or, for the comments of a site''s post (spec section 44), the post_id of the site_posts row that has new comments (sitePostCommented), or the id of the pod whose site answered a comment (siteCommentAnswered), or, for a payment on a business site (spec section 45), the business pod''s own anopod_id (sitePaymentReceived), or, for the entries of an anoTool that come within 30 days of their end, the tool_id of the anotools row (anotoolEntriesEnding), or, for a help chat that a moderator has started, the help_request_id of the member''s help_requests row (helpChatStarted), or, for an anoCloudTool, the tool_id of its anotools row, which can be gone (the five kinds that begin with anocloudtool).';
+COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected, or, for the comments of a site''s post (spec section 44), sitePostCommented or siteCommentAnswered, or, for a payment on a business site (spec section 45), sitePaymentReceived, or, for the entries of an anoTool that come within 30 days of their end, anotoolEntriesEnding, or, for a member whose help chat a moderator has started, helpChatStarted, or, for an anoCloudTool, anocloudtoolInvite, anocloudtoolAccepted, anocloudtoolDeclined, anocloudtoolRemoved or anocloudtoolDeleted, or, for a message in the tool maker that Joy answered, or made a tool for, after the wallet had gone, toolMakerAnswered.';
+COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected), or, for the comments of a site''s post (spec section 44), the post_id of the site_posts row that has new comments (sitePostCommented), or the id of the pod whose site answered a comment (siteCommentAnswered), or, for a payment on a business site (spec section 45), the business pod''s own anopod_id (sitePaymentReceived), or, for the entries of an anoTool that come within 30 days of their end, the tool_id of the anotools row (anotoolEntriesEnding), or, for a help chat that a moderator has started, the help_request_id of the member''s help_requests row (helpChatStarted), or, for an anoCloudTool, the tool_id of its anotools row, which can be gone (the five kinds that begin with anocloudtool), or, for an answer of Joy''s in the tool maker, the pod''s own anopod_id (toolMakerAnswered).';
 COMMENT ON COLUMN notifications.read_at             IS 'When the phone marked it read; null while unread.';
 COMMENT ON COLUMN notifications.created_at          IS 'When the row was inserted. Set by default, never changed.';
 COMMENT ON COLUMN notifications.updated_at          IS 'When the row last changed. Maintained by the notifications_set_updated_at trigger.';
@@ -1093,7 +1094,8 @@ COMMENT ON COLUMN attestor_events.created_at IS 'When the row was inserted: the 
 -- sitePaymentReceived (spec section 45), and to anotoolEntriesEnding,
 -- which the timer of the anoTools writes, and to helpChatStarted, which
 -- /start-help-chat writes, and to the five kinds of the anoCloudTools
--- (the last block of this file).
+-- (the block of the anoCloudTools), and to toolMakerAnswered, which
+-- /ask-tool-maker writes (the block of the tool maker's last message).
 -- Idempotent: a
 -- drop-and-add of the check under its one name, as the challenges check
 -- above.
@@ -1117,7 +1119,8 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check
                   'anotoolEntriesEnding',
                   'helpChatStarted',
                   'anocloudtoolInvite', 'anocloudtoolAccepted', 'anocloudtoolDeclined',
-                  'anocloudtoolRemoved', 'anocloudtoolDeleted'));
+                  'anocloudtoolRemoved', 'anocloudtoolDeleted',
+                  'toolMakerAnswered'));
 
 
 -- The marketplace block (2026-11-06): chat_rooms.listing_id, the listing a
@@ -4396,7 +4399,9 @@ $$;
 -- that ANOTOOLS_MAKER_MODEL names answers it. The chat's words and the
 -- member's memory file pass through this server's memory and are stored
 -- nowhere. What is kept of a message is that it was sent, and what
--- OpenAI counted for it.
+-- OpenAI counted for it; and of a pod's last message also where it
+-- stands, and Joy's answer to it as bytes that this server cannot open
+-- (the block of the tool maker's last message).
 --
 -- tool_maker_usage is one row for each anoPod and day, by the clock of
 -- UTC: how many messages the pod sent in the tool maker on that day, and
@@ -4674,3 +4679,87 @@ COMMENT ON COLUMN site_live_stream_viewers.created_at     IS 'When the member wa
 ALTER TABLE anotools ADD COLUMN IF NOT EXISTS libraries JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(libraries) = 'array');
 
 COMMENT ON COLUMN anotools.libraries IS 'The names of the ready-made libraries that the tool''s script uses, as a JSON list of texts, in the order in which the wallet runs them before the script; an empty list for a tool that uses none. Joy, the wallet''s AI, names them when she hands the tool over, and this server checks each name against its own list before it is written (LIBRARIES in src/anotools/anotools.check.js). It hands the list out with the tool, as it lies here. No library''s file is here: the wallet has them.';
+
+-- ---------------------------------------------------------------------------
+-- The block of the tool maker's last message: where the last message
+-- that a pod sent in the tool maker stands, in one new table. It alters
+-- no table: the check on notifications.kind, further up, takes one kind
+-- more, toolMakerAnswered, in the drop-and-add that is there.
+--
+-- A message in the tool maker is the request /ask-tool-maker. Joy's work
+-- on it takes minutes, and this server carries it to its end whether the
+-- wallet that sent it is still connected or not. A wallet that comes
+-- back has to be told where the message stands, and the process of this
+-- server that it asks can be another one than the process that works on
+-- the message. So that is written here.
+--
+-- tool_maker_messages is one row for each anoPod: its last message in
+-- the tool maker. /ask-tool-maker writes the row when it takes a
+-- message, in the place of the row of the pod's message before. While
+-- Joy works, the process that works on the message writes beat_at every
+-- 5 seconds, and reads stop_asked with the same statement. When Joy's
+-- work has ended, that process writes how it ended, and Joy's answer to
+-- the member, encrypted to the pod's own key. /get-tool-maker-message
+-- hands a pod its own row, and /stop-tool-maker sets stop_asked. The
+-- timer of the anoTools deletes a row 24 hours after its message came
+-- (src/anotools/anotools.timer.js).
+--
+-- A message is under way while its row says working and its beat_at is
+-- less than 30 seconds old. A row that says working with an older
+-- beat_at is one whose process has ended, as at a restart of this
+-- server: it is handed out as failed, and the pod's next message takes
+-- its place. While a message is under way, a second message of the same
+-- pod is refused.
+--
+-- What the row holds of the message itself: nothing of the member's
+-- words, which are stored nowhere, and Joy's answer as bytes that only
+-- the pod's wallet can open.
+--
+-- What this table does not have, and why: no index by a statement of its
+-- own, no trigger and no updated_at, as tool_maker_usage has none. The
+-- index is made with the table, by its primary key, the pod.
+--
+-- The locks. /ask-tool-maker takes the pod's row of anopods, then
+-- writes the pod's row of tool_maker_usage, then the pod's row here, in
+-- one transaction. Every other write here is one statement on the pod's
+-- row alone, the timer's one delete of the old rows, or a transaction
+-- that writes the pod's row first and a new row of notifications after
+-- it. A run of this file never locks the table.
+-- So no two of them wait for each other in a ring.
+--
+-- The code of before this block does not read the table, so it runs on a
+-- database that has the block. The code of this block writes the table
+-- at every message of the tool maker, so the block goes onto a database
+-- before that code runs. Stand-alone: no foreign keys. Idempotent: IF NOT
+-- EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS tool_maker_messages (
+  anopod_id  BYTEA       PRIMARY KEY CHECK (octet_length(anopod_id) = 32),
+  message_id BYTEA       NOT NULL CHECK (octet_length(message_id) = 16),
+  changes    BYTEA       CHECK (octet_length(changes) = 32),
+  cloud      BOOLEAN     NOT NULL,
+  state      TEXT        NOT NULL DEFAULT 'working' CHECK (state IN ('working', 'done', 'failed', 'stopped')),
+  making     BOOLEAN     NOT NULL DEFAULT false,
+  beat_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  stop_asked BOOLEAN     NOT NULL DEFAULT false,
+  tool       BOOLEAN     NOT NULL DEFAULT false,
+  answer     BYTEA,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ended_at   TIMESTAMPTZ,
+  CONSTRAINT tool_maker_messages_ended_check CHECK ((state = 'working') = (ended_at IS NULL))
+);
+
+COMMENT ON TABLE  tool_maker_messages            IS 'The last message that each pod sent in the tool maker, one row per pod: what it is about, where it stands, and Joy''s answer to it. Written by /ask-tool-maker when it takes a message, in the place of the row of the pod''s message before; while Joy works, by the process that works on the message, every 5 seconds; and by that process when Joy''s work has ended. /get-tool-maker-message hands a pod its own row, and /stop-tool-maker sets stop_asked. The timer of the anoTools deletes a row 24 hours after its message came. Holds nothing of the member''s words. Everything but answer is in the clear; handed to nobody but its own pod. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN tool_maker_messages.anopod_id  IS 'The pod that sent the message: the session that sent it, never a value of the request. A pod has one row.';
+COMMENT ON COLUMN tool_maker_messages.message_id IS 'The message''s id, 16 random bytes that the pod''s wallet made for it and sent with /ask-tool-maker; this server makes them for a message that came with none. A wallet tells by it whether the row is about the message that it sent. The process that works on the message writes only the row that carries this id, and /stop-tool-maker stops only the message that it names.';
+COMMENT ON COLUMN tool_maker_messages.changes    IS 'What the message is about: the kept tool that the member wants changed, by its id (anotools.tool_id), or null for a new tool.';
+COMMENT ON COLUMN tool_maker_messages.cloud      IS 'What the message is about: true for an anoCloudTool, a new one or the kept one that is to be changed.';
+COMMENT ON COLUMN tool_maker_messages.state      IS 'Where the message stands. working: Joy''s work is under way, or its process has ended without writing an end, which beat_at tells. done: her answer ended. failed: it failed. stopped: the member stopped it. A row that says working with a beat_at of 30 seconds ago or older is handed out as failed and counts as not under way.';
+COMMENT ON COLUMN tool_maker_messages.making     IS 'True once Joy has begun to hand a tool over in the answer to this message.';
+COMMENT ON COLUMN tool_maker_messages.beat_at    IS 'The moment at which the process that works on the message last wrote that it is still at work, by this server''s clock: every 5 seconds while Joy works. Not written after the end.';
+COMMENT ON COLUMN tool_maker_messages.stop_asked IS 'True once the member has asked for a stop of this message, with /stop-tool-maker. The process that works on the message reads it every 5 seconds, with the statement that writes beat_at, and then stops its request to OpenAI.';
+COMMENT ON COLUMN tool_maker_messages.tool       IS 'True when a hand-over of this message was taken and the pod''s draft is written.';
+COMMENT ON COLUMN tool_maker_messages.answer     IS 'Joy''s answer to the member, encrypted to the pod''s own public key (chat_public_key and chat_public_key_pq of its anopods row) as a keeper''s photo is, with the label masterpod/tool-maker-answer/v1 and with that label, the pod''s id and the message''s id as authenticated data. This server cannot open it once it is written. Inside, as JSON: text, her words as far as they came, and for an answer that ended stop, how it ended: end, length or refused. Null while the message is under way, and for a message whose process ended without writing an end.';
+COMMENT ON COLUMN tool_maker_messages.started_at IS 'When this server took the message, by its clock. The timer deletes the row 24 hours later.';
+COMMENT ON COLUMN tool_maker_messages.ended_at   IS 'When Joy''s work on the message ended; null while it is under way, and for a message whose process ended without writing an end (tool_maker_messages_ended_check).';

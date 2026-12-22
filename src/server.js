@@ -192,6 +192,9 @@ function workersEnded() {
 
 /**
  * Stop accepting connections, let in-flight requests finish, drain the pool.
+ * Joy's work on a message of the tool maker whose wallet has gone hangs
+ * on no request, so nothing waits for it: it ends with its process, and
+ * its row is handed out as failed (src/anotools/anotools.maker.js).
  * The primary process has no connection of its own: it starts no new
  * worker, hands the signal on to its workers, which each do the above,
  * waits until the last of them has ended, and drains its pool.
