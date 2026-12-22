@@ -12,8 +12,9 @@
 -- notification number, Joy upload, business pods, business license,
 -- business sites, anoBox, personal sites and keepers blocks, of the block
 -- of the anoTools' script, of the help block, of the block of the
--- anoTools' readable copies and of the block of the anoCloudTools further
--- down. The blocks between the last six of those alter no table.
+-- anoTools' readable copies, of the block of the anoCloudTools and of the
+-- block of the anoTools' libraries further down. The blocks between the
+-- last seven of those alter no table.
 -- After changing this file, rebuild the local database from scratch with
 --
 --   npm run db:reset
@@ -3434,10 +3435,11 @@ CREATE TABLE IF NOT EXISTS anotools (
   deleted_at   TIMESTAMPTZ,
   shop_tool_id BYTEA       CHECK (octet_length(shop_tool_id) = 32),
   script       TEXT        NOT NULL DEFAULT '' CHECK (octet_length(script) <= 40000),
+  libraries    JSONB       NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(libraries) = 'array'),
   UNIQUE (anopod_id, created_at, tool_id)
 );
 
-COMMENT ON TABLE  anotools              IS 'The anoTools, one row per tool: a small app of a member''s own, which is one page of HTML and CSS, its buttons, and one script or none. An anoCloudTool, which several members use together, has its row here like every other tool, and one in anocloudtools. Everything in a row is in the clear. No route carries a tool. A row is written by this server when Joy, the wallet''s AI, hands a tool over in the tool maker and the check has taken it: as the pod''s draft, which its row of anotool_drafts marks, and written anew at each later hand-over for that draft. When a member keeps a change of a kept tool, /keep-anotool writes the draft''s title, icon, colour, page, script, fields and two settings into the kept tool''s row; a row''s tool_id, anopod_id and created_at are never changed. /list-anotools hands a pod its own kept tools and the anoCloudTools that it is in, and /get-anotool one of those, and nobody else''s, /press-anotool-button does the work of one button of one, and /delete-anotool deletes the row of one, with the rows of its buttons. A tool whose deleted_at is set is handed out by no route. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anotools              IS 'The anoTools, one row per tool: a small app of a member''s own, which is one page of HTML and CSS, its buttons, and one script or none. An anoCloudTool, which several members use together, has its row here like every other tool, and one in anocloudtools. Everything in a row is in the clear. No route carries a tool. A row is written by this server when Joy, the wallet''s AI, hands a tool over in the tool maker and the check has taken it: as the pod''s draft, which its row of anotool_drafts marks, and written anew at each later hand-over for that draft. When a member keeps a change of a kept tool, /keep-anotool writes the draft''s title, icon, colour, page, script, libraries, fields and two settings into the kept tool''s row; a row''s tool_id, anopod_id and created_at are never changed. /list-anotools hands a pod its own kept tools and the anoCloudTools that it is in, and /get-anotool one of those, and nobody else''s, /press-anotool-button does the work of one button of one, and /delete-anotool deletes the row of one, with the rows of its buttons. A tool whose deleted_at is set is handed out by no route. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anotools.tool_id      IS 'The tool''s id: 32 random bytes. The tool''s key, with which its entries are encrypted, belongs to this id: the pod''s wallet works the key out for this one tool, that of an anoCloudTool out of the tool''s secret (anocloudtool_people.secret), and this server is handed it with a request and keeps it nowhere.';
 COMMENT ON COLUMN anotools.anopod_id    IS 'The pod whose tool it is, in an anoCloudTool its owner''s. A personal anoPod; a business pod is handed no tool.';
 COMMENT ON COLUMN anotools.title        IS 'The tool''s name, as its owner reads it: 1 to 40 characters.';
@@ -3881,7 +3883,7 @@ CREATE TABLE IF NOT EXISTS anotool_drafts (
 COMMENT ON TABLE  anotool_drafts            IS 'The drafts of the anoTools'' tool maker, one row per draft: a tool that Joy, the wallet''s AI, made for a pod and that the pod''s member has not kept yet. The tool itself lies where every tool lies, in anotools, anotool_buttons and anotool_layouts, and what its member saved while trying it lies where every tool''s lies; this row is what marks it as a draft. A pod has one draft at the most (the UNIQUE). Written by /ask-tool-maker, when a tool that Joy hands over has passed the check: a new row for a new draft, and the moment of the last change set anew when the pod''s draft is changed where it stands. /get-anotool-draft hands a pod its own draft, and /list-anotools leaves a draft out. The row is deleted by /keep-anotool, when the member keeps the tool or keeps the change; by /delete-anotool, when the member throws the draft away or deletes the kept tool that it changes; by a hand-over for another thing, which deletes the draft first; and by the timer of the anoTools, 24 hours after Joy''s last change (src/anotools/anotools.timer.js). In the clear; handed to nobody but its own pod. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anotool_drafts.tool_id    IS 'The draft''s id, which is a tool''s id: anotools.tool_id. 32 random bytes that this server makes when it writes a new draft. It stays when the draft is changed where it stands, and it is the kept tool''s id when a draft of a new tool is kept.';
 COMMENT ON COLUMN anotool_drafts.anopod_id  IS 'The pod whose draft it is: the session that sent the message to Joy, never a value of the request. A pod has one draft at the most.';
-COMMENT ON COLUMN anotool_drafts.changes    IS 'The kept tool that the draft is a change of, by its id: anotools.tool_id. Null for a draft of a new tool. A draft that changes a kept tool is a copy of that tool with the change, under an id of its own, and holds nothing of what the kept tool saved. When the member keeps the change, the kept tool takes the draft''s title, icon, colour, page, script, fields, two settings, buttons and layouts, and the draft is deleted.';
+COMMENT ON COLUMN anotool_drafts.changes    IS 'The kept tool that the draft is a change of, by its id: anotools.tool_id. Null for a draft of a new tool. A draft that changes a kept tool is a copy of that tool with the change, under an id of its own, and holds nothing of what the kept tool saved. When the member keeps the change, the kept tool takes the draft''s title, icon, colour, page, script, libraries, fields, two settings, buttons and layouts, and the draft is deleted.';
 COMMENT ON COLUMN anotool_drafts.changed_at IS 'The moment of Joy''s last change of the draft, by this server''s clock: when the draft was written, and each time a later hand-over changed it where it stands. A draft waits 24 hours from this moment; then the timer of the anoTools deletes it, with what its member saved while trying it. Trying the draft does not move it.';
 
 CREATE TABLE IF NOT EXISTS anotool_keeps (
@@ -3903,7 +3905,7 @@ COMMENT ON COLUMN anotool_keeps.tool_id   IS 'The tool that was kept: anotools.t
 -- something that the parts of a tool's page cannot do by themselves.
 -- anotools.script holds it, in the clear, beside the page's HTML and CSS.
 -- The column is also inline in the CREATE TABLE of anotools above, for a
--- fresh database, as the table's last column; its comment is here only,
+-- fresh database, after the column shop_tool_id; its comment is here only,
 -- after the column exists on a live one. A tool that was made before the
 -- column holds an empty text, which is a tool with no script. No index:
 -- the column is read with its own row.
@@ -4647,3 +4649,28 @@ COMMENT ON COLUMN site_live_stream_viewers.live_stream_id IS 'The live stream: s
 COMMENT ON COLUMN site_live_stream_viewers.anopod_id      IS 'The member who watches: the session that sent /watch-live-stream, never a value of the request. A member has one row for a live stream, however often they leave and come back (the primary key). The streamer has none.';
 COMMENT ON COLUMN site_live_stream_viewers.viewer_id      IS 'The made-up id under which this member is in the live stream''s room: 32 random bytes that this server made for this member in this live stream. It stands in the member''s access token in the place of the anoPod''s id, so that LiveKit, the streamer''s wallet and the other viewers'' wallets are told a made-up id and never who a viewer is. It is the same for every connection of the member to this live stream, so a second connection takes the place of the first.';
 COMMENT ON COLUMN site_live_stream_viewers.created_at     IS 'When the member was first let in. Set by default, never changed.';
+
+-- ---------------------------------------------------------------------------
+-- The block of the anoTools' libraries: a tool's script can use
+-- ready-made libraries, such as one that draws charts or one that makes
+-- music. anotools.libraries holds the names of the libraries that a
+-- tool's script uses, as a JSON list, in the order in which the wallet
+-- runs them before the script. This server holds no library's file: the
+-- wallet has them. The column is also inline in the CREATE TABLE of
+-- anotools above, for a fresh database, as the table's last column; its
+-- comment is here only, after the column exists on a live one. A tool
+-- that was made before the column holds an empty list, which is a tool
+-- that uses no library. No index: the column is read with its own row.
+--
+-- The code of before this block names its columns in every statement on
+-- anotools, so it runs on a database that has the block: a tool that it
+-- writes gets the empty list. The code of this block reads the column
+-- whenever a tool is read whole, so the block goes onto a database before
+-- that code runs. It alters one table and makes none, and its ALTER locks
+-- anotools as the ALTER of the block of the anoTools' script does at
+-- every run of this file. Idempotent: IF NOT EXISTS.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE anotools ADD COLUMN IF NOT EXISTS libraries JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(libraries) = 'array');
+
+COMMENT ON COLUMN anotools.libraries IS 'The names of the ready-made libraries that the tool''s script uses, as a JSON list of texts, in the order in which the wallet runs them before the script; an empty list for a tool that uses none. Joy, the wallet''s AI, names them when she hands the tool over, and this server checks each name against its own list before it is written (LIBRARIES in src/anotools/anotools.check.js). It hands the list out with the tool, as it lies here. No library''s file is here: the wallet has them.';

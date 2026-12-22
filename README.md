@@ -585,7 +585,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `joy_files` | one of the files that Joy reads with her tool: its name and its whole text, in the clear. |
 | `keepers` | one keeper, a photo that a pod keeps: the name of its encrypted file, the day and the place of the photo, and what the two models made of it. |
 | `keeper_tags` | one tag that a member put on one keeper, in the clear. |
-| `anotools` | one tool, an anoTool of a member's own or an anoCloudTool: its title, icon and colour, its page as HTML and CSS, its script, its fields and its two settings. |
+| `anotools` | one tool, an anoTool or an anoCloudTool: its title, icon and colour, its page as HTML and CSS, its script, the names of the script's libraries, its fields and its two settings. |
 | `anotool_buttons` | one button of a tool: the name that it carries in the page, the anoSkill that it calls and that anoSkill's settings. |
 | `anotool_entries` | one entry that a tool saved: what it says as ciphertext under the tool's key, and whose it is, when it was saved and when it ends. |
 | `anotool_photo_saves` | one photo, or one picture of a tool's own, that a pod saved into a tool in the last 24 hours: the day's count of photos is read from these rows. |
@@ -729,7 +729,7 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `ANOTOOLS_LARGE_MODEL` | `gpt-6.2-sol` | OpenAI's model that a tool's button asks as the large model; its default is the default of `JOY_OPENAI_MODEL`. |
 | `ANOTOOLS_MAKER_MODEL` | `gpt-6.3-astra` | OpenAI's model with which Joy makes and changes anoTools in the tool maker, under any `JOY_PROVIDER`. |
 | `ANOTOOLS_MAKER_EFFORT` | `high` | How hard that model thinks before it answers in the tool maker: `low`, `medium` or `high`. |
-| `ANOTOOLS_MAKER_MESSAGES_PER_DAY` | `40` | How many messages one pod sends in the tool maker in one day (UTC); they are not counted among its messages to Joy in her own chat. |
+| `ANOTOOLS_MAKER_MESSAGES_PER_DAY` | `10` | How many messages one pod sends in the tool maker in one day (UTC); they are not counted among its messages to Joy in her own chat. |
 | `ANOTOOLS_TOOLS_PER_DAY` | `4` | How many anoTools one pod keeps in any 24 hours: a tool that Joy made in the tool maker counts when its member keeps it. |
 | `ANOTOOLS_TOOLS_PER_POD` | `200` | How many kept anoTools one pod has at the most. |
 | `HELP_CHAT_KEEP_DAYS` | `30` | For how many days of 24 hours an ended help chat can still be read; then the timer of the help chats deletes it. A whole number from 1 to 89,478,485. |

@@ -384,7 +384,7 @@ function readAnotools() {
     largeModel: optionalText('ANOTOOLS_LARGE_MODEL') ?? 'gpt-6.2-sol',
     makerModel: optionalText('ANOTOOLS_MAKER_MODEL') ?? 'gpt-6.3-astra',
     makerEffort: optionalChoice('ANOTOOLS_MAKER_EFFORT', ['low', 'medium', 'high'], 'high'),
-    makerMessagesPerDay: optionalInteger('ANOTOOLS_MAKER_MESSAGES_PER_DAY', 40),
+    makerMessagesPerDay: optionalInteger('ANOTOOLS_MAKER_MESSAGES_PER_DAY', 10),
     toolsPerDay: optionalInteger('ANOTOOLS_TOOLS_PER_DAY', 4),
     toolsPerPod: optionalInteger('ANOTOOLS_TOOLS_PER_POD', 200),
   };
