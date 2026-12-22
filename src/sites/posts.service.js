@@ -1,6 +1,7 @@
 import { lockBusinessPod } from '../business/business-pods.queries.js';
 import { HYBRID_OVERHEAD_BYTES, encryptToHybrid } from '../crypto/hybrid.js';
 import { withTransaction } from '../db/transaction.js';
+import { closeRoom, endLiveStreamOfPost } from '../live/live.ends.js';
 import { scanPicture, scannerIsOn } from '../pictures/scanner.js';
 import { decodeId, randomId, toHex } from '../util/ids.js';
 import { decodeBase64, decodeImage, imageSize, pictureProblem } from '../util/images.js';
@@ -44,8 +45,8 @@ import { BAD_SHAPE, integerOption, isSiteText, ownBusiness, ownPersonalSite, sit
  * alone. A personal site needs no license.
  */
 
-/** A post's text is at most this many characters. */
-const BODY_MAX_CHARS = 5000;
+/** A post's text is at most this many characters. The post of a live stream keeps the same limit (src/live/live.service.js). */
+export const BODY_MAX_CHARS = 5000;
 
 /** A post has at most this many pictures. */
 const POST_MAX_PICTURES = 4;
@@ -83,8 +84,8 @@ const SEALED_MAX_BYTES = BODY_MAX_CHARS * 4 + SEALED_EMPTY_BYTES;
  */
 const PICTURE_AAD_LABEL = Buffer.from('masterpod/site-picture/v1', 'utf8');
 
-/** A site takes at most this many posts in 24 hours: a high number that stops only a pod that posts without end. */
-const POSTS_PER_DAY = 100;
+/** A site takes at most this many posts in 24 hours: a high number that stops only a pod that posts without end. The post of a live stream is one of them. */
+export const POSTS_PER_DAY = 100;
 
 /**
  * A post's next picture is sent to the image scanner only while the post
@@ -297,7 +298,7 @@ async function createPersonal(anopod, body) {
 }
 
 /** The ciphertext of a personal post's text from its base64: a Buffer of SEALED_EMPTY_BYTES to SEALED_MAX_BYTES bytes, or null. */
-function decodeSealed(value) {
+export function decodeSealed(value) {
   const sealed = decodeBase64(value, SEALED_MAX_BYTES);
   return sealed !== null && sealed.length >= SEALED_EMPTY_BYTES ? sealed : null;
 }
@@ -306,7 +307,8 @@ function decodeSealed(value) {
  * POST /edit-site-post (setup). For a business pod: body { postId, body }:
  * a new text for a post of the caller's own site. Only a business pod
  * whose license is paid, and only a post that stands. The pictures stay
- * as they are; a post with no picture keeps a text. For a personal anoPod
+ * as they are; a post with no picture keeps a text, unless it is the
+ * post of a live stream, which can have neither. For a personal anoPod
  * the body is { postId, sealed }, the new text's ciphertext (spec section
  * 43): the same, with no license asked.
  */
@@ -320,7 +322,7 @@ export async function edit(anopod, body) {
   if (!isSiteText(body.body, BODY_MAX_CHARS)) return refuse(400, 'invalid body');
   const post = await findStandingPost(postId, anopod.anopodId);
   if (post === null) return refuse(404, 'post not found');
-  if (body.body.trim() === '' && post.pictures === 0) return refuse(400, 'empty post');
+  if (body.body.trim() === '' && post.pictures === 0 && !post.live) return refuse(400, 'empty post');
 
   const editedAt = await withTransaction((client) => updatePostBody(client, postId, anopod.anopodId, body.body));
   if (editedAt === null) return refuse(404, 'post not found');
@@ -338,7 +340,7 @@ async function editPersonal(anopod, body) {
   if (sealed === null) return refuse(400, 'invalid sealed');
   const post = await findStandingPost(postId, anopod.anopodId);
   if (post === null) return refuse(404, 'post not found');
-  if (sealed.length === SEALED_EMPTY_BYTES && post.pictures === 0) return refuse(400, 'empty post');
+  if (sealed.length === SEALED_EMPTY_BYTES && post.pictures === 0 && !post.live) return refuse(400, 'empty post');
 
   const editedAt = await withTransaction((client) => updatePostSealed(client, postId, anopod.anopodId, sealed));
   if (editedAt === null) return refuse(404, 'post not found');
@@ -365,6 +367,11 @@ async function editPersonal(anopod, body) {
  * takes it first. The comments under a business site's post stay in
  * their table; no route hands out the comments of a post that does not
  * stand.
+ *
+ * When the post is the post of a running live stream, the live stream
+ * ends with it: its end is written in the same transaction, after the
+ * post is removed, and then LiveKit is asked to close the room
+ * (src/live/live.ends.js).
  */
 export async function remove(anopod, body) {
   if (!isObject(body) || typeof body.postId !== 'string') return refuse(400, BAD_SHAPE);
@@ -373,6 +380,7 @@ export async function remove(anopod, body) {
   const postId = decodeId(body.postId);
   if (postId === null) return refuse(400, 'invalid postId');
 
+  let endedLiveStream = null;
   const siteId = await withTransaction(async (client) => {
     if (!anopod.business) {
       const post = await findStandingPostSite(postId, client);
@@ -386,10 +394,12 @@ export async function remove(anopod, body) {
         await deletePostText(client, postId);
         await deletePostComments(client, postId);
       }
+      endedLiveStream = await endLiveStreamOfPost(client, postId, 'post deleted');
     }
     return removed;
   });
   if (siteId === null) return refuse(404, 'post not found');
+  if (endedLiveStream !== null) await closeRoom(endedLiveStream);
   return ok(200, { postId: toHex(postId), deleted: true });
 }
 

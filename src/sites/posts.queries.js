@@ -1,4 +1,5 @@
 import { pool } from '../db/pool.js';
+import { liveStreamOf, liveStreamOnWire } from '../live/live.queries.js';
 import { toHex } from '../util/ids.js';
 
 /**
@@ -84,6 +85,12 @@ export async function countPostsOfLastDay(anopodId, db = pool) {
  * PostgreSQL may read every like of the whole table once, in the place
  * of one look for each post (it did so in a database of 300,000 likes).
  *
+ * A post that is the post of a live stream (src/live/) has one field
+ * more, `liveStream`: { liveStreamId, startedAt, endedAt, watching,
+ * watched }. While the live stream runs, `endedAt` and `watched` are
+ * null and `watching` is how many viewers the timer last counted;
+ * afterwards `watched` is how many different members watched.
+ *
  * A removed post is left out. One exception, for `forOwner` alone: a post
  * that a moderator took down is still in the owner's list, with
  * `takenDown` true and no pictures, so that the owner sees which post it
@@ -97,6 +104,7 @@ export async function listPosts(anopodId, before, limit, forOwner, readerId) {
             coalesce((SELECT k.likes FROM site_post_counts k WHERE k.post_id = p.post_id), 0) AS likes,
             coalesce((SELECT k.comments FROM site_post_counts k WHERE k.post_id = p.post_id), 0) AS comments,
             coalesce((SELECT true FROM site_post_likes l WHERE l.post_id = p.post_id AND l.anopod_id = $5), false) AS liked,
+            ${liveStreamOf('p')} AS live_stream,
             CASE WHEN p.removed_at IS NOT NULL THEN '[]'::json
                  ELSE (SELECT coalesce(json_agg(json_build_object('number', pp.number, 'width', pp.width, 'height', pp.height)
                                                 ORDER BY pp.number), '[]'::json)
@@ -122,22 +130,25 @@ export async function listPosts(anopodId, before, limit, forOwner, readerId) {
     comments: row.comments,
     liked: row.liked,
     ...(row.sealed === null ? {} : { sealed: row.sealed.toString('base64') }),
+    ...(row.live_stream === null ? {} : { liveStream: liveStreamOnWire(row.live_stream) }),
   }));
 }
 
 /**
  * The post `postId` of the site of `anopodId`, when it stands, as
- * { pictures }, how many pictures it has; or null when the site has no
- * such post that stands.
+ * { pictures, live }, how many pictures it has and whether it is the
+ * post of a live stream; or null when the site has no such post that
+ * stands.
  */
 export async function findStandingPost(postId, anopodId, db = pool) {
   const { rows } = await db.query(
-    `SELECT (SELECT count(*)::int FROM site_post_pictures pp WHERE pp.post_id = p.post_id) AS pictures
+    `SELECT (SELECT count(*)::int FROM site_post_pictures pp WHERE pp.post_id = p.post_id) AS pictures,
+            EXISTS (SELECT 1 FROM site_live_streams ls WHERE ls.post_id = p.post_id) AS live
      FROM site_posts p
      WHERE p.post_id = $1 AND p.anopod_id = $2 AND p.removed_at IS NULL`,
     [postId, anopodId],
   );
-  return rows.length === 0 ? null : { pictures: rows[0].pictures };
+  return rows.length === 0 ? null : { pictures: rows[0].pictures, live: rows[0].live };
 }
 
 /**

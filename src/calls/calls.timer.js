@@ -1,6 +1,7 @@
 import { callsAreOn, findRooms } from './calls.livekit.js';
 import { listRunningCalls } from './calls.queries.js';
 import { writeEnd } from './calls.service.js';
+import { liveRoomsOfTick, lookAfterLiveStreams } from '../live/live.timer.js';
 import { toHex } from '../util/ids.js';
 
 /**
@@ -23,11 +24,18 @@ import { toHex } from '../util/ids.js';
  * end is written by whichever comes to the call first, and the others
  * find it written.
  *
+ * The same tick looks after the live streams of the sites
+ * (src/live/live.timer.js, which says what it does for each). It reads
+ * the live streams whose room LiveKit may still have, asks for their
+ * rooms in the one ListRooms request, together with the calls, and
+ * hands LiveKit's answer on. When there are neither running calls nor
+ * such live streams, it sends nothing.
+ *
  * One tick at a time in a process: a tick that comes while one is under
  * way does nothing. A tick in which a write failed logs one line and the
  * next tick runs. The log gets one line for a tick that wrote an end,
- * with the number alone: no id of a call, of a chat or of a pod goes
- * into it.
+ * with the number alone, for the calls and for the live streams each: no
+ * id of a call, of a chat, of a live stream or of a pod goes into it.
  */
 
 /** How often the timer ticks, in milliseconds. */
@@ -40,20 +48,23 @@ let timer = null;
 let ticking = false;
 
 /**
- * One tick. Returns { ended }, how many calls' ends this tick wrote; 0
- * for a tick that came while one was under way, for one that found no
- * running call, and for one that LiveKit did not answer. Never throws.
+ * One tick. Returns { ended, liveEnded }, how many calls' ends and how
+ * many live streams' ends this tick wrote; both 0 for a tick that came
+ * while one was under way, for one that found neither a running call
+ * nor a live stream to look after, and for one that LiveKit did not
+ * answer. Never throws.
  */
 export async function tick() {
-  const done = { ended: 0 };
+  const done = { ended: 0, liveEnded: 0 };
   if (ticking) return done;
   ticking = true;
   let notWritten = 0;
   let why = null;
+  let live = { ended: 0, failed: 0, why: null };
   try {
-    const running = await listRunningCalls(CALLS_AT_A_TICK);
-    if (running.length === 0) return done;
-    const rooms = await findRooms(running);
+    const [running, open] = await Promise.all([listRunningCalls(CALLS_AT_A_TICK), liveRoomsOfTick()]);
+    if (running.length === 0 && open.length === 0) return done;
+    const rooms = await findRooms([...running, ...open.map((one) => one.liveStreamId)]);
     if (rooms === null) return done;
     for (const callId of running) {
       if (rooms.has(toHex(callId))) continue;
@@ -64,13 +75,17 @@ export async function tick() {
         why ??= said(err);
       }
     }
+    live = await lookAfterLiveStreams(open, rooms, said);
+    done.liveEnded = live.ended;
   } catch (err) {
     console.error(`calls timer: failed: ${said(err)}`);
   } finally {
     ticking = false;
   }
   if (notWritten > 0) console.error(`calls timer: the end of ${notWritten} calls was not written: ${why}`);
+  if (live.failed > 0) console.error(`calls timer: ${live.failed} live streams were not looked after: ${live.why}`);
   if (done.ended > 0) console.log(`calls timer: ${done.ended} calls ended`);
+  if (done.liveEnded > 0) console.log(`calls timer: ${done.liveEnded} live streams ended`);
   return done;
 }
 

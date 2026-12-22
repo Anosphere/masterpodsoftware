@@ -9,22 +9,47 @@ import vm from 'node:vm';
  * the tool: each says what is wrong and where, so that the model can
  * correct it in the same message. The member does not read them.
  *
- * A tool is one JSON object with ten keys: title, icon, colour, keeps,
- * full_photo, fields, buttons, html, css and script. The check holds it
- * to what a tool is: the ten keys and their bounds; a field's name,
- * label, kind and choices; the elements and attributes that a page may
- * hold; the parts of a page that the wallet knows; the plain CSS; a
- * script that can be read as JavaScript; a row for every button of the
- * page and a button for every row; for each anoSkill the form, the list
- * and the boxes that it needs; and the names of the tool's layouts. It
- * also refuses a page that the rules allow and that breaks itself in
- * the wallet, such as a button whose answer has no place within its
- * reach: each such rule says at its place what happens otherwise.
+ * A tool is one object with eleven keys: title, icon, colour, keeps,
+ * full_photo, fields, buttons, html, css, script and libraries. The
+ * check holds it to what a tool is: the eleven keys and their bounds; a
+ * field's name, label, kind and choices; the elements and attributes
+ * that a page may hold; the parts of a page that the wallet knows; the
+ * plain CSS; a script that can be read as JavaScript; the libraries
+ * that the script uses, by their names; a row for every button of the
+ * page and a button for every row, with each of a row's settings in its
+ * form; for each anoSkill the form, the list and the boxes that it
+ * needs; and the names of the tool's layouts. It also refuses a page
+ * that the rules allow and that breaks itself in the wallet, such as a
+ * button whose answer has no place within its reach: each such rule
+ * says at its place what happens otherwise.
+ *
+ * Joy hands a tool over as plain text (anotools.maker.js), so nothing
+ * but this check holds a tool to its form: a key of a wrong kind, such
+ * as a setting of a row that is "true" in quotes, gets its sentence
+ * here and is never read as something else.
+ *
+ * What a page may hold is a list: its elements (ELEMENTS), their
+ * attributes (ATTRIBUTES) and the types of an input (INPUT_TYPES). What
+ * is not on it is refused. The list is not what keeps a tool from
+ * reaching out: a tool's script can make any element while the tool
+ * runs, and what holds a tool is the frame in which the wallet shows it
+ * (web_app, server/app.js). The list is there so that Joy is told at
+ * the hand-over what does nothing in a tool or breaks it: a link, which
+ * would take the tool's page away at a tap, an address, from which the
+ * frame loads nothing, a sound file. A page can hold a drawing that is
+ * written into it, an <svg>. Inside an svg stand the parts of a drawing
+ * alone (SVG_ELEMENTS). For the attributes of an svg and of what stands
+ * in it there is a rule in the place of a list, because the attributes
+ * that say how a shape is drawn are dozens: every attribute is taken
+ * but a handler, a style attribute, an attribute that names an address,
+ * and an href or a url( ) with anything but a part of the same page
+ * (#name).
  *
  * It reads the page with a small reader of its own (parsePage) and no
  * package. The reader takes only a page that is written plainly: every
  * element closed, every attribute's value in double quotes, no comment.
- * Anything else is refused and never guessed at.
+ * Inside an svg a tag can end with a slash, as a browser reads it
+ * there. Anything else is refused and never guessed at.
  *
  * What a layout holds is not read here: every layout goes to the AI
  * server's builder (checkLayout in anotools.layouts.js). The check
@@ -42,15 +67,22 @@ import vm from 'node:vm';
  * read, and nothing about what it does: no check can judge that, and
  * nothing in this server leans on a script being friendly.
  *
- * In a tool that has a script, two rules are eased. A button of the
+ * In a tool that has a script, five rules are eased. A button of the
  * page may stand without data-button, because the script can handle it.
- * And a row that no button of the page carries is taken, because the
- * script can press it: such a row needs no form, no list and no place
- * for an answer. One row keeps its form also then, a row that makes a
+ * A row that no button of the page carries is taken, because the script
+ * can press it: such a row needs no form, no list and no place for an
+ * answer. One row keeps its form also then, a row that makes a
  * document: the form's boxes say which boxes a document has, and the
  * tool's layouts are held against them. Every row still holds what this
  * server reads from it at a press, such as a model's instruction, a
- * layout's name or a picture's name.
+ * layout's name or a picture's name. And three things of the page are
+ * the script's own there, which in a tool with no script are a mistake
+ * and stay refused: a form without data-form, a box outside every form
+ * that carries data-form, and a data- attribute that the wallet does
+ * not know.
+ *
+ * Only a tool with a script names libraries: ready-made code that the
+ * wallet runs before the script (LIBRARIES).
  *
  * An anoCloudTool, which its owner uses together with others, has a few
  * things more, and the check is told that it reads one. A field says who
@@ -103,8 +135,20 @@ export const ICONS = Object.freeze(['photo_camera', 'menu_book', 'receipt_long',
 /** The colours of the square behind a tool's icon. */
 export const COLOURS = Object.freeze(['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'grey']);
 
-/** The ten keys of a tool. */
-const TOOL_KEYS = Object.freeze(['title', 'icon', 'colour', 'keeps', 'full_photo', 'fields', 'buttons', 'html', 'css', 'script']);
+/** The eleven keys of a tool. */
+const TOOL_KEYS = Object.freeze(['title', 'icon', 'colour', 'keeps', 'full_photo', 'fields', 'buttons', 'html', 'css', 'script', 'libraries']);
+
+/**
+ * The ready-made libraries that a tool's script can use, by the names
+ * under which a tool names them: three.js, Chart.js, Matter.js, Tone.js,
+ * Lucide and canvas-confetti. This server keeps the names with the tool
+ * and never holds a library's file: the wallet has each one's file and
+ * runs it before the tool's script (web_app: public/anotool-libraries/,
+ * and LIBRARY_FILES in src/app/anotool-frame.ts), and Joy's guide tells
+ * her what each one is (web_app, joy/anotools.md). A name that is added
+ * here is added in those two places as well.
+ */
+export const LIBRARIES = Object.freeze(['three', 'chart', 'matter', 'tone', 'lucide', 'confetti']);
 
 /** The sixteen keys of a button's row. */
 export const ROW_KEYS = Object.freeze(['name', 'skill', 'form', 'list', 'instruction', 'fills', 'answer', 'web_search', 'with_photo', 'sort_by', 'newest_first', 'delete', 'layout', 'stays', 'picture', 'keeps_form']);
@@ -123,13 +167,27 @@ const PAGE_SENTENCES_MAX = 12;
 const SHOWN_MAX_CHARS = 60;
 const LISTED_MAX = 20;
 
-const ELEMENTS = new Set(['div', 'section', 'header', 'footer', 'main', 'h1', 'h2', 'h3', 'h4', 'p', 'span', 'strong', 'em', 'small', 'br', 'hr', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'form', 'label', 'input', 'textarea', 'select', 'option', 'button', 'template', 'img', 'details', 'summary', 'fieldset', 'legend']);
+/** The elements that a tool's page can hold. */
+const ELEMENTS = new Set(['div', 'section', 'header', 'footer', 'main', 'article', 'nav', 'h1', 'h2', 'h3', 'h4', 'p', 'span', 'strong', 'em', 'b', 'i', 'small', 'br', 'hr', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'form', 'label', 'input', 'textarea', 'select', 'option', 'button', 'template', 'img', 'details', 'summary', 'fieldset', 'legend', 'canvas', 'svg']);
 const VOID = new Set(['br', 'hr', 'input', 'img']);
-const ATTRIBUTES = new Set(['class', 'id', 'for', 'name', 'type', 'value', 'placeholder', 'checked', 'selected', 'disabled', 'required', 'min', 'max', 'step', 'rows', 'cols', 'maxlength', 'accept', 'hidden', 'open', 'colspan', 'rowspan', 'alt', 'title', 'lang', 'dir', 'role']);
+/** The elements that an svg in a tool's page can hold, the parts of a drawing: each by its name as the reader has it, in small letters, with the name as it is written. A browser makes a tag's name small as well, and gives an svg's elements their capitals back. */
+const SVG_ELEMENTS = new Map(['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan', 'g', 'defs', 'use', 'symbol', 'linearGradient', 'radialGradient', 'stop', 'clipPath', 'mask', 'pattern', 'marker'].map((name) => [name.toLowerCase(), name]));
+/** The attributes that an element of a tool's page can have, beside every name that begins with aria- and the data- attributes below. Inside an svg there is a rule in the place of this list (the check of the attributes). */
+const ATTRIBUTES = new Set(['class', 'id', 'for', 'name', 'type', 'value', 'placeholder', 'checked', 'selected', 'disabled', 'required', 'min', 'max', 'step', 'rows', 'cols', 'maxlength', 'accept', 'hidden', 'open', 'colspan', 'rowspan', 'alt', 'title', 'lang', 'dir', 'role', 'inputmode', 'autocomplete', 'autocapitalize', 'enterkeyhint', 'pattern', 'tabindex', 'width', 'height']);
+/** The attributes that name an address, beside href: inside an svg none of them is taken. Outside an svg none of them is on the list of attributes. */
+const ADDRESS_ATTRIBUTES = new Set(['src', 'srcset', 'action', 'formaction', 'poster', 'background', 'ping', 'cite', 'data', 'manifest', 'codebase', 'longdesc', 'usemap', 'srcdoc']);
 const DATA = new Set(['data-form', 'data-button', 'data-answer', 'data-list', 'data-field', 'data-photo', 'data-day', 'data-tick', 'data-count', 'data-sum', 'data-kinds', 'data-of', 'data-title', 'data-layouts', 'data-picture']);
 /** The data- attributes of an anoCloudTool's page: the same, a part for the owner alone, a list of the people, and who saved and changed an entry. */
 const CLOUD_DATA = new Set([...DATA, 'data-owner', 'data-people', 'data-saved-by', 'data-changed', 'data-changed-by', 'data-changed-day']);
-const INPUT_TYPES = new Set(['text', 'number', 'date', 'file', 'checkbox', 'radio', 'search']);
+/** The types of an input in a tool's page. The wallet reads every one of them but file as a box of a form (web_app, src/anotool-kit.js). password is not among them: a tool has no login of its own, and a box that hides what is typed invites a member to type a secret into a tool. */
+const INPUT_TYPES = new Set(['text', 'number', 'date', 'file', 'checkbox', 'radio', 'search', 'hidden', 'tel', 'email', 'url', 'time', 'datetime-local', 'month', 'week', 'range', 'color']);
+
+/** Why an element is not allowed, for the kinds of element that have a reason of their own. */
+const NO_SCRIPT_ELEMENT = 'A tool\'s page holds no script element: the tool\'s one script goes into "script".';
+const CSS_PLACE = 'The CSS goes into the tool\'s "css", not into the page.';
+const NO_LINK = "A tool's page holds no link: a tap on a link would take the tool's page away. For parts of a page use tabs made with radio inputs and labels, or let the tool's script show and hide them.";
+const NO_PAGE_INSIDE = "A tool's page holds no page and no program of another kind inside it.";
+const NO_SOUND_FILE = "A tool loads no sound file and no video file. The tool's script makes sound with the Web Audio API.";
 
 /** Names that a box can have and that are no field: the photo, a search by a sentence, a document's title and words, the day, and a tab. */
 const RESERVED = new Set(['photo', 'sentence', 'title', 'words', 'day', 'day_from', 'day_to', 'tab']);
@@ -215,15 +273,20 @@ function cannotBeKept(value) {
 /**
  * The page's HTML as a tree, or the sentences that say why it is none.
  * The page is held to a plain form: elements with their end tags (a
- * slash at the end of a tag is no end tag), every attribute's value in
- * double quotes, no comment. Returns { nodes,
+ * slash at the end of a tag is no end tag, but inside an svg, where a
+ * browser reads it as one), every attribute's value in double quotes,
+ * no comment. Returns { nodes,
  * problems }. `nodes` are the page's elements in the order of the page,
- * each { tag, attributes, children, hasText, parent, template,
- * inTemplate, inOwner, form, lists }: `attributes` is a Map; `hasText` says
+ * each { tag, name, attributes, children, hasText, parent, template,
+ * inTemplate, inOwner, inSvg, form, lists }: `tag` is the element's name
+ * in small letters, and `name` the name as a sentence shows it, which
+ * for a part of a drawing has its capitals; `attributes` is a Map;
+ * `hasText` says
  * whether words stand right inside the element; `template` is the
  * nearest <template>
  * that the element stands in, or null; `inOwner` says whether it, or an
- * element around it, carries data-owner; `form` is the nearest <form> that
+ * element around it, carries data-owner; `inSvg` says whether it stands
+ * inside an <svg>; `form` is the nearest <form> that
  * it stands in, or null; and `lists` are the elements around it that
  * carry data-list, the outermost first. `problems` holds 12 sentences at
  * the most.
@@ -266,7 +329,7 @@ function parsePage(html) {
       const tag = inside.slice(1).trim().toLowerCase();
       const top = stack.at(-1);
       if (top === root || top.tag !== tag) {
-        fail(`The end tag </${shown(tag)}> does not close the element that is open there${top === root ? ' (no element is open)' : `, which is <${shown(top.tag)}>`}. Close every element in the order in which they were opened.`);
+        fail(`The end tag </${shown(tag)}> does not close the element that is open there${top === root ? ' (no element is open)' : `, which is <${shown(top.name)}>`}. Close every element in the order in which they were opened.`);
         // The innermost open element of that name is closed, with what stands open inside it.
         let index = stack.length - 1;
         while (index > 0 && stack[index].tag !== tag) index -= 1;
@@ -280,8 +343,10 @@ function parsePage(html) {
       continue;
     }
     const tag = match[1].toLowerCase();
-    // A browser reads a slash at the end of a tag as nothing, so such an element would stay open and take in what follows it. An element that a page may not hold gets its own sentence further down, and no advice here.
-    if (match[3] === '/' && !VOID.has(tag) && ELEMENTS.has(tag)) fail(`<${shown(tag)} ... /> ends with a slash, and a slash closes no element. Only <br>, <hr>, <input> and <img> stand alone: write <${shown(tag)}></${shown(tag)}>.`);
+    // What stands inside an <svg>, and the svg element itself, a browser reads by an svg's own rules: there a slash at the end of a tag ends the element.
+    const inSvg = stack.at(-1).tag === 'svg' || stack.at(-1).inSvg === true;
+    // Everywhere else a browser reads a slash at the end of a tag as nothing, so such an element would stay open and take in what follows it. An element that a page may not hold gets its own sentence further down, and no advice here.
+    if (match[3] === '/' && !VOID.has(tag) && ELEMENTS.has(tag) && tag !== 'svg' && !inSvg) fail(`<${shown(tag)} ... /> ends with a slash, and a slash closes no element. Only <br>, <hr>, <input> and <img> stand alone: write <${shown(tag)}></${shown(tag)}>. (Inside an <svg> a tag can end with a slash.)`);
     const attributes = new Map();
     for (const part of match[2].matchAll(/\s+([^\s"'=<>/]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>`]+))?/g)) {
       const name = part[1].toLowerCase();
@@ -295,12 +360,14 @@ function parsePage(html) {
     const template = parent.tag === 'template' ? parent : parent.template;
     const node = {
       tag,
+      name: inSvg ? (SVG_ELEMENTS.get(tag) ?? tag) : tag,
       attributes,
       children: [],
       hasText: false,
       template,
       inTemplate: template !== null,
       inOwner: parent.inOwner || attributes.has('data-owner'),
+      inSvg,
       parent,
       form: parent.tag === 'form' ? parent : parent.form,
       lists: parent.attributes.has('data-list') ? [...parent.lists, parent] : parent.lists,
@@ -309,7 +376,7 @@ function parsePage(html) {
     nodes.push(node);
     if (!VOID.has(tag) && match[3] !== '/') stack.push(node);
   }
-  if (stack.length > 1) fail(`The element <${shown(stack.at(-1).tag)}> is never closed. Every element but <br>, <hr>, <input> and <img> needs its end tag.`);
+  if (stack.length > 1) fail(`The element <${shown(stack.at(-1).name)}> is never closed. Every element but <br>, <hr>, <input> and <img> needs its end tag, or inside an <svg> a slash at the end of its tag.`);
   return { nodes, problems };
 }
 
@@ -371,6 +438,11 @@ function scriptProblem(script) {
   }
 }
 
+/** True when the value of an attribute holds url( ... ) with anything but a part of the same page, url(#name). Every url( of the value is looked at. */
+function namesAddress(value) {
+  return [...value.matchAll(/url\(/gi)].some((found) => !/^url\(\s*(["']?)#[^\s"'()]+\1\s*\)/i.test(value.slice(found.index)));
+}
+
 /** The sentences that say what is wrong with the CSS, or none. */
 function cssProblems(css) {
   const problems = [];
@@ -389,7 +461,7 @@ function cssProblems(css) {
 }
 
 /**
- * The check. `tool` is what a hand-over brings, an object with the ten
+ * The check. `tool` is what a hand-over brings, an object with the eleven
  * keys. `layoutNames` is the names of the layouts that the tool has once
  * this hand-over is written, and `cloud` says whether the tool is an
  * anoCloudTool. Returns { problems, names }.
@@ -405,7 +477,7 @@ function cssProblems(css) {
  * buttons save a picture of the tool's own. It is null when the page was
  * not read, because it is longer than a page may be.
  *
- * Never throws, whatever JSON can carry in the ten keys, in the place
+ * Never throws, whatever JSON can carry in the eleven keys, in the place
  * of a tool or in the place of the layouts' names.
  */
 export function checkTool(given, givenNames = [], cloud = false) {
@@ -414,7 +486,7 @@ export function checkTool(given, givenNames = [], cloud = false) {
   const say = (sentence) => {
     if (problems.length < SENTENCES_MAX) problems.push(sentence.isWellFormed() ? sentence : sentence.toWellFormed());
   };
-  if (given === null || typeof given !== 'object' || Array.isArray(given)) return { problems: ['What was handed over is no tool: a tool is an object with the ten keys.'], names: null };
+  if (given === null || typeof given !== 'object' || Array.isArray(given)) return { problems: ['What was handed over is no tool: a tool is an object with the eleven keys.'], names: null };
   const tool = given;
   const layoutNames = Array.isArray(givenNames) ? givenNames : [];
   const isText = (v) => typeof v === 'string';
@@ -488,8 +560,14 @@ export function checkTool(given, givenNames = [], cloud = false) {
     const wrong = scriptProblem(script);
     if (wrong !== null) say(wrong);
   }
-  // In a tool with a script, a button of the page can be the script's own, and a row can be one that only the script presses.
+  // In a tool with a script, a button, a form, a box and a data- attribute of the page can be the script's own, and a row can be one that only the script presses.
   const scripted = script.trim() !== '';
+  // The libraries that the tool's script uses, by their names.
+  if (!Array.isArray(tool.libraries)) say('"libraries" is a list: the names of the libraries that the tool\'s script uses, or an empty list.');
+  const libraries = Array.isArray(tool.libraries) ? tool.libraries : [];
+  for (const name of new Set(libraries)) if (!LIBRARIES.includes(name)) say(`The library "${shown(name)}" is not on the list. The libraries are: ${LIBRARIES.join(', ')}.`);
+  if (new Set(libraries).size !== libraries.length) say('A library stands twice in "libraries". Name each library once.');
+  if (libraries.length > 0 && !scripted) say('The tool names a library and has no script. Only a script uses a library: give "libraries" an empty list.');
   // A page that is too long is not read: its length is its problem.
   if (htmlBytes > LIMITS.htmlBytes) return { problems, names: null };
   const { nodes, problems: pageProblems } = parsePage(html);
@@ -523,24 +601,40 @@ export function checkTool(given, givenNames = [], cloud = false) {
     say(sentence);
   };
   for (const node of nodes) {
-    if (!ELEMENTS.has(node.tag)) {
+    // What stands inside an svg is a part of a drawing, by its own list.
+    if (node.inSvg && !SVG_ELEMENTS.has(node.tag)) {
+      const why = node.tag === 'script' ? NO_SCRIPT_ELEMENT : node.tag === 'style' ? CSS_PLACE : node.tag === 'a' ? NO_LINK : `An svg in a tool's page holds the parts of a drawing and nothing else: ${[...SVG_ELEMENTS.values()].join(', ')}.`;
+      sayOnce(`element ${node.tag} in an svg`, `The element <${shown(node.name)}> inside an <svg> is not allowed. ${why}`);
+      continue;
+    }
+    if (!node.inSvg && !ELEMENTS.has(node.tag)) {
       const why =
-        node.tag === 'script' ? 'A tool\'s page holds no script element: the tool\'s one script goes into "script".'
-        : node.tag === 'style' ? 'The CSS goes into the tool\'s "css", not into the page.'
-        : node.tag === 'a' ? "A tool's page holds no link. For parts of a page use tabs made with radio inputs and labels."
+        node.tag === 'script' ? NO_SCRIPT_ELEMENT
+        : node.tag === 'style' ? CSS_PLACE
+        : node.tag === 'a' ? NO_LINK
         : ['html', 'head', 'body', 'title', 'meta', 'link', 'base'].includes(node.tag) ? "Write only what stands inside the page's body."
-        : ['iframe', 'frame', 'object', 'embed', 'video', 'audio', 'svg', 'math', 'canvas'].includes(node.tag) ? 'A tool shows text, boxes, buttons and its own photos, and nothing else.'
+        : ['iframe', 'frame', 'object', 'embed'].includes(node.tag) ? NO_PAGE_INSIDE
+        : ['video', 'audio'].includes(node.tag) ? NO_SOUND_FILE
+        : SVG_ELEMENTS.has(node.tag) ? `It is a part of a drawing: it stands inside an <svg>.`
         : "It is not on the list of elements that a tool's page can hold.";
       sayOnce(`element ${node.tag}`, `The element <${shown(node.tag)}> is not allowed. ${why}`);
       continue;
     }
+    // The svg element and what stands inside it have a rule for their attributes in the place of the list.
+    const drawn = node.tag === 'svg' || node.inSvg;
     for (const [name, value] of node.attributes) {
-      if (name.startsWith('on')) say(`<${node.tag}> has the attribute ${shown(name)}. No handler is written into an attribute: take it out. A button works through data-button, or the tool's script listens to it with addEventListener.`);
-      else if (name === 'style') sayOnce('style attribute', `<${node.tag}> has a style attribute. Write the CSS into the tool's "css" and give the element a class.`);
-      else if (name.startsWith('aria-')) continue;
+      if (name.startsWith('on')) say(`<${node.name}> has the attribute ${shown(name)}. No handler is written into an attribute: take it out. A button works through data-button, or the tool's script listens to it with addEventListener.`);
+      else if (name === 'style') sayOnce('style attribute', `<${node.name}> has a style attribute. Write the CSS into the tool's "css" and give the element a class.`);
+      else if (drawn) {
+        if (name === 'href' || name === 'xlink:href') {
+          if (!/^#\S+$/.test(value)) say(`<${node.name}> has ${name}="${shown(value)}". Inside an svg, ${name} names a part of the same page and nothing else: write ${name}="#name", with the id of that part.`);
+        } else if (ADDRESS_ATTRIBUTES.has(name)) say(`<${node.name}> has the attribute ${shown(name)}, which names an address. A tool's page names no address.`);
+        else if (namesAddress(value)) say(`In <${node.name}>, ${shown(name)} holds url( ... ) with an address. Inside an svg, url( ) names a part of the same page and nothing else: write url(#name), with the id of that part.`);
+      } else if (name.startsWith('aria-')) continue;
       else if (name.startsWith('data-')) {
-        if (!dataNames.has(name)) say(`<${node.tag}> has the attribute ${shown(name)}, which the wallet does not know. The data- attributes are: ${[...dataNames].join(', ')}.`);
-      } else if (!ATTRIBUTES.has(name)) say(`<${node.tag}> has the attribute ${shown(name)}, which is not allowed${['href', 'src', 'action', 'formaction', 'srcset', 'poster', 'background'].includes(name) ? ": a tool's page names no address" : ''}.`);
+        // In a tool with a script, a data- attribute that the wallet does not know is the script's own.
+        if (!dataNames.has(name) && !scripted) say(`<${node.tag}> has the attribute ${shown(name)}, which the wallet does not know. The data- attributes are: ${[...dataNames].join(', ')}. (Only a tool with a script has data- attributes of its own: the script reads those.)`);
+      } else if (!ATTRIBUTES.has(name)) say(`<${node.tag}> has the attribute ${shown(name)}, which is not allowed${name === 'href' || name === 'xlink:href' || ADDRESS_ATTRIBUTES.has(name) ? ": a tool's page names no address" : ''}.`);
       else if ((name === 'value' || name === 'placeholder' || name === 'title' || name === 'alt') && value.length > 400) say(`In <${node.tag}>, ${name} is longer than 400 characters.`);
     }
     const a = (name) => node.attributes.get(name);
@@ -577,7 +671,8 @@ export function checkTool(given, givenNames = [], cloud = false) {
         else forms.set(a('data-form'), node);
       }
     }
-    if (node.tag === 'form' && !node.attributes.has('data-form')) say('A <form> has no data-form. Every form has a name: <form data-form="name">.');
+    // In a tool with a script, a form without data-form is the script's own: the wallet reads no box of it.
+    if (node.tag === 'form' && !node.attributes.has('data-form') && !scripted) say('A <form> has no data-form. Every form has a name: <form data-form="name">. (Only a tool with a script has forms without it: the script reads those.)');
     // The wallet never reads a form inside a row of a list, and a list that is itself a form breaks the way the wallet fills its rows.
     if (node.tag === 'form' && node.inTemplate) sayOnce('form in template', "A <form> stands inside a list's <template>. The wallet never reads a form inside a row: put the form outside the list. A button inside the template still works on its row's entry.");
     if (node.attributes.has('data-list')) {
@@ -658,11 +753,13 @@ export function checkTool(given, givenNames = [], cloud = false) {
       continue;
     }
     const { form } = node;
+    // In a tool with a script, a box outside every form that carries data-form is the script's own, as a button without data-button is: the wallet reads it nowhere, so it needs no name and no form.
+    if (scripted && (form === null || !form.attributes.has('data-form'))) continue;
     // The radio input of a tab inside a form would go to a model as a box named tab.
     if (node.attributes.get('name') === 'tab' && form !== null) sayOnce('tab in form', 'A radio input named "tab" stands inside a form. The radio inputs of tabs stand outside every form, before the parts that they show.');
     if (type === 'radio' && form === null) continue;
     if (!node.attributes.has('name')) say(`A <${node.tag}> has no name. Every box has a name: a field's name, or photo.`);
-    else if (form === null) say(`The box "${shown(node.attributes.get('name'))}" stands outside a form. Put every box inside a <form data-form="...">.`);
+    else if (form === null) say(`The box "${shown(node.attributes.get('name'))}" stands outside a form. Put every box inside a <form data-form="...">. (Only a tool with a script has boxes outside such a form: the script reads those.)`);
     // A box named sentence that carries a value would make the tool search by a sentence at every opening, with no tap.
     if (node.attributes.get('name') === 'sentence') {
       // What a box holds when the page opens: its value; the words inside a <textarea>; in a <select>, the choice that is marked as selected, or else the first one.
@@ -699,6 +796,11 @@ export function checkTool(given, givenNames = [], cloud = false) {
     for (const key of Object.keys(row)) if (!rowKeys.includes(key)) say(`The button "${row.name}" has the key "${shown(key)}", which a row does not have. The keys are: ${rowKeys.join(', ')}.`);
     const lacking = rowKeys.filter((key) => !Object.hasOwn(row, key));
     if (lacking.length > 0) say(`The button "${row.name}" lacks ${lacking.length === 1 ? 'the key' : 'the keys'} ${lacking.join(', ')}. A row has all ${cloud ? 'eighteen' : 'sixteen'} keys, each null, false or an empty list when the button does not use it.`);
+    // The form of a row's settings: a name or null, a list of names, true or false. A setting of another kind would be written as if it were not set.
+    for (const key of ['form', 'list', 'instruction', 'answer', 'sort_by', 'layout', 'picture']) if (Object.hasOwn(row, key) && row[key] !== null && !isText(row[key])) say(`In the button "${row.name}", "${key}" is ${shown(row[key])}. It is a text in quotes, or null.`);
+    if (Object.hasOwn(row, 'fills') && !(Array.isArray(row.fills) && row.fills.every(isText))) say(`In the button "${row.name}", "fills" is a list of the names of boxes, each in quotes, or an empty list.`);
+    // A make_document row's "stays" has its own sentence further down.
+    for (const key of ['web_search', 'with_photo', 'newest_first', 'delete', 'stays', 'keeps_form']) if (Object.hasOwn(row, key) && typeof row[key] !== 'boolean' && !(key === 'stays' && row.skill === 'make_document')) say(`In the button "${row.name}", "${key}" is ${shown(row[key])}. It is true or false, without quotes.`);
     if (cloud && Object.hasOwn(row, 'who') && !WHO.includes(row.who)) say(`The button "${row.name}" needs "who": everybody, when everybody in the tool may press it, or owner, when the owner alone may.`);
     if (cloud && Object.hasOwn(row, 'entries') && !ENTRIES.includes(row.entries)) say(`The button "${row.name}" needs "entries": all, when it works on every entry, or own, when it works only on what the person who presses it saved.`);
     if (!SKILLS.includes(row.skill)) {

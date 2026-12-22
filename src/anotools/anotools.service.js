@@ -210,11 +210,12 @@ function buttonOut(row, cloud) {
 
 /**
  * A tool whole, in the form in which it is handed out: an object with
- * the ten keys title, icon, colour, keeps, full_photo, fields, buttons,
- * html, css and script. `tool` is the tool's row as findTool() reads it,
- * and `buttons` are the rows of its buttons in their order. It is the
- * form in which Joy hands a tool over, too, so her read_tool answers a
- * tool through here (anotools.maker.js). In an anoCloudTool a field has
+ * the eleven keys title, icon, colour, keeps, full_photo, fields, buttons,
+ * html, css, script and libraries. `tool` is the tool's row as findTool()
+ * reads it, and `buttons` are the rows of its buttons in their order.
+ * They are the keys with which Joy hands a tool over, too, so her
+ * read_tool answers a tool through here (anotools.maker.js), in the parts
+ * of a hand-over. In an anoCloudTool a field has
  * the key `who` beside its four, and a button's row `who` and `entries`
  * beside its sixteen.
  */
@@ -230,6 +231,7 @@ export function toolOut(tool, buttons) {
     html: tool.html,
     css: tool.css,
     script: tool.script,
+    libraries: tool.libraries,
   };
 }
 
@@ -269,7 +271,7 @@ export async function list(anopod) {
  * caller uses, and what the caller agrees to, which counts only in
  * somebody else's anoCloudTool (below). 200 { toolId, tool, layouts,
  * typed, maxPhotoBytes, maxPhotoPixels, cloud }. `tool` is the tool
- * whole, in the form in which it is handed out, an object with ten
+ * whole, in the form in which it is handed out, an object with eleven
  * keys:
  *
  *   title, icon, colour  the tool's name, the name of one of the
@@ -287,6 +289,11 @@ export async function list(anopod) {
  *   html, css            the page and its look
  *   script               the tool's one script, as JavaScript; an empty
  *                        text for a tool that has none
+ *   libraries            the names of the ready-made libraries that the
+ *                        script uses, in the order in which the wallet
+ *                        runs them before the script; an empty list for
+ *                        a tool that uses none. The wallet has each
+ *                        library's file: this server holds none
  *
  * Beside the tool stand four things that the wallet needs when a tool
  * opens:

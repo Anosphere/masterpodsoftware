@@ -1,5 +1,6 @@
 import { workedOutColumns } from '../business/business-pods.queries.js';
 import { pool } from '../db/pool.js';
+import { liveStreamOf, liveStreamOnWire } from '../live/live.queries.js';
 import { toHex } from '../util/ids.js';
 
 /**
@@ -28,6 +29,10 @@ import { toHex } from '../util/ids.js';
  * Since spec section 44 a post takes likes and comments, and the two
  * lists hand out, with each post that the reader can open, its two
  * numbers and whether the reader likes it (feedbackOf below).
+ *
+ * A post can be the post of a live stream (src/live/). The two lists
+ * hand out such a post's live stream with it, as /list-site-posts does
+ * (`liveStream`), for a post that the reader can open.
  *
  * The two reads that walk a site's posts, the count of the new posts
  * and a page of the anoBox, are functions of the database, and this file
@@ -98,6 +103,9 @@ function feedbackOf(alias) {
  * Since spec section 44 a post that the reader can open also has `likes`,
  * `comments` and `liked`, as in /list-site-posts. A locked post has none
  * of the three.
+ *
+ * A post of a live stream that the reader can open has `liveStream`, as
+ * in /list-site-posts; a locked post has none.
  */
 function postFromRow(row) {
   const opens = !row.personal || row.following;
@@ -119,6 +127,7 @@ function postFromRow(row) {
     canGoBack: row.can_go_back,
   };
   if (opens) Object.assign(post, { likes: row.likes, comments: row.comments, liked: row.liked });
+  if (opens && row.live_stream !== null) post.liveStream = liveStreamOnWire(row.live_stream);
   if (row.personal && opens) post.sealed = row.sealed.toString('base64');
   if (row.personal && !opens) post.locked = true;
   return post;
@@ -219,9 +228,9 @@ const NO_BEFORE = '9223372036854775807';
  * db/schema.sql locks them whole in this order at every update, and
  * site_follows, which the function reads, after them. A statement takes
  * the locks of the tables of its FROM in their order, then those of its
- * select list (here site_post_pictures, which the file never locks
- * whole, and site_follows, for the wrapped copy), and a function takes
- * its own when it runs. So this read waits at the first table that an
+ * select list (here site_post_pictures and site_live_streams, which the
+ * file never locks whole, and site_follows, for the wrapped copy), and a
+ * function takes its own when it runs. So this read waits at the first table that an
  * update holds, with nothing held that the update asks for, and the two
  * cannot wait for each other in a ring. site_post_texts is never locked
  * whole by the file either.
@@ -233,6 +242,7 @@ export async function listAnoBox(anopodId, before, limit) {
             ${workedOutColumns('b.')},
             true AS following, true AS can_go_back, ${picturesOf('p')} AS pictures,
             ${feedbackOf('p')},
+            ${liveStreamOf('p')} AS live_stream,
             (SELECT own.site_key FROM site_follows own WHERE own.anopod_id = p.site_id AND own.follower_anopod_id = $1) AS site_key
      FROM anopods a
      LEFT JOIN business_pods b ON b.anopod_id = a.anopod_id
@@ -262,7 +272,8 @@ export async function listAnoBox(anopodId, before, limit) {
 export async function listFolderPosts(anopodId, folderId, before, limit) {
   const { rows } = await pool.query(
     `SELECT t.*, ${picturesOf('t')} AS pictures,
-            ${feedbackOf('t')}
+            ${feedbackOf('t')},
+            ${liveStreamOf('t')} AS live_stream
      FROM (
        SELECT p.post_id, p.seq, p.body, p.created_at, p.edited_at,
               p.anopod_id AS site_id, ${SITE_OF_POST},
