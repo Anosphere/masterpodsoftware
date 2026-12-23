@@ -60,7 +60,7 @@ export function createApp() {
   app.use('/health', healthRouter);
   app.use(authRouter); // owns /challenge
   app.use(notificationsRouter); // owns /list-notifications and /mark-notifications-read
-  app.use(anopodsRouter); // owns /create-anopod, /unlock, /check-username, /check-anopod-status, /get-anopod-profile, /get-anopod-session-keys, /get-anopod-id, /complete-setup
+  app.use(anopodsRouter); // owns /create-anopod, /unlock, /check-username, /check-anopod-status, /get-anopod-profile, /search-anopods, /get-anopod-session-keys, /get-anopod-id, /complete-setup
   app.use(passkeysRouter); // owns /add-passkey, /list-passkeys and /check-signing-passkey
   app.use(alertsRouter); // owns the eight routes of a pod's security alerts, /list-alert-settings to /keep-alert-phone, and /report-waiting-transfers
   app.use(vouchingRouter); // owns /search-usernames, /send-vouch-request, /list-vouch-requests, /approve-vouch-request, /decline-vouch-request

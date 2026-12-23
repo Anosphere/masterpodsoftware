@@ -28,9 +28,11 @@ function canVouch(status) {
 
 /**
  * POST /search-usernames. Body { username }: exact match on the lowercased
- * username, any pod. The profile's isSeed and isSuperSeed say whether the
- * match can vouch, so a requester sees at once that a pod exists but cannot;
- * the same lookup finds a pod to invite to a chat room.
+ * username, any pod, with its selfie. The profile's isSeed and isSuperSeed
+ * say whether the match can vouch. The wallet asks it where a person has
+ * to name one pod exactly: a business pod names the personal anoPod of
+ * the person behind it. A list of the pods by a part of a name or of a
+ * username is /search-anopods (anopods.service.js).
  */
 export async function searchUsernames(body) {
   if (!isObject(body) || typeof body.username !== 'string') return refuse(400, BAD_SHAPE);

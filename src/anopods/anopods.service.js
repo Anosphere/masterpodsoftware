@@ -34,6 +34,7 @@ import {
   insertAnopod,
   profileOf,
   replaceEphemeralKeys,
+  searchAnopods,
   seedStatus,
   usernameTaken,
 } from './anopods.queries.js';
@@ -41,7 +42,8 @@ import { findSelfie, insertSelfie } from './public-selfies.queries.js';
 
 /**
  * The anoPods feature: creating a pod, opening a session, the username
- * check, status, profile and setup. Each function runs its route's checks in
+ * check, status, profile and setup, and the search of the pods by a part
+ * of a name or of a username. Each function runs its route's checks in
  * the spec's order (section 5) and returns ok(status, body) or
  * refuse(status, reason), so the handlers only log and answer. A business
  * pod (spec section 39) is created here too, by /create-anopod with a
@@ -56,6 +58,17 @@ const BAD_SHAPE = 'bad request shape';
 
 /** First and last names are 1 to 100 characters. */
 const NAME_MAX_CHARS = 100;
+
+/** The search of /search-anopods has 2 to 100 characters: one character is held by nearly every name, and no name is longer than 100. */
+const SEARCH_MIN_CHARS = 2;
+const SEARCH_MAX_CHARS = 100;
+
+/** How many pods /search-anopods answers when the request names no number, and the most that it answers. */
+const SEARCH_DEFAULT_LIMIT = 20;
+const SEARCH_MAX_LIMIT = 50;
+
+/** The character that PostgreSQL takes in no text. A search that holds it is refused here and never reaches the database. */
+const NUL = String.fromCharCode(0);
 
 /** A selfie's width and its height are each at most this many pixels (2026-11-12). The wallet sends a square of at most 320 since 2026-11-21, and sent one of about 1280 before. */
 const SELFIE_MAX_SIDE = 4096;
@@ -434,6 +447,84 @@ export async function profile(body) {
   const anopod = anopodId === null ? null : await findById(anopodId);
   if (anopod === null) return refuse(404, 'anopod not found');
   return ok(200, await profileWithSelfie(anopod));
+}
+
+/** A whole number from `value` within [min, max], `fallback` when absent; undefined when invalid. */
+function integerOption(value, fallback, min, max) {
+  if (value === undefined || value === null) return fallback;
+  return Number.isInteger(value) && value >= min && value <= max ? value : undefined;
+}
+
+/** An optional true or false of a body: false when absent, undefined when it is anything else. */
+function flagOption(value) {
+  if (value === undefined || value === null) return false;
+  return typeof value === 'boolean' ? value : undefined;
+}
+
+/**
+ * The search of /search-anopods: a string that, with the spaces around it
+ * taken off, has SEARCH_MIN_CHARS to SEARCH_MAX_CHARS characters and
+ * holds no NUL. Undefined for anything else. A text that is too long by
+ * any count is told before its characters are counted: a character
+ * outside the basic plane is one character and two units of the
+ * string's own length.
+ */
+function searchOf(value) {
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  if (text.length > SEARCH_MAX_CHARS * 2 || text.includes(NUL)) return undefined;
+  const chars = Array.from(text).length;
+  return chars >= SEARCH_MIN_CHARS && chars <= SEARCH_MAX_CHARS ? text : undefined;
+}
+
+/**
+ * POST /search-anopods. Body { search, limit, offset, canVouch, personal }:
+ * the pods whose name or username holds `search`, as a list of profiles
+ * with no selfie, `limit` of them at most (20 when it is absent, 50 at
+ * the most) from the `offset`-th on. The wallet shows the list while a
+ * person types a name, and reads each selfie by /get-anopod-profile.
+ * The caller's own pod is never in the list, and nothing of a search is
+ * written anywhere.
+ *
+ * The route's level hangs on `canVouch`, so it is checked here and not
+ * by a middleware in front of the route.
+ *
+ * - With `canVouch` true the list holds the pods that can vouch, the
+ *   seeds and the super seeds, and every pod with a session is answered:
+ *   a new pod, which nobody has vouched for yet, finds the people whom
+ *   it can ask.
+ * - Without it the list holds the pods that have finished their setup,
+ *   and only a pod that has finished its own is answered: 403 anopod
+ *   not vouched, 403 setup not complete, the refusals of level "setup".
+ *   So a pod that is not vouched reads no list of people but that of
+ *   the pods that can vouch.
+ *
+ * With `personal` true no business pod is in the list: the people whom
+ * the owner of an anoCloudTool can invite.
+ *
+ * The answer is { anopods }, each { anopodId, username, firstName,
+ * lastName, vouched, isSeed, isSuperSeed }, in the order of
+ * searchAnopods (anopods.queries.js). 400 invalid canVouch, invalid
+ * personal, invalid search, invalid limit, invalid offset.
+ */
+export async function search(anopod, body) {
+  if (!isObject(body)) return refuse(400, BAD_SHAPE);
+  const canVouch = flagOption(body.canVouch);
+  if (canVouch === undefined) return refuse(400, 'invalid canVouch');
+  if (!canVouch) {
+    if (!anopod.vouched) return refuse(403, 'anopod not vouched');
+    if (!anopod.setupComplete) return refuse(403, 'setup not complete');
+  }
+  const personal = flagOption(body.personal);
+  if (personal === undefined) return refuse(400, 'invalid personal');
+  const text = searchOf(body.search);
+  if (text === undefined) return refuse(400, 'invalid search');
+  const limit = integerOption(body.limit, SEARCH_DEFAULT_LIMIT, 1, SEARCH_MAX_LIMIT);
+  if (limit === undefined) return refuse(400, 'invalid limit');
+  const offset = integerOption(body.offset, 0, 0, Number.MAX_SAFE_INTEGER);
+  if (offset === undefined) return refuse(400, 'invalid offset');
+
+  return ok(200, { anopods: await searchAnopods(anopod.anopodId, text, limit, offset, { canVouch, personal }) });
 }
 
 /**

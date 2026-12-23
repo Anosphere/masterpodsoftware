@@ -18,8 +18,9 @@ import { findDraft, findToolForPress, findToolTitle, lockTool } from './anotools
  * anotools.service.js, and who may do what in one in
  * anocloudtools.access.js.
  *
- * How somebody gets into a tool. The owner names them by their username,
- * one at a time. The owner's wallet encrypts a copy of the tool's secret
+ * How somebody gets into a tool. The owner picks them in the wallet, by
+ * a part of their name or username (/search-anopods), one at a time. The
+ * owner's wallet encrypts a copy of the tool's secret
  * to the chat public keys of that person's anoPod, as a wallet does with
  * a private chat's room key (/get-chat-public-keys), and sends it with the
  * invitation. The person finds the invitation on their anoTools page
