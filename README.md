@@ -171,7 +171,7 @@ Every route is a `POST` with a JSON body, except five `GET`s: `GET /` and `GET /
 | moderator | session, and the pod holds a live appointment as a moderator. The stake is not checked here: the keyholders check it. |
 | attestor | session, and the pod holds a live appointment as an attestor. The stake is not checked here: the validators and the keyholders check it. |
 
-A row that names two levels asks for both: `setup and moderator` is a pod that has finished its setup and holds a live appointment as a moderator.
+A row that names two levels asks for both: `setup and moderator` is a pod that has finished its setup and holds a live appointment as a moderator. One row names two levels with "or", because the level of its route hangs on the body: `/search-anopods` asks for `session` when its body says `canVouch`, and for `setup` when it does not.
 
 Failing a level: `400` for an envelope of the wrong shape or a nonce of the wrong length, `401` for anything else wrong with the signature or the session, `403 anopod not vouched`, `403 setup not complete`, `403 not a moderator`, `403 not an attestor`. Other errors are `{ error: '<reason>' }` with `400` for a bad shape or value, `403` for a caller who may not do this, `404` for a thing that does not exist, `409` for a conflict with what is already there, `410` for a thing that can no longer be used (a code that ran out), `413` for a photo of more bytes or more pixels than this server takes, `422` for a picture that the image scanner stopped, `429` for too many in a given time, and `503` for a part of the server that is not set up or cannot reach what it needs.
 
@@ -226,6 +226,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/get-anopod-session-keys` | none | A pod's current session public keys and when they run out, for the keyholders' check of who is asking. |
 | `/check-anopod-status` | session | The caller's state: vouched, setup, role, buckets, business facts, new posts in its anoBox, what is live, and for a moderator how many help requests are pending. |
 | `/get-anopod-profile` | session | A pod's public profile with its selfie. |
+| `/search-anopods` | session or setup | The pods whose name or username holds a typed text, with no selfie: with `canVouch` the pods that can vouch, without it the pods with a finished setup. |
 | `/complete-setup` | vouched | Stores the pod's key blobs, its backup code keys, its chat keys and its identity blob, once. |
 
 ### passkeys/
@@ -807,7 +808,7 @@ src/
   middleware/      the answer to an unknown path, and the handler of an error
   health/          the health check
   auth/            the challenge, the session's signed envelope, the levels, the check of a passkey, and the form upload that carries a photo
-  anopods/         a pod: made, unlocked, its status, its profile and its setup
+  anopods/         a pod: made, unlocked, its status, its profile and its setup, and the search of the pods by a part of a name or of a username
   passkeys/        more than one passkey on a pod, and the signing servers' check of a passkey
   vouching/        finding a pod by its username, asking a seed to vouch, and the seed's answers
   business/        the business pods: a business's facts, its request to the moderators and their answers

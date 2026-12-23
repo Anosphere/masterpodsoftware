@@ -243,6 +243,46 @@ export function profileFromRow(row) {
 }
 
 /**
+ * The pods whose name or username holds `search`, for /search-anopods:
+ * the profiles of at most `limit` of them, from the `offset`-th on. The
+ * search is held against the first name, a space and the last name as
+ * one text, and against the username, as the personal sites' list holds
+ * it (sites/personal.queries.js); capital and small letters count as the
+ * same. `readerId`, the caller's own pod, is never among them.
+ *
+ * Which pods are looked through: with `canVouch` the pods that are in
+ * seeds or in super_seeds, which are the pods that can vouch; without it
+ * the pods that have finished their setup. With `personal`, no business
+ * pod is among them.
+ *
+ * The order: the pod whose username is the search itself; then the pods
+ * whose username, first name or last name begins with it; then the
+ * others; each of the three by username.
+ *
+ * No index helps a search for a part of a text, so this reads every row
+ * of anopods at each call.
+ */
+export async function searchAnopods(readerId, search, limit, offset, { canVouch, personal }) {
+  const { rows } = await pool.query(
+    `SELECT ${PROFILE_COLUMNS}
+     FROM anopods a
+     WHERE (strpos(lower(a.first_name || ' ' || a.last_name), lower($2::text)) > 0 OR strpos(a.username, lower($2::text)) > 0)
+       AND a.anopod_id <> $1
+       AND CASE WHEN $5::boolean
+                THEN EXISTS (SELECT 1 FROM seeds s WHERE s.anopod_id = a.anopod_id) OR EXISTS (SELECT 1 FROM super_seeds ss WHERE ss.anopod_id = a.anopod_id)
+                ELSE a.anopod_encryption_key_blob_2 IS NOT NULL END
+       AND (NOT $6::boolean OR NOT EXISTS (SELECT 1 FROM business_pods b WHERE b.anopod_id = a.anopod_id))
+     ORDER BY CASE WHEN a.username = lower($2::text) THEN 0
+                   WHEN starts_with(a.username, lower($2::text)) OR starts_with(lower(a.first_name), lower($2::text)) OR starts_with(lower(a.last_name), lower($2::text)) THEN 1
+                   ELSE 2 END,
+              a.username
+     LIMIT $3 OFFSET $4`,
+    [readerId, search, limit, offset, canVouch, personal],
+  );
+  return rows.map(profileFromRow);
+}
+
+/**
  * The finish of a recovery on `client` (spec 12.4.2,
  * /recover-with-backup-code): the recovery passkey becomes the pod's
  * passkey, blob1 is replaced by the one the person made under that
