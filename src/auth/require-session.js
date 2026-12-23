@@ -21,8 +21,8 @@ const nonceLength = (n) => n >= 16 && n <= 32;
  * The checks run at the moment this function is called, and the seventh
  * writes the request's nonce: so it is called once for a request. A
  * request whose body is JSON is checked by requireSession below. A form
- * upload is checked when its photo's part begins, before a byte of the
- * photo is kept (src/auth/photo-upload.js).
+ * upload is checked when its file's part begins, before a byte of the
+ * file is kept (src/auth/photo-upload.js).
  */
 export async function checkSession(signed, path) {
   // 1. Shape.
@@ -72,9 +72,9 @@ export async function checkSession(signed, path) {
  * `payload.body`, the route's own object, so a handler reads the caller
  * from req.anopod and nothing else.
  *
- * A form upload came through takePhotoUpload first
- * (src/auth/photo-upload.js). When it carried a photo, its checks ran at
- * the moment the photo's part began, and what they gave stands on the
+ * A form upload came through takePhotoUpload or takeVideoPart first
+ * (src/auth/photo-upload.js). When it carried its file, its checks ran at
+ * the moment the file's part began, and what they gave stands on the
  * request as `req.sessionChecked`: it is answered here, at the request's
  * end, and the checks do not run a second time.
  */

@@ -22,8 +22,11 @@ const TAKEN_AT = `to_char(k.taken_at, 'YYYY-MM-DD"T"HH24:MI:SS')`;
 /** A keeper's own tags, in the order the wallet sent them, as a list. */
 const TAGS = `(SELECT coalesce(array_agg(t.tag ORDER BY t.position), '{}') FROM keeper_tags t WHERE t.keeper_id = k.keeper_id)`;
 
+/** For a video keeper, how long its video is, in thousandths of a second (videos, the videos block of db/schema.sql); null for a photo. */
+const VIDEO_MS = `(SELECT v.milliseconds FROM videos v WHERE v.keeper_id = k.keeper_id)`;
+
 /** What a list hands out of a keeper, and where its thumbnail lies: the columns, and the row in camelCase. */
-const LISTED = `k.keeper_id, ${TAKEN_AT} AS taken_at, k.taken_known, ${TAGS} AS tags, k.file_name, k.thumbnail_bytes`;
+const LISTED = `k.keeper_id, ${TAKEN_AT} AS taken_at, k.taken_known, ${TAGS} AS tags, k.file_name, k.thumbnail_bytes, ${VIDEO_MS} AS video_ms`;
 function listedRow(row) {
   return {
     keeperId: row.keeper_id,
@@ -32,6 +35,7 @@ function listedRow(row) {
     tags: row.tags,
     fileName: row.file_name,
     thumbnailBytes: row.thumbnail_bytes,
+    videoMs: row.video_ms,
   };
 }
 
@@ -42,8 +46,10 @@ export async function findKeeperOwner(keeperId, db = pool) {
 }
 
 /**
- * The pod's keepers of the last 24 hours, by the database's clock:
- * { saved, nextAt }. `saved` is how many there are. `nextAt` is the
+ * The pod's photo keepers of the last 24 hours, by the database's clock:
+ * { saved, nextAt }. A video keeper is not counted here: videos have a
+ * number of their own (src/videos/videos.queries.js). `saved` is how
+ * many there are. `nextAt` is the
  * moment at which the pod can save one more than it can now, a Date: the
  * moment at which the oldest of them turns 24 hours old, or, when the
  * pod has more than `perDay` of them, the moment at which they are fewer
@@ -53,8 +59,9 @@ export async function findKeeperOwner(keeperId, db = pool) {
 export async function keepersOfLastDay(anopodId, perDay, db = pool) {
   const { rows } = await db.query(
     `WITH recent AS (
-       SELECT created_at FROM keepers
+       SELECT created_at FROM keepers k
        WHERE anopod_id = $1 AND created_at > now() - interval '24 hours'
+         AND NOT EXISTS (SELECT 1 FROM videos v WHERE v.keeper_id = k.keeper_id)
      )
      SELECT (SELECT count(*)::int FROM recent) AS saved,
             (SELECT created_at + interval '24 hours' FROM recent

@@ -25,9 +25,11 @@ import { ASKS, deleteCloudRows, lastChangeFor } from './anocloudtools.queries.js
  * of its photo, a document's title and content and a row of typed words
  * are Buffers of raw bytes, matching the BYTEA columns. The three
  * tables that an anoCloudTool has beside them are in
- * anocloudtools.queries.js. One more table is written here, in which
+ * anocloudtools.queries.js. Two more tables are written here, in which
  * no tool lies: tool_maker_usage, one row per pod and day, which counts
- * the messages that the pod sent in the tool maker.
+ * the messages that the pod sent in the tool maker, and
+ * tool_maker_messages, one row per pod, which says where the pod's last
+ * message in the tool maker stands.
  *
  * Whose tool it is. Two reads find a tool for everybody who may use it,
  * its owner and the people in an anoCloudTool: findToolForPress and
@@ -93,8 +95,10 @@ import { ASKS, deleteCloudRows, lastChangeFor } from './anocloudtools.queries.js
  *
  * Reads take an optional `db` (a client inside a transaction; the pool by
  * default). Writes take the transaction's client first, but for the two
- * of a question's count (countQuestion, addQuestionTokens) and the
- * timer's delete of the ended documents (deleteEndedDocuments): each is
+ * of a question's count (countQuestion, addQuestionTokens), the
+ * timer's delete of the ended documents (deleteEndedDocuments) and the
+ * three of a message of the tool maker that is under way
+ * (beatMakerMessage, noteMakerMessage, askMakerStop): each is
  * one statement and goes to the pool. The delete of one document
  * (deleteDocument), the delete of a row of typed words (deleteTyped) and
  * the use of a readable copy (useCopy) take either.
@@ -129,13 +133,14 @@ function connectionLost() {}
  * in the same way.
  * The pool takes its own listener off a client that it hands out, and
  * Node ends the whole process when a connection is lost that nobody
- * listens to. Twelve transactions of the anoTools go through here,
+ * listens to. Thirteen transactions of the anoTools go through here,
  * because each can be the first statement that meets a database which
  * went away seconds before: the timer's six (anotools.timer.js); the
  * making of a readable copy, which can take seconds itself; and the row
  * of a save with a photo, the row of "Make it a keeper", the row of a
- * picture of a tool's own, the row of a new layout and the draft of a
- * hand-over in the tool maker, which are written after the seconds of
+ * picture of a tool's own, the row of a new layout, the draft of a
+ * hand-over in the tool maker and the end of a message in the tool
+ * maker, which are written after the seconds, or the minutes, of
  * the slow work. With the listener, a connection that is lost there is
  * that tick's or that press's failure, one line in the log, and the
  * process lives.
@@ -1011,10 +1016,12 @@ export async function addQuestionTokens(anopodId, day, model, tokens) {
  * messages at the same instant cannot both take the last place. Returns
  * { day, dayEnds }: the row's day as text (YYYY-MM-DD), or null when
  * the pod has sent its number; and the moment at which that day ends, a
- * Date, which is when the pod can write in the tool maker again.
+ * Date, which is when the pod can write in the tool maker again. A
+ * message is counted in the transaction that takes it, on that
+ * transaction's client (`db`).
  */
-export async function countMakerMessage(anopodId, perDay) {
-  const { rows } = await pool.query(
+export async function countMakerMessage(anopodId, perDay, db = pool) {
+  const { rows } = await db.query(
     `WITH counted AS (
        INSERT INTO tool_maker_usage (anopod_id, day, messages) VALUES ($1, (now() AT TIME ZONE 'UTC')::date, 1)
        ON CONFLICT (anopod_id, day) DO UPDATE SET messages = tool_maker_usage.messages + 1
@@ -1046,6 +1053,106 @@ export async function addMakerTokens(anopodId, day, tokens) {
       WHERE anopod_id = $1 AND day = $2::date`,
     [anopodId, day, tokens.input, tokens.output, tokens.cacheRead, tokens.cacheWrite],
   );
+}
+
+/** True for a row of tool_maker_messages whose message is under way: it says working, and the process that works on it wrote that it is at work less than 30 seconds ago. A row that says working with an older moment is one whose process has ended, as at a restart of this server. The 30 seconds stand here and are no setting: they are six of the 5 seconds at which a process writes that moment (anotools.maker.js). */
+const AT_WORK = `(state = 'working' AND beat_at > now() - interval '30 seconds')`;
+
+/** True when the pod's last message in the tool maker is under way (AT_WORK). The caller's transaction holds the pod's row of anopods, so no second message of the pod is taken between this read and the write of its row. */
+export async function makerMessageAtWork(client, anopodId) {
+  const { rows } = await client.query(`SELECT 1 FROM tool_maker_messages WHERE anopod_id = $1 AND ${AT_WORK}`, [anopodId]);
+  return rows.length > 0;
+}
+
+/**
+ * Writes on `client` the pod's row of tool_maker_messages for a message
+ * that this server has just taken, in the place of the row of the pod's
+ * message before: { anopodId, messageId, changes, cloud }, the message's
+ * id of 16 bytes, the id of the kept tool that it is to change, or null
+ * for a new tool, and whether it is about an anoCloudTool. The row says
+ * working, with both of its moments the database's clock at the start of
+ * the transaction, and holds no answer.
+ */
+export async function writeMakerMessage(client, message) {
+  await client.query(
+    `INSERT INTO tool_maker_messages (anopod_id, message_id, changes, cloud) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (anopod_id) DO UPDATE
+       SET message_id = EXCLUDED.message_id, changes = EXCLUDED.changes, cloud = EXCLUDED.cloud,
+           state = 'working', making = false, beat_at = now(), stop_asked = false, tool = false,
+           answer = NULL, started_at = now(), ended_at = NULL`,
+    [message.anopodId, message.messageId, message.changes, message.cloud],
+  );
+}
+
+/**
+ * Writes that the process which works on a message of the tool maker is
+ * still at work, and reads whether its member asked for a stop, in one
+ * statement: the moment in beat_at becomes the database's clock, on the
+ * pod's row while it says working and carries this message's id.
+ * Returns 'on', or 'stop' when the member asked for a stop, or 'lost'
+ * when the pod has no such row any more: its end is written, another
+ * message of the pod took its place, or the timer deleted it.
+ */
+export async function beatMakerMessage(anopodId, messageId) {
+  const { rows } = await pool.query(`UPDATE tool_maker_messages SET beat_at = now() WHERE anopod_id = $1 AND message_id = $2 AND state = 'working' RETURNING stop_asked`, [anopodId, messageId]);
+  return rows.length === 0 ? 'lost' : rows[0].stop_asked ? 'stop' : 'on';
+}
+
+/** The column of tool_maker_messages that says that Joy has begun to hand a tool over, and the one that says that a hand-over was taken and the draft is written. */
+const NOTED = Object.freeze({ making: 'making', tool: 'tool' });
+
+/** Sets `what`, 'making' or 'tool', to true on the row of a message of the tool maker that is under way. */
+export async function noteMakerMessage(anopodId, messageId, what) {
+  await pool.query(`UPDATE tool_maker_messages SET ${NOTED[what]} = true WHERE anopod_id = $1 AND message_id = $2 AND state = 'working'`, [anopodId, messageId]);
+}
+
+/**
+ * Writes on `client` the end of a message of the tool maker, on the
+ * pod's row while it says working and carries this message's id:
+ * { anopodId, messageId, state, tool, answer }, how it ended, 'done',
+ * 'failed' or 'stopped', whether a hand-over of it was taken, and Joy's
+ * answer as the bytes that this server encrypted to the pod's own key,
+ * or null. The moment of the end is the database's clock. Returns true
+ * when the row was written, and false when the pod has no such row any
+ * more.
+ */
+export async function endMakerMessage(client, message) {
+  const { rowCount } = await client.query(
+    `UPDATE tool_maker_messages SET state = $3, tool = $4, answer = $5, ended_at = now()
+      WHERE anopod_id = $1 AND message_id = $2 AND state = 'working'`,
+    [message.anopodId, message.messageId, message.state, message.tool, message.answer],
+  );
+  return rowCount === 1;
+}
+
+/**
+ * The pod's row of tool_maker_messages as it is handed out, or null
+ * when the pod has none: { messageId, changes, cloud, state, making,
+ * tool, answer, startedAt, endedAt }, the ids and the answer as Buffers
+ * and the two moments as Dates. A row that says working and is not
+ * under way (AT_WORK) is handed out as failed: its process has ended.
+ */
+export async function findMakerMessage(anopodId, db = pool) {
+  const { rows } = await db.query(
+    `SELECT message_id, changes, cloud, CASE WHEN state = 'working' AND NOT ${AT_WORK} THEN 'failed' ELSE state END AS state,
+            making, tool, answer, started_at, ended_at
+       FROM tool_maker_messages WHERE anopod_id = $1`,
+    [anopodId],
+  );
+  if (rows.length === 0) return null;
+  const [row] = rows;
+  return { messageId: row.message_id, changes: row.changes, cloud: row.cloud, state: row.state, making: row.making, tool: row.tool, answer: row.answer, startedAt: row.started_at, endedAt: row.ended_at };
+}
+
+/** Writes that the member asked for a stop of a message of the tool maker: on the pod's row while it says working and carries this message's id. The process that works on the message reads it within 5 seconds (beatMakerMessage). */
+export async function askMakerStop(anopodId, messageId) {
+  await pool.query(`UPDATE tool_maker_messages SET stop_asked = true WHERE anopod_id = $1 AND message_id = $2 AND state = 'working'`, [anopodId, messageId]);
+}
+
+/** Deletes the rows of tool_maker_messages whose message came more than 24 hours ago, but for one whose message is under way (AT_WORK). Returns how many were deleted. */
+export async function deleteOldMakerMessages(db = pool) {
+  const { rowCount } = await db.query(`DELETE FROM tool_maker_messages WHERE started_at < now() - interval '24 hours' AND NOT ${AT_WORK}`);
+  return rowCount;
 }
 
 /** The names of the tool's layouts, in the order of the names. */

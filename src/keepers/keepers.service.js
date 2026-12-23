@@ -8,6 +8,7 @@ import { decodeId, toHex } from '../util/ids.js';
 import { decodeBase64, pictureProblem } from '../util/images.js';
 import { isObject } from '../util/is-object.js';
 import { ok, refuse } from '../util/result.js';
+import { videoLimits } from '../videos/videos.service.js';
 import { translatesSearches } from './keepers.anthropic.js';
 import { bucketsAreSet, deleteFile, readRange, writeFile } from './keepers.buckets.js';
 import { countKeepers, findKeeper, findKeeperOwner, insertKeeper, keepersOfLastDay, listKeepers, listOwnTags, lockAnopod } from './keepers.queries.js';
@@ -43,6 +44,13 @@ import { DESCRIBE_MAX_BYTES, describeKeeper, redrawPhoto, redrawPicture } from '
  * the file's name, the
  * three lengths, the day and the place that the wallet read from the
  * photo's file, the member's tags, the model's words and the numbers.
+ *
+ * A video can be a keeper too. Its row is not written here: the timer of
+ * the videos writes it when a video is converted, with the video's still
+ * picture as the keeper's three sizes (src/videos/videos.timer.js), so
+ * the list, the search and /get-keeper hand a video keeper out as they
+ * hand a photo out, with its length beside it (videoMs). The video
+ * itself is played through the routes of the videos.
  *
  * All five routes are for a personal anoPod with a finished setup. They
  * are on when the seven settings of the two buckets are there and the
@@ -204,6 +212,19 @@ function tooMany(day) {
   return { ...refuse(429, 'too many keepers today'), nextAt: day.nextAt.toISOString() };
 }
 
+/**
+ * The three redrawn pictures of one keeper, the thumbnail first, each
+ * encrypted to the pod's own key, `recipient`, { p256, mlkem } as raw
+ * Buffers: { sealed, file }, the three encrypted sizes and the one file
+ * that they are, joined in that order. A video keeper's three pictures
+ * are sealed here too (src/videos/videos.timer.js). Throws when a half
+ * of the pod's key is not a key of its kind.
+ */
+export function sealKeeper(recipient, keeperId, redrawn) {
+  const sealed = redrawn.map((bytes, index) => encryptToAnopodKey(recipient, bytes, KEEPER_LABEL, Buffer.concat([KEEPER_LABEL_BYTES, keeperId, Buffer.from([SIZES[index].number])])));
+  return { sealed, file: Buffer.concat(sealed) };
+}
+
 /** Deletes the file of a try that did not end in a row, at Cloudflare. The answer does not wait for it; a delete that fails leaves its line in the log and the file where it is. */
 function dropFile(fileName) {
   deleteFile(fileName, DELETE_MS).catch(() => {});
@@ -212,7 +233,7 @@ function dropFile(fileName) {
 /**
  * POST /list-keeper-tags (setup). No body. What the wallet's page for an
  * upload needs: { tags, perUpload, perDay, left, nextAt, maxPhotoBytes,
- * maxPhotoPixels }. `tags` is the pod's own tags, each as it was typed,
+ * maxPhotoPixels, video }. `tags` is the pod's own tags, each as it was typed,
  * the most used first, 100 at the most. `perUpload` and `perDay` are the
  * two limits: how many photos one upload takes, which the wallet holds,
  * and how many keepers a pod saves in any 24 hours. `left` is how many
@@ -221,12 +242,16 @@ function dropFile(fileName) {
  * 24 hours. `maxPhotoBytes` and `maxPhotoPixels` are the most bytes and
  * the most pixels that a photo's file may have (MAX_PHOTO_BYTES, and
  * PHOTO_MAX_PIXELS of src/pictures/photo-file.js): the wallet refuses a
- * file of more bytes before it sends it.
+ * file of more bytes before it sends it. `video` is null while videos
+ * are off, and the wallet then shows no way to pick a video; otherwise
+ * it is what the page needs for a video keeper (videoLimits,
+ * src/videos/videos.service.js). The photos' numbers count no video
+ * keeper.
  */
 export async function listTags(anopod) {
   const closed = closedTo(anopod);
   if (closed) return closed;
-  const [tags, day] = await Promise.all([listOwnTags(anopod.anopodId, TAGS_LISTED), keepersOfLastDay(anopod.anopodId, env.keepers.perDay)]);
+  const [tags, day, video] = await Promise.all([listOwnTags(anopod.anopodId, TAGS_LISTED), keepersOfLastDay(anopod.anopodId, env.keepers.perDay), videoLimits(anopod)]);
   return ok(200, {
     tags,
     perUpload: env.keepers.perUpload,
@@ -235,6 +260,7 @@ export async function listTags(anopod) {
     nextAt: day.nextAt === null ? null : day.nextAt.toISOString(),
     maxPhotoBytes: env.maxPhotoBytes,
     maxPhotoPixels: PHOTO_MAX_PIXELS,
+    video,
   });
 }
 
@@ -374,14 +400,13 @@ export async function add(anopod, body, photo) {
 
   // The lock of each size, and the one file.
   let sealed;
+  let file;
   try {
-    const recipient = { p256: anopod.chatPublicKey, mlkem: anopod.chatPublicKeyPq };
-    sealed = redrawn.map((bytes, index) => encryptToAnopodKey(recipient, bytes, KEEPER_LABEL, Buffer.concat([KEEPER_LABEL_BYTES, keeperId, Buffer.from([SIZES[index].number])])));
+    ({ sealed, file } = sealKeeper({ p256: anopod.chatPublicKey, mlkem: anopod.chatPublicKeyPq }, keeperId, redrawn));
   } catch {
     console.log("keepers: the encryption failed: the pod's own key is no key");
     return refuse(503, UNAVAILABLE);
   }
-  const file = Buffer.concat(sealed);
   const fileName = `${toHex(anopod.anopodId)}/${toHex(keeperId)}-${randomBytes(8).toString('hex')}`;
 
   // Cloudflare, then Google.
@@ -451,7 +476,9 @@ export async function add(anopod, body, photo) {
 /**
  * The keepers `rows` in the form in which a list hands them out, each
  * with its encrypted thumbnail: { keeperId, takenAt, takenKnown, tags,
- * thumbnail }, the thumbnail as base64. The thumbnails are read from
+ * videoMs, thumbnail }, the thumbnail as base64. `videoMs` is null for a
+ * photo; for a video keeper it is the video's length in thousandths of a
+ * second, and the keeper's pictures are the video's still picture. The thumbnails are read from
  * Cloudflare at the same moment, each the first bytes of its keeper's
  * file. A keeper whose file Cloudflare does not have is handed out with
  * a thumbnail of null, so that one lost file does not take a whole list
@@ -466,6 +493,7 @@ export async function withThumbnails(rows, timeoutMs) {
     takenAt: row.takenAt,
     takenKnown: row.takenKnown,
     tags: row.tags,
+    videoMs: row.videoMs,
     thumbnail: read[index].missing ? null : read[index].bytes.toString('base64'),
   }));
 }
@@ -476,7 +504,7 @@ export async function withThumbnails(rows, timeoutMs) {
  * { takenAt, keeperId }, for the keepers after those. 200 { keepers,
  * total, next }: 30 keepers at the most, the newest first by the day and
  * time each photo was taken, each { keeperId, takenAt, takenKnown, tags,
- * thumbnail }, the thumbnail encrypted, as base64; how many keepers the
+ * videoMs, thumbnail }, the thumbnail encrypted, as base64; how many keepers the
  * pod has in all; and `next`, null when no keeper is left.
  */
 export async function list(anopod, body) {
@@ -500,8 +528,11 @@ export async function list(anopod, body) {
 /**
  * POST /get-keeper (setup). Body { keeperId, size }: a keeper of the
  * caller's own, and which size, `thumbnail`, `medium` or `original`.
- * 200 { keeperId, size, takenAt, takenKnown, tags, picture }: that size
- * as it lies in the keeper's file, encrypted, as base64. 404 keeper not
+ * 200 { keeperId, size, takenAt, takenKnown, tags, videoMs, picture }:
+ * that size as it lies in the keeper's file, encrypted, as base64, and
+ * `videoMs` as a list hands it out. A video keeper's video is played
+ * through the routes of the videos, under the keeper's id
+ * (src/videos/videos.service.js). 404 keeper not
  * found for an id that names no keeper of this pod.
  */
 export async function get(anopod, body) {
@@ -524,6 +555,7 @@ export async function get(anopod, body) {
     takenAt: keeper.takenAt,
     takenKnown: keeper.takenKnown,
     tags: keeper.tags,
+    videoMs: keeper.videoMs,
     picture: read.bytes.toString('base64'),
   });
 }

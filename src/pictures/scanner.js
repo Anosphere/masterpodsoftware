@@ -110,6 +110,8 @@ function unavailable(which, why) {
  * are the route's limits, which the redrawn picture must keep too. Two
  * routes call it: /set-chat-room-picture, and /create-site-post (spec
  * section 41), which sends the pictures of one post one after the other.
+ * The timer of the videos calls it too, for the six pictures of a post's
+ * video and of a chat's (src/videos/videos.timer.js).
  *
  * Returns { picture: { contentType: 'image/jpeg', bytes } }, the redrawn
  * picture, when the AI server passed it: that one is stored, never the

@@ -43,6 +43,13 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | How many messages, tokens, web searches and pictures a pod used with Joy in her own chat on a day | in the clear, with no text and no picture | nobody |
 | A keeper's photo | the photo's file arrives in the clear, as bytes, with the notes that a camera wrote into it; the redraw server draws the three kept sizes from it, which carry none of those notes and which this server then encrypts to the pod's own key; the encrypted file lies at Cloudflare and at Google, and this server keeps no photo and nothing of the file that came. A request as JSON, with three drawings in the place of the file, is taken too, and its drawings are drawn again | the redraw server, which gets the file, and the AI server, which gets the picture of 720 pixels, and which keep nothing; the two companies hold the file, which only the pod opens; the pod itself |
 | What a keeper's row holds: the member's tags, the day and time the photo was taken, the place, the model's tags and text about the photo, and SigLIP 2's numbers | in the clear | the day and the tags to the pod itself; the place, the model's words and the numbers to nobody; at a search the tags and the model's words go to the AI server |
+| A video keeper's video | the file that the phone hands over arrives in the clear, in parts, and each part is passed on to the converting server, which holds the file on its own disk, not encrypted, until it has converted it; nothing of it is written here. This server fetches the converted video, encrypts it in pieces under a key that it makes for that one video and keeps no copy of, and writes the encrypted file to Cloudflare and to Google; then the converting server deletes what it had | the pod itself, whose wallet alone can work the video's key out; and this server while the pod plays the video, as the next row tells |
+| The key of an encrypted video, during a play | the wallet of the pod that plays the video hands it over in a signed request at the start of a play; it lies in the play's row, in a table that is on the leading database server alone and in no backup, until the wallet says that the play is over, or five minutes after the player's last request, or thirty minutes after the start; bytes of a deleted row can stay on that server's disk for longer | this server, for that time: it decrypts the video as it sends it. Whoever names the play's 32 random bytes is sent the video while the play lasts |
+| A video keeper's still picture, and its row | as a photo keeper's: the still picture, which the converting server takes from the video, is drawn in three sizes by the redraw server and encrypted to the pod's own key; the row holds the member's tags, the day and time the video was filmed, the model's tags and text about the still picture and SigLIP 2's numbers, in the clear, and the video's length and size | as for a photo keeper |
+| A video in a post of a business site | the file arrives and is converted as a video keeper's is. Six pictures from the converted video are drawn again by the redraw server and judged by the AI server, as a post's pictures are. Then this server writes the converted video into the database in pieces of one megabyte, not encrypted, with its still picture, and writes the post; then the converting server deletes what it had | every pod with a finished setup, through a play, while the post stands; the redraw server and the AI server, which get the six pictures and keep nothing |
+| A video in a post of a personal site | as a business site's, up to the six pictures. Then this server encrypts the converted video in pieces, and its still picture, under a key that it makes for that one video and keeps no copy of, to a public key that the owner's wallet sent with the upload and whose private half the wallets of the owner and of the site's followers work out from the site's secret; the encrypted pieces and the encrypted still picture lie in the database | the site's owner and its followers, whose wallets can work the video's key out; and this server while one of them plays the video, as the row on the key tells; the redraw server and the AI server, which get the six pictures and keep nothing |
+| A video in a chat: in a chat with one person, in a group chat or in a public room | the file arrives and is converted as a video keeper's is, and six pictures from the converted video are checked as a post's video's are, in a chat with one person as in a public room. Then this server encrypts the converted video in pieces, and its still picture, under a key that it makes for that one video and keeps no copy of, to a public key that the sender's wallet sent with the upload and whose private half the wallets of the chat's members work out from the room's key; the encrypted pieces and the encrypted still picture lie in the database until the sender deletes the video | the members of the chat, whose wallets can work the video's key out; and this server while one of them plays the video, as the row on the key tells; the redraw server and the AI server, which get the six pictures and keep nothing |
+| Which chat a video was sent into, by which pod and when, how long it is and how many bytes it has | in the clear | the chat's members: the chat, the length and the bytes. Which message names the video only the message says, which this server cannot open |
 | A search of a pod's keepers: the sentence that was typed | it passes through in the clear and is stored nowhere | Anthropic, with the pod's own tags and the phone's date; the AI server gets the English words, or the sentence as it was typed |
 | An anoTool, a small app of a member's own: its title, icon, page, fields and buttons with their instructions | in the clear | the pod itself; with each question that a button asks a model, Anthropic or OpenAI gets that button's instruction and, of the fields that its answer fills, the names, labels, kinds and choices |
 | A tool's script: the JavaScript that Joy writes for a tool when the parts of its page cannot do what the member asked for | in the clear, as a tool's page; this server never runs it | the tool's own pod; OpenAI, when Joy writes the tool or reads it |
@@ -76,6 +83,8 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | Who changed an entry of an anoCloudTool last, and when | in the clear | the pods that are handed the entry |
 | A message in the tool maker, where a member has Joy make or change a tool: the chat's words and the member's memory file | they pass through in the clear and are stored nowhere | OpenAI, which also gets a hash of the pod's id |
 | How many messages a pod sent in the tool maker on a day, and how many tokens OpenAI counted for them | in the clear, with no text | nobody |
+| Where a pod's last message in the tool maker stands: whether it is about a new tool or which kept tool, whether Joy's work is under way and how it ended, and whether it wrote the draft | in the clear, until the pod's next message there and for 24 hours at the most | the pod itself |
+| Joy's answer to a pod's last message in the tool maker | this server encrypts it to the pod's own key when Joy's work has ended and writes ciphertext, which it cannot open; until the pod's next message there and for 24 hours at the most | the pod itself |
 | A draft, a tool that Joy made and that its member has not kept yet: its title, page, fields, buttons with their instructions, and layouts | in the clear, as every tool | the pod itself; OpenAI, when Joy reads it or hands it over; the AI server gets the layouts for their check, with the names of the tool's boxes, lists, fields and pictures |
 | A kept tool, when its member has Joy change it | in the clear | OpenAI, when Joy reads it |
 | How many entries and documents a tool holds | counted from rows that are in the clear | OpenAI, with the tool that Joy reads |
@@ -150,7 +159,7 @@ How a script works, what it refuses and how it ends is told in the comment at th
 
 ## Who may call what
 
-Every route is a `POST` with a JSON body, except four `GET`s: `GET /` and `GET /health`, and the two that each answer a picture. Two of the `POST`s, `/add-keeper` and `/press-anotool-button`, also take a form upload, for a request that carries a photo (see "The request envelope"). Each route's row in the part "Routes" names its level.
+Every route is a `POST` with a JSON body, except five `GET`s: `GET /` and `GET /health`, the two that each answer a picture, and the one that answers a range of a video. Two of the `POST`s, `/add-keeper` and `/press-anotool-button`, also take a form upload, for a request that carries a photo, and a third, `/add-video-part`, takes nothing else, for one part of a video's file (see "The request envelope"). Each route's row in the part "Routes" names its level.
 
 | Level | Meaning |
 | --- | --- |
@@ -183,11 +192,11 @@ A pod has one live session: the ephemeral P-256 and ML-DSA-87 key pair on its `a
 }
 ```
 
-A request that carries a photo is a form upload (`multipart/form-data`) in the place of the JSON: its first part, `request`, is this envelope as JSON, and its second part, `photo`, the photo's bytes as they are. The envelope's `body` names the photo by `photoBytes`, its number of bytes, and `photoSha256`, the SHA-256 of those bytes as 64 hex characters, so the two signatures cover the photo. `/add-keeper` and `/press-anotool-button` take such a request, and no other route does. The checks below run when the part `photo` begins, and a photo of a request that fails them is not kept: its bytes are thrown away as they come. The answer comes when the whole request has arrived; a body whose type names no boundary between the parts, which no browser sends, is answered at once (`src/auth/photo-upload.js`, with the package `multer`).
+A request that carries a photo is a form upload (`multipart/form-data`) in the place of the JSON: its first part, `request`, is this envelope as JSON, and its second part, `photo`, the photo's bytes as they are. The envelope's `body` names the photo by `photoBytes`, its number of bytes, and `photoSha256`, the SHA-256 of those bytes as 64 hex characters, so the two signatures cover the photo. `/add-keeper` and `/press-anotool-button` take such a request, and no other route does. `/add-video-part` takes a form upload of the same form for one part of a video's file: its second part is `part`, and the envelope's `body` names it by `partBytes` and `partSha256`. The checks below run when the part `photo` begins, and a photo of a request that fails them is not kept: its bytes are thrown away as they come. The answer comes when the whole request has arrived; a body whose type names no boundary between the parts, which no browser sends, is answered at once (`src/auth/photo-upload.js`, with the package `multer`).
 
 Both signatures are over the RFC 8785 canonical bytes of `payload` (`canonicalize` on both ends). `src/auth/require-session.js` checks, in order: the shape, the pod exists, the session has not expired (`EPHEMERAL_KEY_HOURS`), `path` is this route, `timestamp` is within `TIMESTAMP_WINDOW_SECONDS` of the server clock, both signatures verify, and `nonce` is new (`401 replay` otherwise). `body` is the route's own object, an empty object where a route has none. Who is asking always comes from the verified signature, never from the body.
 
-Ids are 32 random bytes, hex on the wire, `BYTEA` in the database. Byte strings are hex (base64 accepted) except images and the WebAuthn JSON, which are base64 / base64url as the browser produces them.
+Ids are 32 random bytes, hex on the wire, `BYTEA` in the database; the id of a message in the tool maker is 16 bytes, which its wallet makes. Byte strings are hex (base64 accepted) except images and the WebAuthn JSON, which are base64 / base64url as the browser produces them.
 
 ## Routes
 
@@ -258,15 +267,15 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | Route | Level | What it does |
 | --- | --- | --- |
 | `/list-sites` | setup | The sites of the business pods or the personal sites, the most followed first, or the sites that the caller follows. |
-| `/get-site` | setup | One site, a business's or a person's, with its few lines; a business's also with the account to pay into and its pay buttons. |
+| `/get-site` | setup | One site with its few lines; a business's also with the account to pay into and its pay buttons; the caller's own also with the numbers for a video. |
 | `/list-site-posts` | setup | A site's posts, the newest first; a personal site's posts go to its owner and its followers alone. |
 | `/follow-site` | setup | The caller follows a business's site from now on; a personal site is followed by a request to its owner. |
 | `/unfollow-site` | setup | The caller no longer follows the site, a business's or a person's. |
 | `/report-business` | setup | A report about a business, in the caller's own words, for the moderators. |
 | `/set-site-about` | setup | The owner of a site sets the few lines about itself; a business only while its license is paid. |
-| `/create-site-post` | setup | The owner of a site writes a post: a text and up to four pictures, which are checked before they are stored. |
+| `/create-site-post` | setup | The owner of a site writes a post: a text and up to four pictures, checked before they are stored. A post with a video is written by the videos' timer. |
 | `/edit-site-post` | setup | A new text for a post of the caller's own site; the pictures stay. |
-| `/delete-site-post` | setup | The owner deletes a post of its own site; no route hands it out again. The post of a running live stream ends that live stream. |
+| `/delete-site-post` | setup | The owner deletes a post of its own site, with its pictures and its video; no route hands it out again. The post of a running live stream ends that live stream. |
 | `/list-business-reports` | moderator | The open reports about businesses, the oldest first, but for those about the caller's own business. |
 | `/close-business-report` | moderator | One moderator closes a report as upheld or dismissed; an upheld one starts the business's three months again. |
 | `/take-down-site-post` | moderator | A moderator takes a single post of a business's site down; the business is notified. The post of a running live stream ends that live stream. |
@@ -337,7 +346,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/approve-join` | setup | The room's creator lets a requester in, with the room key wrapped to it. |
 | `/decline-join` | setup | Drops a request to join. |
 | `/leave-chat-room` | setup | The caller leaves a room. Not its creator, nobody in a marketplace chat, and nobody in a help chat until it has ended; then its creator too. |
-| `/list-chat-rooms` | setup | The caller's rooms, its open invites and the join requests on its rooms: all of it, or only what changed after a number. |
+| `/list-chat-rooms` | setup | The caller's rooms, its open invites and the join requests on its rooms: all of it, with the numbers for a video in a chat, or only what changed after a number. |
 | `/list-public-chat-rooms` | setup | The public rooms, those with the most members first, or those whose name holds a word. |
 | `/set-chat-room-picture` | setup | The creator of a public room gives it a picture, which is checked before it is stored. |
 | `/get-chat-room-picture` | setup | A public room's picture, for any pod at this level. |
@@ -345,7 +354,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/send-message` | setup | Stores a message of a member, as ciphertext; refused in a marketplace chat whose listing is closed and in a help chat that has ended. |
 | `/record-chat-trade` | setup | The seller of a marketplace chat records that an escrow trade belongs to this chat, before the trade's transfer is sent. |
 | `/edit-message` | setup | A member gives a message of its own a new text, until 15 minutes after it was sent. |
-| `/delete-message` | setup | A member deletes a message of its own. |
+| `/delete-message` | setup | A member deletes a message of its own. A video that the message names is deleted by `/delete-video`. |
 | `/mark-messages-seen` | setup | Records how far the caller has read in a room. |
 | `/get-chat-public-keys` | setup | The chat public keys of up to 50 pods that have finished their setup. |
 
@@ -432,6 +441,20 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/get-keeper` | setup | One size of one of the caller's keepers, encrypted, as it lies in the keeper's file. |
 | `/search-keepers` | setup | A search of the caller's keepers by a typed sentence, which Anthropic translates; by words, ten keepers an answer, the model's picks first; "Show more" brings ten more. |
 
+### videos/
+
+A video that a member keeps, a video keeper, a video in a post of a site, and a video in a chat. Off while `VIDEO_CONVERT_URL` is not set.
+
+| Route | Level | What it does |
+| --- | --- | --- |
+| `/start-video-upload` | setup | Starts the upload of one video, for a video keeper, a post on the caller's site, with its text, or a chat, and ends the caller's other unfinished uploads. |
+| `/add-video-part` | setup | Takes one part of the phone's file, as bytes in a form upload, and passes it on to the converting server; nothing of it is written here. |
+| `/get-video` | setup | Where a video stands: an upload of the caller's own or for a chat that the caller is in, or a saved video that the caller is handed, with its length, head and still picture. |
+| `/start-video-play` | setup | Starts a play of a video that the caller is handed: for an encrypted video the wallet hands the video's key over, and the answer is the play's address. |
+| `/end-video-play` | setup | Ends a play of the caller's own, and with it the key that this server held for it. |
+| `/delete-video` | setup | The sender of a chat's video deletes it for everybody: its pieces, its row and the plays of it; one that is still on its way is ended. Answers while videos are off too. |
+| `GET /video-play` | none | A range of a play's video, 2 MB at the most, read from Cloudflare or the database and decrypted if encrypted; the play's 32 random bytes, in a header, let a request in. |
+
 ### anotools/
 
 | Route | Level | What it does |
@@ -447,7 +470,9 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/delete-anotool-document` | setup | Deletes one document of a tool, in an anoCloudTool the caller's own, or any for its owner; its entries and their photos stay. |
 | `/get-anotool-pictures` | setup | The own pictures of a tool: each one's small size, encrypted, and the first 1,601 bytes of its 720-pixel size. |
 | `/save-anotool-typed` | setup | Writes what a member typed into a form of a tool's page, or ticked in a list, as bytes that this server cannot open; with no bytes, deletes the row. |
-| `/ask-tool-maker` | setup | A message to Joy in the tool maker: OpenAI answers as a stream, and a tool that Joy hands over and that passes the check is written as the pod's draft. |
+| `/ask-tool-maker` | setup | A message to Joy in the tool maker, answered as a stream: her work goes on when the wallet goes away, and a tool that passes the check becomes the pod's draft. |
+| `/get-tool-maker-message` | setup | Where the caller's last message in the tool maker stands, with Joy's answer to it, encrypted to the pod's own key. |
+| `/stop-tool-maker` | setup | The caller stops its message in the tool maker that is under way: its process reads the stop within 5 seconds, and a draft that was written stays. |
 | `/get-anotool-draft` | setup | The caller's draft, the tool that Joy made and that is not kept yet; what keeping a change would do; and whether the pod can keep a new tool now. |
 | `/keep-anotool` | setup | Keeps the caller's draft: a new tool becomes a kept tool, within the pod's two limits, and a change is written into the kept tool that it changes. |
 | `/invite-to-anocloudtool` | setup | The owner of an anoCloudTool invites a vouched member to it, with the tool's secret encrypted for them; the member gets a notification. |
@@ -583,8 +608,12 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `joy_memories` | one pod's memory file for Joy, as one blob of ciphertext. |
 | `joy_usage` | one pod's use of Joy in her own chat on one day: messages, tokens, web searches and pictures, with no text and no picture. |
 | `joy_files` | one of the files that Joy reads with her tool: its name and its whole text, in the clear. |
-| `keepers` | one keeper, a photo that a pod keeps: the name of its encrypted file, the day and the place of the photo, and what the two models made of it. |
+| `keepers` | one keeper, a photo or a video that a pod keeps: the name of its encrypted pictures' file, its day and place, and what the two models made of it. |
 | `keeper_tags` | one tag that a member put on one keeper, in the clear. |
+| `video_uploads` | one upload of a video: whose it is, what for, how many bytes of the phone's file have arrived, where it stands, a post's text until the post is written, a chat's video's chat. |
+| `videos` | one saved video: which keeper, post or chat it belongs to, its length and size, the head for an encrypted one's key, a keeper's file name, a post's or a chat's still picture. |
+| `video_pieces` | one piece of a post's video or of a chat's, a megabyte of it: encrypted for a personal site and for a chat, not encrypted for a business site. |
+| `video_plays` | one play that is under way: the video and, for an encrypted one, its key, which the wallet handed over for this play; unlogged, so on the leading database server alone. |
 | `anotools` | one tool, an anoTool or an anoCloudTool: its title, icon and colour, its page as HTML and CSS, its script, the names of the script's libraries, its fields and its two settings. |
 | `anotool_buttons` | one button of a tool: the name that it carries in the page, the anoSkill that it calls and that anoSkill's settings. |
 | `anotool_entries` | one entry that a tool saved: what it says as ciphertext under the tool's key, and whose it is, when it was saved and when it ends. |
@@ -601,6 +630,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `anotool_drafts` | one draft, a tool that Joy made for a pod and that is not kept yet: which tool it is, which kept tool it changes, and the moment of Joy's last change. |
 | `anotool_keeps` | one tool that a pod kept in the last 24 hours: the day's count of kept tools is read from these rows. |
 | `tool_maker_usage` | one pod's messages in the tool maker on one day: how many it sent, and the tokens that OpenAI counted for them, with no text. |
+| `tool_maker_messages` | one pod's last message in the tool maker: what it is about, where it stands, and Joy's answer as ciphertext; deleted 24 hours after the message came. |
 | `anotool_readable_copies` | one tool that is in use and has a readable copy of its entries: the hash of the key that it was made with, and when it was last used. |
 | `anotool_readable_entries` | one entry of such a tool, in the clear: its values, from which PostgreSQL makes the tool's lists; deleted five minutes after the tool was last used. |
 | `recovery_cases` | one recovery case: the lookup id, the pod that is recovered, the contact email and phone, and the status. |
@@ -655,7 +685,7 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | --- | --- | --- |
 | `NODE_ENV` | `development` | Read at the start; nothing in this program acts on it. |
 | `PORT` | `3100` | The port that the server listens on. |
-| `WORKERS` | `0` | How many workers answer the requests. `0`, or not set: one process does everything. A number: a primary process starts that many workers and runs the six timers itself. |
+| `WORKERS` | `0` | How many workers answer the requests. `0`, or not set: one process does everything. A number: a primary process starts that many workers and runs the seven timers itself. |
 | `PGHOST` | `127.0.0.1` | The host of PostgreSQL. |
 | `PGPORT` | `5432` | The port of PostgreSQL. |
 | `PGDATABASE` | none: required | The name of the database. |
@@ -713,6 +743,12 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `KEEPERS_GOOGLE_BUCKET` | none | The name of the keepers' bucket at Google, which holds a second copy of every file. |
 | `KEEPERS_GOOGLE_ACCESS_ID` | none | The id of this server's key for that bucket, which can only add a file. |
 | `KEEPERS_GOOGLE_SECRET` | none | That key's secret. |
+| `VIDEO_CONVERT_URL` | none: videos are off | Where the converting server is called, `http://` or `https://`, a host and maybe a port; video keepers also need keepers on. |
+| `VIDEO_KEEPERS_PER_DAY` | `3` | How many video keepers one pod saves in any 24 hours. |
+| `VIDEO_OTHERS_PER_DAY` | `10` | How many videos one pod sends into posts and chats in any 24 hours, beside its video keepers. |
+| `VIDEO_MAX_FILE_BYTES` | `2147483648` | The most bytes of a phone's file that an upload takes, 8589934592 at the most; the converting server's own `MAX_FILE_BYTES` has to be at least this. |
+| `VIDEO_PART_BYTES` | `4194304` | How many bytes of the phone's file one part of an upload holds, 8388608 at the most; the wallet is handed it. |
+| `VIDEO_MAX_SECONDS` | `300` | The longest video in seconds, which the wallet is handed; the converting server's own `MAX_SECONDS` is what refuses a longer one. |
 | `ANOTOOLS_MEGABYTES_PER_TOOL` | `100` | How many megabytes of entries one anoTool holds at the most, each entry counted as its encrypted text and 600 bytes for its row. |
 | `ANOTOOLS_DOCUMENTS_PER_TOOL` | `1000` | How many documents one anoTool holds at the most. |
 | `ANOTOOLS_PEOPLE_PER_TOOL` | `50` | How many people one anoCloudTool has at the most, its owner and the open invitations counted with them. |
@@ -762,11 +798,11 @@ inserts the `appointments` row with `appointed_by = 'operator'`, or ends the pod
 
 ```
 src/
-  server.js        starts the server, its workers when the setting WORKERS names a number, and its six timers, and shuts down cleanly
+  server.js        starts the server, its workers when the setting WORKERS names a number, and its seven timers, and shuts down cleanly
   app.js           builds the Express app, sets the largest body and mounts the routers
   config/          the settings, read and checked once at the start
   db/              the shared connection pool, and the helper for a transaction
-  crypto/          bytes, canonical JSON, hashes and the two signatures; this server's two encryptions: hybrid.js, to a personal site's key, and anopod-key.js, to a pod's own key
+  crypto/          bytes, canonical JSON, hashes and the two signatures; this server's two encryptions: hybrid.js, to a personal site's key, and anopod-key.js, to a pod's own key; video-pieces.js, the pieces of a video under a key of its own
   util/            ids, the checks of an image, and the shape of an answer and of a refusal
   middleware/      the answer to an unknown path, and the handler of an error
   health/          the health check
@@ -791,8 +827,9 @@ src/
   anos-accounts/   the anos accounts that a pod made, and the validators' read of one
   wallet-memory/   what a wallet remembers for its pod: its notes on transactions and its settings
   joy/             Joy, the wallet's AI: her routes, the calls to Anthropic and to OpenAI, her memory, her pictures and her files
-  keepers/         keepers, the photos that a pod keeps: saving, the list, the search, and the calls to the two servers, Anthropic and the two buckets
-  anotools/        anoTools, the small apps of a member's own: the list, one tool, a press of a button, the ten anoSkills, the readable copy of a tool in use, from which PostgreSQL makes its lists, the questions to the two models, a tool's photos in their two buckets, the search by a sentence, documents and their layouts, a tool's own pictures, typed words, the delete of a tool, the timer, the tool maker: a message to Joy, the check of a tool, and the draft; and the anoCloudTools, which several members use together: who is in one, the invitations, and what each person is let see and do
+  keepers/         keepers, the photos that a pod keeps: saving, the list, the search, and the calls to the two servers, Anthropic and the two buckets; a video keeper is listed and found here too
+  videos/          videos, the videos that a pod keeps, the videos in the posts of sites and the videos in chats: the upload in parts, the calls to the converting server, the play, the delete of a chat's video, and the timer that saves a converted video as a keeper, writes it with its post or saves it for its chat
+  anotools/        anoTools, the small apps of a member's own: the list, one tool, a press of a button, the ten anoSkills, the readable copy of a tool in use, from which PostgreSQL makes its lists, the questions to the two models, a tool's photos in their two buckets, the search by a sentence, documents and their layouts, a tool's own pictures, typed words, the delete of a tool, the timer, the tool maker: a message to Joy, where a pod's last message stands, the check of a tool, and the draft; and the anoCloudTools, which several members use together: who is in one, the invitations, and what each person is let see and do
   recovery/        the recovery of a locked-out person: the case, its recovery pod, the moderators' part, the shares and the finish
   attesting/       the attestors' cases on assisted trades and on disputed escrows, and the person's part in them
   break-glass/     the break-glass moves of a recovery, and the attestors' sign-offs on them
@@ -811,7 +848,7 @@ docs/              old papers, frozen: see the last part
 
 Each feature folder has its router (the paths and their levels), its handlers (HTTP in and out only), its service (the checks, in order, which answer `ok(status, body)` or `refuse(status, reason)`) and its queries (the SQL). Every write of more than one row is one transaction through `src/db/transaction.js`.
 
-Six timers run in the process, each once at the start. Five then run every minute: the DAO clock (`src/dao/dao-clock.js`), the alert sender (`src/alerts/alert-sender.js`), the payment clock (`src/site-payments/payment-clock.js`), the timer of the anoTools (`src/anotools/anotools.timer.js`) and the timer of the help chats (`src/help/help.timer.js`). The sixth, the timer of the calls (`src/calls/calls.timer.js`), runs every 15 seconds, and only while the three settings of the media server are set; the same run looks after the live streams of the sites (`src/live/live.timer.js`). With the setting `WORKERS` they run in the primary process alone; a worker runs none of them, and still sends at once a security alert that a request of its own raised. Three files call the validators: `src/dao/validators.client.js` for the DAO stakes, `src/license/fund-payments.client.js` for what an account paid into the fund, and `src/site-payments/confirm.client.js` for whether a transfer is written.
+Seven timers run in the process, each once at the start. Five then run every minute: the DAO clock (`src/dao/dao-clock.js`), the alert sender (`src/alerts/alert-sender.js`), the payment clock (`src/site-payments/payment-clock.js`), the timer of the anoTools (`src/anotools/anotools.timer.js`) and the timer of the help chats (`src/help/help.timer.js`). The sixth, the timer of the calls (`src/calls/calls.timer.js`), runs every 15 seconds, and only while the three settings of the media server are set; the same run looks after the live streams of the sites (`src/live/live.timer.js`). The seventh, the timer of the videos (`src/videos/videos.timer.js`), runs every 10 seconds, and only while videos are on. With the setting `WORKERS` they run in the primary process alone; a worker runs none of them, and still sends at once a security alert that a request of its own raised. Three files call the validators: `src/dao/validators.client.js` for the DAO stakes, `src/license/fund-payments.client.js` for what an account paid into the fund, and `src/site-payments/confirm.client.js` for whether a transfer is written.
 
 ## Not built, by decision
 

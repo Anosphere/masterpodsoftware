@@ -29,15 +29,16 @@ import { saveEntry } from './anotools.save.js';
  * wallet shows the page and makes the buttons work, each button calls
  * one anoSkill, and this server does the anoSkill's work. A tool's
  * script is the wallet's to run: this server keeps it and hands it out
- * with the page, and never runs it. Twenty routes. Four are here: the
+ * with the page, and never runs it. Twenty-two routes. Four are here: the
  * list of a pod's tools, one tool whole, one press of a button, and the
  * delete of a tool. The two that hand a pod's wallet the photos of a
  * tool are in anotools.photos.js, the three of one document in
  * anotools.documents.js, the one that hands out a tool's own pictures
  * in anotools.pictures.js, and the one that saves typed words in
- * anotools.typed.js. The three of the tool maker are a message to Joy,
- * in anotools.maker.js, and the read and the keeping of a draft, in
- * anotools.drafts.js. The six of the people in an anoCloudTool are in
+ * anotools.typed.js. The five of the tool maker are a message to Joy,
+ * the read of where the pod's last message stands and the stop of a
+ * message, in anotools.maker.js, and the read and the keeping of a
+ * draft, in anotools.drafts.js. The six of the people in an anoCloudTool are in
  * anocloudtools.service.js.
  *
  * A tool is one of two types, and it keeps its type. An ordinary anoTool
@@ -46,8 +47,8 @@ import { saveEntry } from './anotools.save.js';
  * ANOTOOLS_PEOPLE_PER_TOOL of them: they save into the same place. Ten of
  * the routes work for everybody in it: the list, one tool whole, the
  * press, the two for photos, the three of one document, the tool's own
- * pictures and the typed words. Four are the owner's alone: the delete and
- * the three of the tool maker. Who may press which button, and who is
+ * pictures and the typed words. Six are the owner's alone: the delete and
+ * the five of the tool maker. Who may press which button, and who is
  * handed which entries and which fields, is in anocloudtools.access.js.
  *
  * A tool lies in three tables, in the clear: its row of anotools; one
@@ -116,7 +117,7 @@ import { saveEntry } from './anotools.save.js';
  * they type, as bytes that this server cannot open, and comes back with
  * the tool (anotools.typed.js).
  *
- * All twenty routes are for a personal anoPod with a finished setup. Each
+ * All twenty-two routes are for a personal anoPod with a finished setup. Each
  * function runs its route's checks in their order and returns
  * ok(status, body) or refuse(status, reason). The log gets a refusal's
  * reason, which can name a field of the tool or a filter box, and never

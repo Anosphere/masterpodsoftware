@@ -1,6 +1,10 @@
+import { randomBytes } from 'node:crypto';
 import { env } from '../config/env.js';
+// The encryption to a pod's own key, as a keeper's photo has it.
+import { encryptToAnopodKey } from '../crypto/anopod-key.js';
 import { decodeBytes } from '../crypto/bytes.js';
 import { sha256 } from '../crypto/hash.js';
+import { withTransaction } from '../db/transaction.js';
 // Joy's own pieces, used as they are: the shared memory file, which
 // every request for Joy begins with; her tool read_file and its read;
 // the bound of a member's memory file; the one function that sends a
@@ -10,14 +14,36 @@ import { SHARED_MEMORY } from '../joy/joy.common.js';
 import { READ_FILE_TOOL, readJoyFile } from '../joy/joy.files.js';
 import { MEMORY_MAX_BYTES } from '../joy/joy.memory.js';
 import { describeFailure, failureOf, joyIsOn as openaiHasKey, send } from '../joy/joy.openai.js';
+// The keepers' own lock of a pod's row, used as it is.
+import { lockAnopod } from '../keepers/keepers.queries.js';
+import { notify } from '../notifications/notifications.queries.js';
 import { decodeId, toHex } from '../util/ids.js';
 import { isObject } from '../util/is-object.js';
-import { refuse } from '../util/result.js';
+import { ok, refuse } from '../util/result.js';
 import { LIMITS, checkTool, shown } from './anotools.check.js';
 import { effectsOf, limitRefusal, standingTool, whetherPodCanKeep, writeDraft } from './anotools.drafts.js';
 import { checkLayout, documentsAreOn } from './anotools.layouts.js';
 import { BUSINESS } from './anotools.photos.js';
-import { addMakerTokens, countDocuments, countEntries, countMakerMessage, findDraft, findLayout, findTool, listButtons, listLayoutNames, listLayouts } from './anotools.queries.js';
+import {
+  addMakerTokens,
+  askMakerStop,
+  beatMakerMessage,
+  countDocuments,
+  countEntries,
+  countMakerMessage,
+  endMakerMessage,
+  findDraft,
+  findLayout,
+  findMakerMessage,
+  findTool,
+  inTransaction,
+  listButtons,
+  listLayoutNames,
+  listLayouts,
+  makerMessageAtWork,
+  noteMakerMessage,
+  writeMakerMessage,
+} from './anotools.queries.js';
 import { toolOut } from './anotools.service.js';
 
 /**
@@ -28,12 +54,26 @@ import { toolOut } from './anotools.service.js';
  *
  * A message is the signed request /ask-tool-maker. It carries what a
  * message to Joy carries, the chat's words so far and the member's
- * memory file, and for a change the id of the kept tool. It counts as
+ * memory file, for a change the id of the kept tool, and an id of its
+ * own, which the member's wallet made for it. It counts as
  * one of the pod's messages of the day in the tool maker
  * (ANOTOOLS_MAKER_MESSAGES_PER_DAY), on the pod's row of the day in
  * tool_maker_usage, and not among its messages to Joy in her own chat.
  * Every message counts, also one that Joy answers in words alone. The
  * answer is a stream of lines, as the answer to a message for Joy is.
+ *
+ * Once this server has taken a message, it carries Joy's work to its
+ * end whether the wallet that sent it is still connected or not
+ * (carryMessage). A wallet that is connected reads the answer as that
+ * stream of lines. A wallet that went away, because its member opened
+ * another page or another app, or closed the wallet, asks where the
+ * message stands when it is back (/get-tool-maker-message). For this
+ * the pod's last message has one row of tool_maker_messages: it says
+ * whether Joy's work is under way and how it ended, and it holds her
+ * answer, encrypted to the pod's own key. The process that works on the
+ * message can be another one than the process that is asked. A pod has
+ * one message under way at the most, and its member can stop it
+ * (/stop-tool-maker).
  *
  * OpenAI answers, with a model and a level of the tool maker's own
  * (ANOTOOLS_MAKER_MODEL and ANOTOOLS_MAKER_EFFORT), and also on a
@@ -97,10 +137,12 @@ import { toolOut } from './anotools.service.js';
  * entry, no photo, no document and no typed word, which this server
  * could not open.
  *
- * This server keeps nothing of a message but the draft. The chat's
- * words and the memory file pass through its memory and are written
- * nowhere, and the log gets one line for a message that failed, with
- * OpenAI's status and its own word for the failure.
+ * Of a message this server keeps the draft, and the pod's row of
+ * tool_maker_messages, with Joy's answer as bytes that this server
+ * cannot open: until the pod's next message, and for 24 hours at the
+ * most. The chat's words and the memory file pass through its memory
+ * and are written nowhere, and the log gets one line for a message that
+ * failed, with OpenAI's status and its own word for the failure.
  */
 
 const BAD_SHAPE = 'bad request shape';
@@ -122,6 +164,26 @@ const MAX_CONVERSATION_BYTES = 120_000;
  */
 const MAX_REQUESTS = 8;
 const MAX_TOKENS = 48_000;
+
+/**
+ * How often the process that works on a message writes into the pod's
+ * row of tool_maker_messages that it is still at work, and reads there
+ * whether the member asked for a stop, in milliseconds. A row that was
+ * not written for 30 seconds counts as one whose process has ended
+ * (AT_WORK in anotools.queries.js). It stands here and is no setting:
+ * another number would change how soon a stop is taken.
+ */
+const AT_WORK_MS = 5_000;
+
+/** The length of a message's id, in bytes. */
+const MESSAGE_ID_BYTES = 16;
+
+/** The label under which Joy's answer to a message is encrypted to the pod's own key, as text and as the first bytes of what is authenticated with it. A wallet opens the answer with the same label (web_app, openToolMakerAnswer in src/app/services/crypto.service.ts). */
+const ANSWER_LABEL = 'masterpod/tool-maker-answer/v1';
+const ANSWER_LABEL_BYTES = Buffer.from(ANSWER_LABEL, 'utf8');
+
+/** The kind of the notification that tells a pod that Joy has answered its message in the tool maker, written when the wallet had gone by then. */
+const ANSWERED_KIND = 'toolMakerAnswered';
 
 /** The most sentences of this server's own that one hand-over is answered: the check's number (anotools.check.js). The sentences of the AI server's builder about a layout come after them. */
 const SENTENCES_MAX = 20;
@@ -309,11 +371,11 @@ const ANSWERS = Object.freeze({
   savedChange: 'saved, as a try-out of the change. The member sees it on the tab "Try it". Their kept tool changes when they tap "Keep this change".',
 });
 
-/** The wallet went away while a tool of Joy's was carried out: nobody is left to tell. */
-class WalletGone extends Error {
+/** The message was stopped while a tool of Joy's was carried out: its member asked for a stop, or the pod's row of tool_maker_messages is no longer this message's. */
+class Stopped extends Error {
   constructor() {
-    super('the wallet went away');
-    this.name = 'WalletGone';
+    super('the message was stopped');
+    this.name = 'Stopped';
   }
 }
 
@@ -360,7 +422,7 @@ function readKeys(sent) {
 
 /**
  * The checks of POST /ask-tool-maker (setup), before anything is sent
- * to OpenAI. Body { messages, memory, changes, anocloudtool }:
+ * to OpenAI. Body { messages, memory, changes, anocloudtool, message }:
  *
  *   messages  the chat's words, oldest first, each { role: 'user' |
  *             'assistant', text }, the member's new message last, as
@@ -378,6 +440,11 @@ function readKeys(sent) {
  *             about a new anoCloudTool, and they count with the one that
  *             has the draft written for the first time (writeDraft in
  *             anotools.drafts.js). Not read for a change
+ *   message   the message's id, 16 random bytes that the member's wallet
+ *             made for it, as hex: the pod's row of tool_maker_messages
+ *             carries it, and a wallet tells by it whether that row is
+ *             about the message that it sent. Absent or null from a
+ *             wallet that makes none: this server then makes the id
  *
  * A picture on a message is not read: a member sends Joy no picture in
  * the tool maker. The refusals, in the order of the checks, each
@@ -393,6 +460,7 @@ function readKeys(sent) {
  *   400 invalid toolId           `changes` is no id
  *   400 invalid anocloudtool     for a new tool: not the four keys in
  *                                their lengths
+ *   400 invalid message          `message` is not 16 bytes
  *   404 tool not found           `changes` names no kept tool of this
  *                                pod's own
  *   503 tool maker is off        this server holds no key for OpenAI
@@ -401,6 +469,8 @@ function readKeys(sent) {
  *                                all; with `perPod`
  *   429 too many tools today     the same: the pod has kept its tools of
  *                                24 hours; with `nextAt` and `perDay`
+ *   409 joy is still answering   the pod's last message in the tool maker
+ *                                is still under way
  *   429 too many messages today  the pod has sent its messages of the
  *                                day in the tool maker; with `nextAt`,
  *                                the moment at which that day of UTC
@@ -411,9 +481,14 @@ function readKeys(sent) {
  *
  * The message is counted as the last of the checks, as a message to Joy
  * is: a refused one is not counted, and one whose answer then fails is.
+ * The count and the pod's row of tool_maker_messages are written in one
+ * transaction that holds the pod's row of anopods: two messages of one
+ * pod come one after the other, and the second finds the first under
+ * way. From that row on the message is taken, and carryMessage carries
+ * it to its end.
  *
  * Returns { ok: true, status: 200, message } for the handler, which
- * answers as a stream (answerMessage), or a refusal.
+ * answers as a stream (carryMessage), or a refusal.
  */
 export async function prepareMessage(anopod, body) {
   if (anopod.business) return refuse(403, BUSINESS);
@@ -436,6 +511,8 @@ export async function prepareMessage(anopod, body) {
   const ordinary = body.anocloudtool === undefined || body.anocloudtool === null;
   const keys = changes !== null || ordinary ? null : readKeys(body.anocloudtool);
   if (changes === null && !ordinary && keys === null) return refuse(400, 'invalid anocloudtool');
+  const messageId = body.message === undefined || body.message === null ? randomBytes(MESSAGE_ID_BYTES) : decodeBytes(body.message, [MESSAGE_ID_BYTES]);
+  if (messageId === null) return refuse(400, 'invalid message');
   const { anopodId } = anopod;
   const draft = await findDraft(anopodId);
   // A kept tool: a tool of this pod's own that is not its draft.
@@ -448,12 +525,33 @@ export async function prepareMessage(anopod, body) {
     if (!keep.can) return limitRefusal(keep);
   }
   const perDay = env.anotools.makerMessagesPerDay;
-  const { day, dayEnds } = await countMakerMessage(anopodId, perDay);
+  const cloud = kept === null ? keys !== null : kept.cloud !== null;
+  const taken = await withTransaction(async (client) => {
+    await lockAnopod(client, anopodId);
+    if (await makerMessageAtWork(client, anopodId)) return null;
+    const counted = await countMakerMessage(anopodId, perDay, client);
+    if (counted.day !== null) await writeMakerMessage(client, { anopodId, messageId, changes, cloud });
+    return counted;
+  });
+  if (taken === null) return refuse(409, 'joy is still answering');
+  const { day, dayEnds } = taken;
   if (day === null) return { ...refuse(429, 'too many messages today'), nextAt: dayEnds.toISOString(), perDay };
   return {
     ok: true,
     status: 200,
-    message: { anopodId, changes, keys, cloud: kept === null ? keys !== null : kept.cloud !== null, history, memory: body.memory, day, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+    message: {
+      anopodId,
+      messageId,
+      changes,
+      keys,
+      cloud,
+      history,
+      memory: body.memory,
+      day,
+      // The pod's own public key, to which Joy's answer is encrypted when her work has ended.
+      chatKey: { p256: anopod.chatPublicKey, mlkem: anopod.chatPublicKeyPq },
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    },
   };
 }
 
@@ -626,11 +724,11 @@ function grouped(number) {
  *    a change of a kept tool she is also told what the change will do
  *    to what that tool saved, so that she says it.
  *
- * Never throws, but for a wallet that went away during the checks of
- * the layouts (WalletGone). A write that fails leaves one line in the
+ * Never throws, but for a message that was stopped during the checks of
+ * the layouts (Stopped). A write that fails leaves one line in the
  * log, and Joy is told that the tool could not be saved.
  */
-async function saveTool(message, input, leaving) {
+async function saveTool(message, input, stopping) {
   if (!isObject(input)) return { answer: ANSWERS.noObject, toolId: null };
   const { layouts: handedLayouts, remove_layouts: removedNames, ...tool } = input;
   const handed = (Array.isArray(handedLayouts) ? handedLayouts : []).filter(isObject).map((one) => ({ name: one.name, html: typeof one.html === 'string' ? one.html : '', css: typeof one.css === 'string' ? one.css : '' }));
@@ -676,7 +774,7 @@ async function saveTool(message, input, leaving) {
         if (cssBytes > LAYOUT_MAX_BYTES) inLayout(`The CSS is ${grouped(cssBytes)} bytes long, and the CSS of a layout has ${grouped(LAYOUT_MAX_BYTES)} bytes at the most.`);
         if (htmlBytes === 0 || htmlBytes > LAYOUT_MAX_BYTES || cssBytes > LAYOUT_MAX_BYTES) continue;
         const checked = await checkLayout({ html: layout.html, css: layout.css, ...names }, CHECK_MS);
-        if (leaving.aborted) throw new WalletGone();
+        if (stopping.aborted) throw new Stopped();
         if (checked.busy || checked.failed) return { answer: ANSWERS.notChecked, toolId: null };
         if (!checked.ok) for (const sentence of checked.problems) inLayout(sentence);
       }
@@ -715,7 +813,7 @@ async function saveTool(message, input, leaving) {
     }
     return { answer, toolId: outcome.toolId };
   } catch (err) {
-    if (err instanceof WalletGone) throw err;
+    if (err instanceof Stopped) throw err;
     console.log(`anotools: a hand-over in the tool maker was not written: ${errorWord(err)}`);
     return { answer: ANSWERS.notWritten, toolId: null };
   }
@@ -735,7 +833,9 @@ function backOf(item) {
  * 'refused' (OpenAI's filter stopped it, or the model refused). It is
  * 'end' as well when MAX_REQUESTS requests are used up before Joy has
  * answered in words. Throws what send() of src/joy/joy.openai.js
- * throws, a WalletGone, or an AnswerBroke.
+ * throws, a Stopped, or an AnswerBroke. `stopping` is the signal that
+ * send() takes for a wallet that has gone away: here it fires when the
+ * message is to stop, and a wallet that goes away fires nothing.
  *
  * The request is a request for Joy (askOpenAI in that file) with other
  * tools, a longer answer and the tool maker's own model and level: the
@@ -745,7 +845,7 @@ function backOf(item) {
  * tokens that OpenAI counted are added to `message.tokens` as each
  * request ends, split as that file's addUsage() splits them.
  */
-async function ask(message, { leaving, onText, onLine, onStream }) {
+async function ask(message, { stopping, onText, onLine, onStream }) {
   const head = [
     { role: 'developer', content: [{ type: 'input_text', text: SHARED_MEMORY, prompt_cache_breakpoint: { mode: 'explicit' } }] },
     { role: 'developer', content: [{ type: 'input_text', text: makerPart(message.memory, message.cloud) }] },
@@ -793,7 +893,7 @@ async function ask(message, { leaving, onText, onLine, onStream }) {
         tools: TOOLS,
         input: [...head, ...items],
       }),
-      leaving,
+      stopping,
       onStream,
       onEvent,
     );
@@ -844,7 +944,7 @@ async function ask(message, { leaving, onText, onLine, onStream }) {
         const handed = parseHandOver(call.input);
         if (handed.problem !== null) result = `Not saved. ${handed.problem} Hand the whole tool over again.`.toWellFormed();
         else {
-          const saved = await saveTool(message, handed.tool, leaving);
+          const saved = await saveTool(message, handed.tool, stopping);
           result = saved.answer;
           // The draft is written: the wallet reads it and builds the try-out anew.
           if (saved.toolId !== null) onLine({ tool: toHex(saved.toolId) });
@@ -864,9 +964,9 @@ async function ask(message, { leaving, onText, onLine, onStream }) {
         else if (call.name === 'read_tool') result = await readTool(message, input);
         else result = ANSWERS.noSuchTool;
       }
-      // The wallet went away meanwhile: nobody is left to tell, so no
-      // further request goes out. A draft that was written stays.
-      if (leaving.aborted) throw new WalletGone();
+      // The message was stopped meanwhile: no further request goes out.
+      // A draft that was written stays.
+      if (stopping.aborted) throw new Stopped();
       outcomes.push({ type: custom ? 'custom_tool_call_output' : 'function_call_output', call_id: call.call_id, output: result });
     }
     items.push(...output.map(backOf), ...outcomes);
@@ -877,9 +977,9 @@ async function ask(message, { leaving, onText, onLine, onStream }) {
 
 /**
  * Answers a message that passed its checks. `message` is what
- * prepareMessage() returned, and `calls` is { leaving, onText, onLine,
- * onStream }: an AbortSignal that the handler fires when the wallet has
- * gone away; a call for each piece of Joy's text as it comes; a call
+ * prepareMessage() returned, and `calls` is { stopping, onText, onLine,
+ * onStream }: an AbortSignal that carryMessage fires when the message
+ * is to stop; a call for each piece of Joy's text as it comes; a call
  * for a line of the stream that is no text; and a call with each
  * request to OpenAI as it goes out, as an object with abort(). Returns
  * the last line of the message's stream:
@@ -889,17 +989,16 @@ async function ask(message, { leaving, onText, onLine, onStream }) {
  *   { error: <reason> }   the answer failed: joy busy, joy unavailable
  *                         or joy was cut off, the words of /ask-joy
  *
- * or null when the wallet went away and the request was stopped: nobody
- * is left to tell. Through `onLine` it hands on { making: true } when
- * Joy begins a hand-over, and { tool: <the draft's id> } when a
- * hand-over was taken and the draft is written. A message that failed
- * leaves one line in the log. Never throws.
+ * or null when the message was stopped. Through `onLine` it hands on
+ * { making: true } when Joy begins a hand-over, and { tool: <the
+ * draft's id> } when a hand-over was taken and the draft is written. A
+ * message that failed leaves one line in the log. Never throws.
  */
-export async function answerMessage(message, calls) {
+async function answerMessage(message, calls) {
   try {
     return { done: true, stop: await ask(message, calls) };
   } catch (err) {
-    if (err instanceof WalletGone) return null;
+    if (err instanceof Stopped) return null;
     const reason = failureOf(err);
     if (reason === null) return null;
     console.log(`anotools: a message in the tool maker failed: ${err instanceof AnswerBroke ? err.message : describeFailure(err)}`);
@@ -908,10 +1007,194 @@ export async function answerMessage(message, calls) {
 }
 
 /**
+ * Carries a message that passed its checks to its end: Joy's work, the
+ * pod's row of tool_maker_messages while that goes on, and the row's
+ * end. `message` is what prepareMessage() returned, and `calls` is
+ * { onText, onLine, walletGone }: a call for each piece of Joy's text
+ * as it comes; a call for a line of the stream that is no text; and a
+ * function that says whether the wallet's connection has closed. A
+ * wallet that goes away stops nothing here: it is told nothing more,
+ * and Joy's work goes on. Returns the last line of the message's
+ * stream: what answerMessage() returns, and { stopped: true } for a
+ * message that its member stopped. Never throws.
+ *
+ * While Joy works, every AT_WORK_MS, one statement writes into the
+ * pod's row that this process is still at work, and reads whether the
+ * member asked for a stop (beatMakerMessage). After a stop was asked,
+ * and when the row is no longer this message's, the request to OpenAI
+ * that is under way is stopped, and no further one goes out. A write
+ * that fails is tried again AT_WORK_MS later.
+ *
+ * The row is told when Joy begins to hand a tool over, and when a
+ * hand-over was taken. At the end it gets how the message ended, done,
+ * failed or stopped; whether a hand-over was taken; and Joy's answer,
+ * encrypted to the pod's own key, with the message's id authenticated,
+ * so that it opens as the answer to this message alone. Inside is her
+ * text as far as it came, and for an answer that ended how it ended.
+ * When the wallet's connection had closed by then, and her answer ended
+ * or a hand-over of the message was taken before it failed, the pod
+ * gets one notification of the kind toolMakerAnswered, about itself, in
+ * the transaction of the end: an answer or a draft waits for a member
+ * who was not there. A message that failed with no draft, and one that
+ * was stopped, writes none. Nothing is written for a message whose row
+ * is no longer its own.
+ *
+ * The log gets one line when a write of the row fails while Joy works,
+ * once for a message, and one when the end cannot be written: the row
+ * then says working until its 30 seconds are over, and is handed out as
+ * failed from then on.
+ */
+export async function carryMessage(message, { onText, onLine, walletGone }) {
+  const { anopodId, messageId } = message;
+  const stopping = new AbortController(); // fires when the message is to stop
+  let stream = null; // the request to OpenAI, while it is under way
+  let lost = false; // the pod's row is no longer this message's
+  let words = ''; // Joy's text, as far as it has come
+  let tool = false; // a hand-over was taken
+  let told = false; // the log has its line about a write of the row that failed
+  const notWritten = (err) => {
+    if (!told) console.log(`anotools: a message in the tool maker did not write where it stands: ${errorWord(err)}`);
+    told = true;
+  };
+  let beating = false; // a write that says "still at work" is on its way
+  const beat = setInterval(() => {
+    if (beating) return;
+    beating = true;
+    beatMakerMessage(anopodId, messageId)
+      .then((row) => {
+        if (row === 'on') return;
+        lost = row === 'lost';
+        stopping.abort();
+        if (stream !== null) stream.abort();
+      }, notWritten)
+      .finally(() => {
+        beating = false;
+      });
+  }, AT_WORK_MS);
+
+  let last;
+  try {
+    last = await answerMessage(message, {
+      stopping: stopping.signal,
+      onText: (text) => {
+        words += text;
+        onText(text);
+      },
+      onLine: (line) => {
+        if (line.making === true) noteMakerMessage(anopodId, messageId, 'making').catch(notWritten);
+        else if (typeof line.tool === 'string') {
+          tool = true;
+          noteMakerMessage(anopodId, messageId, 'tool').catch(notWritten);
+        }
+        onLine(line);
+      },
+      onStream: (started) => {
+        stream = started;
+        if (stopping.signal.aborted) started.abort();
+      },
+    });
+  } finally {
+    clearInterval(beat);
+  }
+  if (lost) return last ?? { error: 'joy was cut off' };
+
+  const state = last === null ? 'stopped' : last.done === true ? 'done' : 'failed';
+  let answer = null;
+  try {
+    const inside = JSON.stringify({ text: words, ...(state === 'done' ? { stop: last.stop } : {}) });
+    answer = encryptToAnopodKey(message.chatKey, Buffer.from(inside, 'utf8'), ANSWER_LABEL, Buffer.concat([ANSWER_LABEL_BYTES, anopodId, messageId]));
+  } catch {
+    console.log("anotools: Joy's answer in the tool maker was not encrypted: the pod's own key is no key");
+  }
+  try {
+    // A transaction whose client listens for a lost connection: this row is written minutes after the message's last statement.
+    await inTransaction(async (client) => {
+      const written = await endMakerMessage(client, { anopodId, messageId, state, tool, answer });
+      if (written && walletGone() && (state === 'done' || (state === 'failed' && tool))) await notify(client, anopodId, ANSWERED_KIND, anopodId);
+    });
+  } catch (err) {
+    console.log(`anotools: the end of a message in the tool maker was not written: ${errorWord(err)}`);
+  }
+  return last ?? { stopped: true };
+}
+
+/** A pod's row of tool_maker_messages in its wire form, or null for a pod that has none: the ids as hex, the answer as base64, the two moments as text. */
+function messageOut(row) {
+  if (row === null) return null;
+  return {
+    messageId: toHex(row.messageId),
+    changes: toHex(row.changes),
+    cloud: row.cloud,
+    state: row.state,
+    making: row.making,
+    tool: row.tool,
+    answer: row.answer === null ? null : row.answer.toString('base64'),
+    startedAt: row.startedAt.toISOString(),
+    endedAt: row.endedAt === null ? null : row.endedAt.toISOString(),
+  };
+}
+
+/**
+ * POST /get-tool-maker-message (setup). No body. 200 { message }: where
+ * the pod's last message in the tool maker stands, or null when the pod
+ * has none, which is a pod that sent none in the last 24 hours.
+ *
+ *   messageId  the message's id, 32 hex characters
+ *   changes    the id of the kept tool that the message is to change,
+ *              or null for a new tool
+ *   cloud      true when the message is about an anoCloudTool
+ *   state      working: Joy's work is under way. done: her answer
+ *              ended. failed: it failed, or the process that worked on
+ *              it has ended, as at a restart of this server. stopped:
+ *              the member stopped it
+ *   making     true once Joy has begun to hand a tool over
+ *   tool       true when a hand-over of this message was taken: the
+ *              pod's draft is written
+ *   answer     null while Joy's work is under way, and for a message
+ *              whose process has ended; otherwise Joy's answer,
+ *              encrypted to the pod's own key, as base64. Opened, it is
+ *              JSON: { text, stop }, her text as far as it came, and
+ *              for the state done how the answer ended, end, length or
+ *              refused
+ *   startedAt  the moment at which this server took the message
+ *   endedAt    the moment at which Joy's work ended, or null
+ *
+ * A wallet asks when the tool maker opens, when its own reading of an
+ * answer has broken off, and then every 5 seconds while the state is
+ * working. The one refusal: 403 not for a business pod.
+ */
+export async function getMessage(anopod) {
+  if (anopod.business) return refuse(403, BUSINESS);
+  return ok(200, { message: messageOut(await findMakerMessage(anopod.anopodId)) });
+}
+
+/**
+ * POST /stop-tool-maker (setup). Body { message }: the id of the
+ * message that is to stop, as hex. 200 { message }: the pod's row as
+ * /get-tool-maker-message answers it, read after the stop was written.
+ *
+ * The stop is written into the pod's row when that row carries this id
+ * and its message is under way. The process that works on the message
+ * reads it within 5 seconds, stops its request to OpenAI and writes the
+ * state stopped; a wallet that is connected to the message's stream
+ * then gets the last line { stopped: true }. A draft that was written
+ * by then stays. A stop for a message that has ended, or for another id
+ * than the row's, writes nothing and is answered the same way. The
+ * refusals: 403 not for a business pod; 400 invalid message.
+ */
+export async function stopMessage(anopod, body) {
+  if (anopod.business) return refuse(403, BUSINESS);
+  const messageId = isObject(body) ? decodeBytes(body.message, [MESSAGE_ID_BYTES]) : null;
+  if (messageId === null) return refuse(400, 'invalid message');
+  await askMakerStop(anopod.anopodId, messageId);
+  return ok(200, { message: messageOut(await findMakerMessage(anopod.anopodId)) });
+}
+
+/**
  * Adds the tokens that OpenAI counted for a message of the tool maker
  * to the pod's row of tool_maker_usage of the day on which the message
- * was counted. Called when the answer's stream has ended, however it
- * ended.
+ * was counted. Called when Joy's work on the message has ended, however
+ * it ended.
  * Nothing is written when OpenAI named no count. A write that fails
  * leaves one line in the log, and the answer stands. Never throws.
  */

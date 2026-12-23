@@ -7,6 +7,7 @@ import {
   deleteEntryRows,
   deleteOldCopies,
   deleteOldKeeps,
+  deleteOldMakerMessages,
   deleteOldPhotoSaves,
   deletePictureRows,
   deleteToolRows,
@@ -40,7 +41,7 @@ import {
  * that have ended and the ended pictures of the tools' own the same
  * way, the drafts of the tool maker that have waited their 24 hours,
  * and the readable copies of the tools that nobody uses. A tick does
- * eight things.
+ * nine things.
  *
  * 1. The ended entries, in rounds. First the ones with no photo, whose
  * rows are all there is of them: up to ROWS_AT_A_TIME of them a round,
@@ -122,14 +123,21 @@ import {
  * before it still waits there does nothing, and then the copies wait for
  * another masterpod's tick.
  *
+ * 9. The old messages of the tool maker. A pod's row of
+ * tool_maker_messages says where its last message in the tool maker
+ * stands, and holds Joy's answer to it (anotools.maker.js). The rows
+ * whose message came more than 24 hours ago are deleted, with one
+ * statement, but for one whose message is still under way.
+ *
  * Three masterpods run the timer at once on prod1, prod2 and prod3. One
  * tick at a time in a process: a tick that comes while one is under way
- * does nothing. Each of the eight things is tried by itself: one that
+ * does nothing. Each of the nine things is tried by itself: one that
  * throws logs the error and the others run, and so does the next tick.
  *
  * The log gets one line for a tick that deleted or told something, with
  * the numbers alone, but none for one that deleted readable copies, rows
- * of the day's count or rows of the kept tools of 24 hours and nothing
+ * of the day's count, rows of the kept tools of 24 hours or old messages
+ * of the tool maker and nothing
  * else. It gets one line for a call to a bucket that failed,
  * with the company, the call and its status (anotools.buckets.js). No
  * file's name, no id of a pod and no id of a tool goes into it.
@@ -273,7 +281,7 @@ async function deleteUnusedCopies() {
   return deleted;
 }
 
-/** One of a tick's eight things: what it returns, or 0 after one line in the log when it throws. The line holds PostgreSQL's code for the error, or the error's name, and never its words. */
+/** One of a tick's nine things: what it returns, or 0 after one line in the log when it throws. The line holds PostgreSQL's code for the error, or the error's name, and never its words. */
 async function attempt(which, run) {
   try {
     return await run();
@@ -286,16 +294,18 @@ async function attempt(which, run) {
 /**
  * One tick: the unused readable copies, the ended entries, the ended
  * documents, the ended pictures, the notification, the day's count, the
- * old drafts, the kept tools of 24 hours. Returns { copies, deleted,
- * documents, pictures, told, swept, drafts, keeps }: how many readable
+ * old drafts, the kept tools of 24 hours, the old messages of the tool
+ * maker. Returns { copies, deleted,
+ * documents, pictures, told, swept, drafts, keeps, messages }: how many readable
  * copies, entries' rows, documents' rows and pictures' rows were
  * deleted, how many notifications were written, how many rows of the
- * day's count were deleted, how many old drafts were deleted, and how
- * many rows of the kept tools of 24 hours; all 0 for a tick that came
+ * day's count were deleted, how many old drafts were deleted, how
+ * many rows of the kept tools of 24 hours, and how many old messages of
+ * the tool maker; all 0 for a tick that came
  * while one was under way. Never throws.
  */
 export async function tick() {
-  const done = { copies: 0, deleted: 0, documents: 0, pictures: 0, told: 0, swept: 0, drafts: 0, keeps: 0 };
+  const done = { copies: 0, deleted: 0, documents: 0, pictures: 0, told: 0, swept: 0, drafts: 0, keeps: 0, messages: 0 };
   if (ticking) return done;
   ticking = true;
   try {
@@ -307,9 +317,10 @@ export async function tick() {
     done.swept = await attempt("the day's count", deleteOldPhotoSaves);
     done.drafts = await attempt('the old drafts', deleteOldDrafts);
     done.keeps = await attempt('the kept tools of 24 hours', deleteOldKeeps);
+    done.messages = await attempt('the old messages of the tool maker', deleteOldMakerMessages);
     if (done.deleted > 0 || done.documents > 0 || done.pictures > 0 || done.told > 0 || done.drafts > 0) {
       console.log(
-        `anotools timer: ${done.deleted} ended entries deleted, ${done.documents} ended documents deleted, ${done.pictures} ended pictures deleted, ${done.told} notifications written, ${done.swept} rows of the day's count deleted, ${done.drafts} old drafts deleted, ${done.keeps} rows of the kept tools of 24 hours deleted, ${done.copies} unused readable copies deleted`,
+        `anotools timer: ${done.deleted} ended entries deleted, ${done.documents} ended documents deleted, ${done.pictures} ended pictures deleted, ${done.told} notifications written, ${done.swept} rows of the day's count deleted, ${done.drafts} old drafts deleted, ${done.keeps} rows of the kept tools of 24 hours deleted, ${done.copies} unused readable copies deleted, ${done.messages} old messages of the tool maker deleted`,
       );
     }
   } finally {

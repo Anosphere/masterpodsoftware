@@ -17,20 +17,22 @@ import { whetherLiveStreamsAreOn } from './live/live.service.js';
 import { whetherPicturesAreScanned } from './pictures/scanner.js';
 import { howPaymentsAreConfirmed } from './site-payments/confirm.client.js';
 import { startPaymentClock, stopPaymentClock } from './site-payments/payment-clock.js';
+import { whetherVideosAreOn } from './videos/videos.service.js';
+import { startVideosTimer, stopVideosTimer } from './videos/videos.timer.js';
 
 /**
  * This file runs in one of three ways, by the setting WORKERS
  * (src/config/env.js) and Node.js's cluster module.
  *
  * WORKERS not set, or 0: one process does everything. It answers the
- * requests and runs the six timers.
+ * requests and runs the seven timers.
  *
  * WORKERS a number: the process that is started is the primary process. It
  * answers no request. It starts that many workers, each a process of this
  * same file with the settings that the primary process read at its own
  * start, and the cluster module has it hold the port and hand each
  * connection that comes in to a worker, each worker in its turn. It runs
- * the six timers. When a worker has ended, it starts a new one
+ * the seven timers. When a worker has ended, it starts a new one
  * WORKER_AGAIN_MS later.
  *
  * A worker answers requests and runs no timer. A security alert that one
@@ -137,6 +139,17 @@ function whenListening() {
   // is written. The same tick looks after the live streams of the sites
   // (src/live/live.timer.js). With calls off it is not started.
   startCallsTimer();
+  // Whether videos are on, the videos that an anoPod keeps and the videos
+  // in the posts of the sites and in chats, and why not: with the
+  // converting server's address set they are, and video keepers with
+  // keepers on too (src/videos/videos.service.js).
+  for (const line of whetherVideosAreOn()) console.log(line);
+  // And the timer of the videos (src/videos/videos.timer.js): once now,
+  // then every 10 seconds, an upload whose file is whole is carried to
+  // its end, the video saved or refused; uploads that stopped are ended
+  // and the plays whose time is over are deleted. With videos off it is
+  // not started.
+  startVideosTimer();
 }
 
 /** Starts one worker. */
@@ -192,6 +205,9 @@ function workersEnded() {
 
 /**
  * Stop accepting connections, let in-flight requests finish, drain the pool.
+ * Joy's work on a message of the tool maker whose wallet has gone hangs
+ * on no request, so nothing waits for it: it ends with its process, and
+ * its row is handed out as failed (src/anotools/anotools.maker.js).
  * The primary process has no connection of its own: it starts no new
  * worker, hands the signal on to its workers, which each do the above,
  * waits until the last of them has ended, and drains its pool.
@@ -205,6 +221,7 @@ async function shutdown(signal) {
   stopAnotoolsTimer();
   stopHelpTimer();
   stopCallsTimer();
+  stopVideosTimer();
   // One line for a shutdown, from the process that was started first.
   if (!isWorker) console.log(`\n${signal} received, shutting down...`);
 

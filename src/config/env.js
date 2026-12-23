@@ -237,6 +237,55 @@ function readJoy() {
   });
 }
 
+/**
+ * The settings of the videos (src/videos/): a video that a member keeps
+ * on their anoPod, a video in a post of a site, and a video in a chat.
+ * One address and five numbers.
+ *
+ * VIDEO_CONVERT_URL is where the converting server is called, on the
+ * private network: http:// or https://, a host and maybe a port, with no
+ * path; a trailing slash is dropped. With it set, videos are on; video
+ * keepers also need keepers on. Not set: videos are off, every route of
+ * the videos but /delete-video answers so, and /list-keeper-tags,
+ * /get-site and /list-chat-rooms tell the wallet that it shows no button
+ * for a video. An error names the variable and never its value.
+ *
+ * The numbers, each with a default: how many video keepers an anoPod
+ * saves in any 24 hours; how many videos an anoPod sends into posts and
+ * chats in any 24 hours, beside its video keepers; the largest phone's
+ * file that an upload takes,
+ * in bytes, which is the converting server's own largest number (its
+ * MAX_FILE_BYTES); how many bytes of the phone's file one part of an
+ * upload holds, which the wallet is handed and holds, 8,388,608 at the
+ * most, the converting server's largest part (its MAX_PART_BYTES); and
+ * the longest video in seconds, which the wallet is handed for its own
+ * look at a picked file: the converting server holds that rule (its
+ * MAX_SECONDS).
+ */
+function readVideos() {
+  const value = optionalText('VIDEO_CONVERT_URL');
+  let convertUrl = null;
+  if (value !== null) {
+    convertUrl = value.replace(/\/+$/, '');
+    // The value is never printed: an address with a name and a password in it would land in the log.
+    const wrong = new Error('VIDEO_CONVERT_URL must be http:// or https://, a host and maybe a port, with no path');
+    if (!/^https?:\/\/[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$/.test(convertUrl)) throw wrong;
+    try {
+      if (new URL(convertUrl).port === '0') throw wrong;
+    } catch {
+      throw wrong;
+    }
+  }
+  return Object.freeze({
+    convertUrl,
+    keepersPerDay: optionalInteger('VIDEO_KEEPERS_PER_DAY', 3),
+    othersPerDay: optionalInteger('VIDEO_OTHERS_PER_DAY', 10),
+    maxFileBytes: optionalIntegerAtMost('VIDEO_MAX_FILE_BYTES', 2_147_483_648, 8_589_934_592),
+    partBytes: optionalIntegerAtMost('VIDEO_PART_BYTES', 4_194_304, 8_388_608),
+    maxSeconds: optionalInteger('VIDEO_MAX_SECONDS', 300),
+  });
+}
+
 /** The seven settings of the keepers' two buckets, in the order in which a missing one is named. */
 const KEEPER_BUCKET_SETTINGS = Object.freeze([
   'KEEPERS_R2_ENDPOINT',
@@ -482,7 +531,7 @@ export const env = Object.freeze({
   // the process that is started is the primary process, which answers no
   // request itself. It starts that many workers with Node.js's cluster
   // module, hands them the connections that come in on PORT, and runs the
-  // six timers. A worker has the settings of the primary process. Every
+  // seven timers. A worker has the settings of the primary process. Every
   // one of those processes has a pool of its own (src/db/pool.js), so a
   // server holds up to ten database connections for each of them.
   workers: optionalCount('WORKERS', 0),
@@ -627,6 +676,13 @@ export const env = Object.freeze({
   // this server's key for it. All seven bucket settings set, and the image
   // scanner on: keepers are on. None of the seven set: keepers are off.
   keepers: readKeepers(),
+
+  // The videos (src/videos/): where the converting server is called, how
+  // many video keepers an anoPod saves in any 24 hours and how many
+  // videos it sends into posts and chats, the largest phone's file, the bytes of one
+  // part of an upload and the longest video. The address set: videos are
+  // on, and with keepers on video keepers too. Not set: videos are off.
+  videos: readVideos(),
 
   // The anoTools (src/anotools/): how many megabytes of entries and how
   // many documents one tool holds at the most, and how many photos an anoPod

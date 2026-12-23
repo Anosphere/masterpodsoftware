@@ -380,7 +380,8 @@ function waitOf(retryAfter, fallback) {
  * One request to OpenAI, sent once, and its answer read to the end.
  *
  *   body      the request, as JSON text
- *   leaving   the caller's signal for a wallet that has gone away
+ *   leaving   the caller's signal for a wallet that has gone away; the
+ *             tool maker's for a message that is to stop
  *   onStream  called with an object whose abort() stops this request
  *   onEvent   called with each event of the stream, and with `seen`
  *
@@ -413,8 +414,11 @@ async function sendOnce(body, leaving, onStream, onEvent) {
       own.abort();
     }, SILENCE_MS);
   };
-  // The request was stopped for the wallet: the caller's signal fired,
-  // or the caller stopped this request, which it does for nothing else.
+  // The request was stopped from outside: the caller's signal fired, or
+  // the caller stopped this request. A caller does both for a wallet
+  // that has gone away, and for nothing else; the tool maker does both
+  // for a message that is to stop, and not for a wallet
+  // (carryMessage in src/anotools/anotools.maker.js).
   const left = () => leaving.aborted || (own.signal.aborted && !silent);
   const quiet = (before) => new JoyFailure('joy was cut off', `${before}OpenAI sent nothing for ${SILENCE_MS / 1000} seconds`);
 

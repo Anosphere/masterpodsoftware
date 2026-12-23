@@ -24,9 +24,31 @@ import { toHex } from '../util/ids.js';
  * out a post's two numbers, from site_post_counts, and whether the
  * reader likes it.
  *
+ * A post can have a video in the place of pictures (src/videos/). The
+ * video's own facts are a row of videos that names the post, its pieces
+ * are rows of video_pieces, and the timer of the videos writes all of it
+ * with the post. A list of posts hands a post's video out with it
+ * (videoOf below). The owner's delete of a post deletes its video's rows
+ * with it (src/videos/videos.queries.js deletePostVideo); those of a
+ * post that a moderator took down stay, and no read hands them out.
+ *
  * Reads take an optional `db` (a client inside a transaction; the pool by
  * default). Writes take the transaction's client first.
  */
+
+/**
+ * The video of the post `alias`, for a select list: a JSON object
+ * { videoId, milliseconds, width, height }, the video's id as hex, how
+ * long it is in thousandths of a second, and its picture's width and
+ * height; null for a post that has no video. A list hands it out as the
+ * post's `video`. The still picture and the video itself are not in it:
+ * /get-video hands the still picture out, and a play the video.
+ */
+export function videoOf(alias) {
+  return `(SELECT json_build_object('videoId', encode(v.video_id, 'hex'), 'milliseconds', v.milliseconds, 'width', v.width, 'height', v.height)
+             FROM videos v
+            WHERE v.post_id = ${alias}.post_id)`;
+}
 
 /**
  * Writes a post on `client`, with its pictures: `pictures` is a list of
@@ -91,10 +113,14 @@ export async function countPostsOfLastDay(anopodId, db = pool) {
  * null and `watching` is how many viewers the timer last counted;
  * afterwards `watched` is how many different members watched.
  *
+ * A post that has a video has one field more, `video`: { videoId,
+ * milliseconds, width, height } (videoOf above). Such a post has no
+ * pictures.
+ *
  * A removed post is left out. One exception, for `forOwner` alone: a post
  * that a moderator took down is still in the owner's list, with
- * `takenDown` true and no pictures, so that the owner sees which post it
- * was. A post that the owner deleted is in nobody's list.
+ * `takenDown` true, no pictures and no video, so that the owner sees
+ * which post it was. A post that the owner deleted is in nobody's list.
  */
 export async function listPosts(anopodId, before, limit, forOwner, readerId) {
   const { rows } = await pool.query(
@@ -105,6 +131,7 @@ export async function listPosts(anopodId, before, limit, forOwner, readerId) {
             coalesce((SELECT k.comments FROM site_post_counts k WHERE k.post_id = p.post_id), 0) AS comments,
             coalesce((SELECT true FROM site_post_likes l WHERE l.post_id = p.post_id AND l.anopod_id = $5), false) AS liked,
             ${liveStreamOf('p')} AS live_stream,
+            CASE WHEN p.removed_at IS NOT NULL THEN NULL ELSE ${videoOf('p')} END AS video,
             CASE WHEN p.removed_at IS NOT NULL THEN '[]'::json
                  ELSE (SELECT coalesce(json_agg(json_build_object('number', pp.number, 'width', pp.width, 'height', pp.height)
                                                 ORDER BY pp.number), '[]'::json)
@@ -131,24 +158,26 @@ export async function listPosts(anopodId, before, limit, forOwner, readerId) {
     liked: row.liked,
     ...(row.sealed === null ? {} : { sealed: row.sealed.toString('base64') }),
     ...(row.live_stream === null ? {} : { liveStream: liveStreamOnWire(row.live_stream) }),
+    ...(row.video === null ? {} : { video: row.video }),
   }));
 }
 
 /**
  * The post `postId` of the site of `anopodId`, when it stands, as
- * { pictures, live }, how many pictures it has and whether it is the
- * post of a live stream; or null when the site has no such post that
- * stands.
+ * { pictures, live, video }, how many pictures it has, whether it is the
+ * post of a live stream, and whether it has a video; or null when the
+ * site has no such post that stands.
  */
 export async function findStandingPost(postId, anopodId, db = pool) {
   const { rows } = await db.query(
     `SELECT (SELECT count(*)::int FROM site_post_pictures pp WHERE pp.post_id = p.post_id) AS pictures,
-            EXISTS (SELECT 1 FROM site_live_streams ls WHERE ls.post_id = p.post_id) AS live
+            EXISTS (SELECT 1 FROM site_live_streams ls WHERE ls.post_id = p.post_id) AS live,
+            EXISTS (SELECT 1 FROM videos v WHERE v.post_id = p.post_id) AS video
      FROM site_posts p
      WHERE p.post_id = $1 AND p.anopod_id = $2 AND p.removed_at IS NULL`,
     [postId, anopodId],
   );
-  return rows.length === 0 ? null : { pictures: rows[0].pictures, live: rows[0].live };
+  return rows.length === 0 ? null : { pictures: rows[0].pictures, live: rows[0].live, video: rows[0].video };
 }
 
 /**

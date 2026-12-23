@@ -14,6 +14,7 @@ import { decodeId, randomId, toHex } from '../util/ids.js';
 import { decodeBase64, decodeImage, pictureProblem } from '../util/images.js';
 import { isObject } from '../util/is-object.js';
 import { ok, refuse } from '../util/result.js';
+import { chatVideoSettings } from '../videos/videos.service.js';
 import {
   countRoomTrades,
   deleteInvite,
@@ -69,6 +70,11 @@ import {
  * (invite), no message of it is edited or deleted (changeMessage), nobody
  * leaves it while its help request is current (leave), and it takes no
  * message once its help request is ended (sendMessage).
+ * A video that a member sends into a chat is no part of this file:
+ * src/videos/ takes it and keeps it. The message that names the video is
+ * a message like every other here, ciphertext that this server cannot
+ * read: so /delete-message deletes the message and not the video, and
+ * the sender's wallet sends /delete-video beside it.
  * The server never opens a wrapped room key or a message; it checks who
  * may do what and stores bytes. Each function runs its route's checks in
  * the spec's order (section 5) and returns ok(status, body) or
@@ -442,7 +448,12 @@ export async function leave(anopod, body) {
  * or in which a video call started or ended (src/calls/), whole, a room
  * with only a new message
  * as { chatRoomId, lastMessage, lastPosition }, and the invites and the
- * join requests written since. Without `since` it holds everything.
+ * join requests written since. Without `since` it holds everything, and
+ * one field more, `video`: what a wallet has to know before it sends a
+ * video into a chat, { perDay, maxFileBytes, maxSeconds }, or null while
+ * videos are off (chatVideoSettings in src/videos/videos.service.js).
+ * They are settings of this server, so the answer to a read with `since`,
+ * which a wallet sends every few seconds, does not carry them.
  * Since spec section 31 an edit or a delete of a message counts as a new
  * message does here, and `lastMessage` is the room's newest message as it
  * stands now.
@@ -472,7 +483,7 @@ export async function listRooms(anopod, body) {
       listInvitesFor(anopod.anopodId),
       listJoinRequestsForCreator(anopod.anopodId),
     ]);
-    return ok(200, { seq, counts, rooms, invites, joinRequests });
+    return ok(200, { seq, counts, rooms, invites, joinRequests, video: chatVideoSettings() });
   }
 
   const wholeIds = numbers.rooms.filter((room) => room.peopleSeq > since).map((room) => room.chatRoomId);
