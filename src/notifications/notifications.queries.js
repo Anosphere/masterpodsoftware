@@ -8,7 +8,7 @@ import { randomId, toHex } from '../util/ids.js';
 
 /**
  * Writes one notification for `anopodId` on `client`, inside the
- * transaction of the event it reports: `kind` is one of the forty-two kinds
+ * transaction of the event it reports: `kind` is one of the forty-six kinds
  * (notifications.service.js), `referenceId` the thing it is about. The five
  * kinds of the anoCloudTools are written by notifyOfTool.
  */

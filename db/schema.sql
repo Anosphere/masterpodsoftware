@@ -392,7 +392,9 @@ CREATE TABLE IF NOT EXISTS notifications (
                         'helpChatStarted',
                         'anocloudtoolInvite', 'anocloudtoolAccepted', 'anocloudtoolDeclined',
                         'anocloudtoolRemoved', 'anocloudtoolDeleted',
-                        'toolMakerAnswered')),
+                        'toolMakerAnswered',
+                        'videoKeeperSaved', 'videoKeeperRefused',
+                        'videoPostSaved', 'videoPostRefused')),
   reference_id        BYTEA       NOT NULL CHECK (octet_length(reference_id) = 32),
   read_at             TIMESTAMPTZ,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -411,8 +413,8 @@ CREATE OR REPLACE TRIGGER notifications_set_updated_at
 COMMENT ON TABLE  notifications                     IS 'One row per event a pod should hear about, written inside the transaction of the event it reports. Read, never deleted.';
 COMMENT ON COLUMN notifications.notification_number IS 'Random id, 32 raw bytes.';
 COMMENT ON COLUMN notifications.anopod_id           IS 'The pod notified.';
-COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected, or, for the comments of a site''s post (spec section 44), sitePostCommented or siteCommentAnswered, or, for a payment on a business site (spec section 45), sitePaymentReceived, or, for the entries of an anoTool that come within 30 days of their end, anotoolEntriesEnding, or, for a member whose help chat a moderator has started, helpChatStarted, or, for an anoCloudTool, anocloudtoolInvite, anocloudtoolAccepted, anocloudtoolDeclined, anocloudtoolRemoved or anocloudtoolDeleted, or, for a message in the tool maker that Joy answered, or made a tool for, after the wallet had gone, toolMakerAnswered.';
-COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected), or, for the comments of a site''s post (spec section 44), the post_id of the site_posts row that has new comments (sitePostCommented), or the id of the pod whose site answered a comment (siteCommentAnswered), or, for a payment on a business site (spec section 45), the business pod''s own anopod_id (sitePaymentReceived), or, for the entries of an anoTool that come within 30 days of their end, the tool_id of the anotools row (anotoolEntriesEnding), or, for a help chat that a moderator has started, the help_request_id of the member''s help_requests row (helpChatStarted), or, for an anoCloudTool, the tool_id of its anotools row, which can be gone (the five kinds that begin with anocloudtool), or, for an answer of Joy''s in the tool maker, the pod''s own anopod_id (toolMakerAnswered).';
+COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected, or, for the comments of a site''s post (spec section 44), sitePostCommented or siteCommentAnswered, or, for a payment on a business site (spec section 45), sitePaymentReceived, or, for the entries of an anoTool that come within 30 days of their end, anotoolEntriesEnding, or, for a member whose help chat a moderator has started, helpChatStarted, or, for an anoCloudTool, anocloudtoolInvite, anocloudtoolAccepted, anocloudtoolDeclined, anocloudtoolRemoved or anocloudtoolDeleted, or, for a message in the tool maker that Joy answered, or made a tool for, after the wallet had gone, toolMakerAnswered, or, for a video (the videos block), videoKeeperSaved or videoKeeperRefused for a video keeper, and videoPostSaved or videoPostRefused for the video of a post on a site.';
+COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected), or, for the comments of a site''s post (spec section 44), the post_id of the site_posts row that has new comments (sitePostCommented), or the id of the pod whose site answered a comment (siteCommentAnswered), or, for a payment on a business site (spec section 45), the business pod''s own anopod_id (sitePaymentReceived), or, for the entries of an anoTool that come within 30 days of their end, the tool_id of the anotools row (anotoolEntriesEnding), or, for a help chat that a moderator has started, the help_request_id of the member''s help_requests row (helpChatStarted), or, for an anoCloudTool, the tool_id of its anotools row, which can be gone (the five kinds that begin with anocloudtool), or, for an answer of Joy''s in the tool maker, the pod''s own anopod_id (toolMakerAnswered), or, for a video, the upload_id of its video_uploads row, which is the video''s id (the four kinds that begin with video).';
 COMMENT ON COLUMN notifications.read_at             IS 'When the phone marked it read; null while unread.';
 COMMENT ON COLUMN notifications.created_at          IS 'When the row was inserted. Set by default, never changed.';
 COMMENT ON COLUMN notifications.updated_at          IS 'When the row last changed. Maintained by the notifications_set_updated_at trigger.';
@@ -1096,6 +1098,9 @@ COMMENT ON COLUMN attestor_events.created_at IS 'When the row was inserted: the 
 -- /start-help-chat writes, and to the five kinds of the anoCloudTools
 -- (the block of the anoCloudTools), and to toolMakerAnswered, which
 -- /ask-tool-maker writes (the block of the tool maker's last message).
+-- And to videoKeeperSaved, videoKeeperRefused, videoPostSaved and
+-- videoPostRefused, which the timer of the videos writes (the videos
+-- block).
 -- Idempotent: a
 -- drop-and-add of the check under its one name, as the challenges check
 -- above.
@@ -1120,7 +1125,9 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check
                   'helpChatStarted',
                   'anocloudtoolInvite', 'anocloudtoolAccepted', 'anocloudtoolDeclined',
                   'anocloudtoolRemoved', 'anocloudtoolDeleted',
-                  'toolMakerAnswered'));
+                  'toolMakerAnswered',
+                  'videoKeeperSaved', 'videoKeeperRefused',
+                  'videoPostSaved', 'videoPostRefused'));
 
 
 -- The marketplace block (2026-11-06): chat_rooms.listing_id, the listing a
@@ -3252,7 +3259,9 @@ COMMENT ON COLUMN chat_trade_text_cut.created_at IS 'When the row was written. S
 -- two new tables, and the check of joy_files.content widened. The design
 -- is in forclaude/keepers-plan-1.md.
 --
--- A keeper is a photo that a member saves on their anoPod. The wallet
+-- A keeper is a photo that a member saves on their anoPod, or a video:
+-- the videos block says how a video becomes a keeper, whose three sizes
+-- are the video's still picture. For a photo, the wallet
 -- sends it in three sizes. This server has each size drawn again by the
 -- redraw server and has the AI server's two models work on the middle
 -- size: Gemma 4 writes a few tags and a short text about it, and SigLIP 2
@@ -3268,8 +3277,9 @@ COMMENT ON COLUMN chat_trade_text_cut.created_at IS 'When the row was written. S
 -- two models made of the photo, and when it was saved. Everything in a
 -- row is in the clear, and it is what a search works with: this server
 -- cannot open a photo that it has stored, so it reads the photo's row. A
--- row is written once, by /add-keeper, after the file is in both buckets.
--- No route changes or deletes one.
+-- photo's row is written once, by /add-keeper, after the file is in both
+-- buckets, and a video's by the timer of the videos. No route changes or
+-- deletes one.
 --
 -- keeper_tags is one row for each tag that a member put on a keeper, as
 -- the member typed it, in the clear. A keeper has ten at the most. The rows are
@@ -3323,9 +3333,9 @@ CREATE TABLE IF NOT EXISTS keepers (
   UNIQUE (anopod_id, created_at, keeper_id)
 );
 
-COMMENT ON TABLE  keepers                 IS 'The keepers, one row per keeper: a photo that a member keeps on their anoPod. Written by /add-keeper, by the pod itself, after the photo''s three sizes were drawn again, encrypted to the pod''s own public key and written as one file to the bucket at Cloudflare and to the bucket at Google; and by a press of an anoTool''s button of the anoSkill make_keeper (/press-anotool-button), which makes a keeper of a photo that the tool saved: the photo''s sizes, opened with keys that the pod''s wallet handed over, are encrypted again and written to the same two buckets, and such a keeper has no tags of the member''s. The photo is not here: this server reads a size back from Cloudflare by the file''s name and the three lengths. Everything in a row is in the clear. /list-keepers, /get-keeper and /search-keepers hand a pod its own rows and nobody else''s; the place and the numbers are handed to nobody, and the model''s tags and text only to the AI server, which reads them at a search. No row is ever changed or deleted. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  keepers                 IS 'The keepers, one row per keeper: a photo that a member keeps on their anoPod, or a video, whose row is written by the timer of the videos with the video''s still picture as its three sizes (the videos block; the video itself is the keeper''s row of videos). A photo''s row is written by /add-keeper, by the pod itself, after the photo''s three sizes were drawn again, encrypted to the pod''s own public key and written as one file to the bucket at Cloudflare and to the bucket at Google; and by a press of an anoTool''s button of the anoSkill make_keeper (/press-anotool-button), which makes a keeper of a photo that the tool saved: the photo''s sizes, opened with keys that the pod''s wallet handed over, are encrypted again and written to the same two buckets, and such a keeper has no tags of the member''s. The photo is not here: this server reads a size back from Cloudflare by the file''s name and the three lengths. Everything in a row is in the clear. /list-keepers, /get-keeper and /search-keepers hand a pod its own rows and nobody else''s; the place and the numbers are handed to nobody, and the model''s tags and text only to the AI server, which reads them at a search. No row is ever changed or deleted. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN keepers.keeper_id       IS 'The keeper''s id: 32 random bytes that the pod''s wallet makes before it sends the photo, so that a photo which is sent a second time is stored once. An id that another pod holds is refused.';
-COMMENT ON COLUMN keepers.anopod_id       IS 'The pod whose keeper it is: the session that sent /add-keeper, never a value of the request. A personal anoPod; a business pod has no keepers.';
+COMMENT ON COLUMN keepers.anopod_id       IS 'The pod whose keeper it is: the session that sent /add-keeper or, for a video keeper, /start-video-upload, never a value of the request. A personal anoPod; a business pod has no keepers.';
 COMMENT ON COLUMN keepers.file_name       IS 'The name of the keeper''s file, the same in both buckets: the pod''s id, a slash, the keeper''s id, a hyphen and 8 random bytes that this server makes at each try, all in hex. The random bytes keep a second try from writing over a file at Google, where this server''s key can only add.';
 COMMENT ON COLUMN keepers.thumbnail_bytes IS 'How many bytes the encrypted thumbnail has. It lies first in the file. An encrypted size is 1,629 bytes longer than its picture: the fresh public key, the ML-KEM ciphertext, the iv and the tag.';
 COMMENT ON COLUMN keepers.medium_bytes    IS 'How many bytes the encrypted 720-pixel picture has. It lies second in the file, right after the thumbnail.';
@@ -3348,7 +3358,7 @@ CREATE TABLE IF NOT EXISTS keeper_tags (
   UNIQUE (anopod_id, tag, keeper_id)
 );
 
-COMMENT ON TABLE  keeper_tags           IS 'The tags that members put on their keepers, one row per keeper and tag, in the clear. Written by /add-keeper in the transaction that writes the keeper''s row. /list-keeper-tags hands a pod its own tags, the most used first; a keeper is handed out with its tags; and a search sends a pod''s tags to Anthropic with the sentence that is searched. No row is ever changed or deleted. It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  keeper_tags           IS 'The tags that members put on their keepers, one row per keeper and tag, in the clear. Written in the transaction that writes the keeper''s row, by /add-keeper and, for a video keeper, by the timer of the videos. /list-keeper-tags hands a pod its own tags, the most used first; a keeper is handed out with its tags; and a search sends a pod''s tags to Anthropic with the sentence that is searched. No row is ever changed or deleted. It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN keeper_tags.keeper_id IS 'The keeper that carries the tag: keepers.keeper_id.';
 COMMENT ON COLUMN keeper_tags.anopod_id IS 'The pod whose keeper it is, as on the keeper''s own row: a pod''s tags are read by it.';
 COMMENT ON COLUMN keeper_tags.position  IS 'The tag''s place among its keeper''s tags, from 1, in the order the wallet sent them. A keeper has 10 at the most.';
@@ -4763,3 +4773,315 @@ COMMENT ON COLUMN tool_maker_messages.tool       IS 'True when a hand-over of th
 COMMENT ON COLUMN tool_maker_messages.answer     IS 'Joy''s answer to the member, encrypted to the pod''s own public key (chat_public_key and chat_public_key_pq of its anopods row) as a keeper''s photo is, with the label masterpod/tool-maker-answer/v1 and with that label, the pod''s id and the message''s id as authenticated data. This server cannot open it once it is written. Inside, as JSON: text, her words as far as they came, and for an answer that ended stop, how it ended: end, length or refused. Null while the message is under way, and for a message whose process ended without writing an end.';
 COMMENT ON COLUMN tool_maker_messages.started_at IS 'When this server took the message, by its clock. The timer deletes the row 24 hours later.';
 COMMENT ON COLUMN tool_maker_messages.ended_at   IS 'When Joy''s work on the message ended; null while it is under way, and for a message whose process ended without writing an end (tool_maker_messages_ended_check).';
+
+-- ---------------------------------------------------------------------------
+-- The videos block: a video that a member keeps on their anoPod, a
+-- video in a post of a site, and a video in a chat, in four new tables,
+-- and four new kinds of notification. It alters one check of
+-- notifications and the one column of its own fourth table that CREATE
+-- TABLE has no words for. The design is in
+-- forclaude/video-in-the-wallet-plan-1.md, for a video keeper and for
+-- everything that every kind of video shares, in
+-- forclaude/video-in-the-wallet-plan-2.md, for a post's video, and in
+-- forclaude/video-in-the-wallet-plan-3.md, for a chat's video.
+--
+-- A video keeper is a keeper: its row of keepers is written as a photo's
+-- is, with the video's still picture as the keeper's three sizes. The
+-- video itself is a second file in the keepers' two buckets, and its own
+-- facts are its row of videos.
+--
+-- A post's video is a video in a post of a site: one video in a post
+-- that has no picture. Its facts are its row of videos too, which names
+-- the post, and the video itself lies here, in video_pieces, cut into
+-- pieces of one megabyte. For a business site neither the pieces nor the
+-- still picture are encrypted, as a business site's pictures are not.
+-- For a personal site this server encrypts both to a key pair that the
+-- owner's wallet made for that one video and whose private half this
+-- server never has: the wallet of the owner and of every follower whom
+-- the owner approved works that pair out from the site's secret.
+--
+-- A chat's video is a video that a member sends into a chat with one
+-- person, a group chat or a public room: a private room that is about
+-- no listing and no attestor case and is no help chat, or a public room.
+-- Its facts are its row of videos, which names the chat, and the video
+-- itself lies in video_pieces, as a post's does. This server encrypts
+-- the pieces and the still picture to a key pair that the sender's
+-- wallet made for that one video and whose private half this server
+-- never has: the wallet of every member of the chat works that pair out
+-- from the room's key (chat_hpke). A chat's messages are ciphertext
+-- under that same key, so this server writes no message for a video and
+-- reads none: the sender's wallet sends a message that names the video's
+-- id when the phone's file is whole, and no table here says which
+-- message that is. The sender deletes the video with /delete-video.
+--
+-- video_uploads is one row for each upload of a video: whose it is, what
+-- the video is for, how many bytes of the phone's file have arrived, and
+-- where the upload stands. The wallet sends the phone's file in parts,
+-- and this server passes each part on to the converting server
+-- (src/videos/videos.convert.js): no part is written here. When the file
+-- is whole, the converting server converts it, and the timer of the
+-- videos (src/videos/videos.timer.js) carries the upload to its end with
+-- no request waiting for it: it writes the keeper, the post or a chat's
+-- video, or refuses the upload. Before it writes a post or a chat's
+-- video, it has six pictures of the video drawn again by the redraw
+-- server and judged by the AI server, as the pictures of a post are
+-- (src/pictures/scanner.js), and a video of which one picture is
+-- stopped is refused. The row of a post's video holds the post's text
+-- until the post is written: this server writes the post, so that the
+-- member can close the wallet. The row of a chat's video names the
+-- chat, for as long as the row is there. A row is deleted seven days
+-- after its upload ended.
+--
+-- videos is one row for each video that is saved: whose it is, which
+-- keeper or which post it is or which chat it was sent into, the name
+-- of its file in the two buckets for a keeper, how long it is, what a
+-- wallet needs to work out its key when it is encrypted, and for a
+-- post's video and a chat's its still picture. Written once, in the
+-- transaction that writes the keeper's row or the post's, and for a
+-- chat's video in a transaction of its own. No route changes one. No
+-- route deletes a keeper's: none deletes a keeper. A post's is deleted
+-- with its post by the post's owner (/delete-site-post), in the same
+-- transaction, with its pieces. When a moderator takes a post down,
+-- both stay, as the post's pictures do, and no route hands them out. A
+-- chat's is deleted by its sender (/delete-video), with its pieces.
+--
+-- video_pieces is one row for each piece of a post's video or of a
+-- chat's: 1,048,576 bytes of the converted video, and what is left of
+-- it in the last one. A piece of a personal site's video and of a chat's
+-- is the piece's ciphertext with its tag of 16 bytes
+-- (src/crypto/video-pieces.js). A player asks for a
+-- video in byte ranges, and a range is read from the two pieces at the
+-- most that hold its first bytes. The column is STORAGE EXTERNAL:
+-- PostgreSQL does not try to compress a piece, which is video or
+-- ciphertext and does not get smaller, and it reads a piece back
+-- without unpacking it.
+--
+-- video_plays is one row for each play that is under way: a member
+-- watches a video, and this server sends it, decrypting it as it sends
+-- it when the video is encrypted. For an encrypted video the row holds
+-- the key of that one video, which the member's wallet handed over for
+-- the play. The row is the play's address: whoever names the row's 32
+-- random bytes is sent the video. The row is deleted when the wallet says
+-- that the play is over (/end-video-play), and by the timer five minutes
+-- after the last request of the play and thirty minutes after its start,
+-- whichever comes first.
+--
+-- video_plays is UNLOGGED, and it has to stay so. PostgreSQL writes the
+-- rows of an unlogged table into no write-ahead log, so no statement
+-- finds them on the other two database servers, and pgBackRest leaves
+-- such a table out of every backup. After a crash of PostgreSQL, and on a
+-- server that becomes the leader, the table is empty: a play that was
+-- under way ends there, and the member's next tap starts a new one. Never
+-- a table that has to survive a crash may be tied to it.
+--
+-- On the disk of the leading server there can be more than the table
+-- shows. The file keeps the bytes of a deleted row until PostgreSQL
+-- writes over them or cuts the file. And PostgreSQL has a second place
+-- for what stands in a table: its statistics (pg_statistic), for which it
+-- samples every table from time to time and keeps whole values of it.
+-- That table is logged, so it reaches the other servers and the backups,
+-- and it keeps the samples after the rows are gone. So the column that
+-- holds the key has SET STATISTICS 0: PostgreSQL samples nothing of it.
+-- And the key's column has no check: PostgreSQL writes the row that fails
+-- a check into its own log. PostgreSQL's own log must not write down
+-- statements with their values, because a key travels to PostgreSQL as
+-- such a value: log_statement stays none, and none of
+-- log_min_duration_statement, log_min_duration_sample,
+-- log_transaction_sample_rate and log_parameter_max_length_on_error is
+-- set. A pg_dump of the leading server takes the rows of this table
+-- along, unless it is told --no-unlogged-table-data.
+--
+-- What the four tables do not have, and why: no index by a statement of
+-- its own, no trigger and no updated_at. Each of those would make this
+-- file lock the table against writers at every update. The indexes are
+-- made with the tables, by the primary keys and by the UNIQUEs.
+-- video_uploads (anopod_id, created_at, upload_id) is a pod's uploads,
+-- and the count of the videos that a pod sent into posts and chats in
+-- its last 24 hours; videos (keeper_id) is the video of a keeper, which
+-- every list of keepers reads; videos (post_id) is the video of a post,
+-- which every list of posts reads; videos (anopod_id, created_at, video_id) is the
+-- count of a pod's video keepers of its last 24 hours; video_pieces
+-- (video_id, number) is a video's pieces in their order. A chat's
+-- video is read by its own id alone, which the message that names it
+-- holds: no statement asks for the videos of a chat. The timer's own
+-- reads go through the whole of video_uploads and video_plays, which are
+-- small: an upload's row is deleted seven days after its end, a play's
+-- after minutes.
+--
+-- The locks. /start-video-upload takes the pod's row of anopods and then
+-- writes rows of video_uploads, in one transaction. The timer's write of
+-- a keeper takes the pod's row of anopods, then writes the upload's row,
+-- keepers, keeper_tags, videos and notifications, in one transaction, in
+-- that order. The timer's write of a post writes the upload's row, the
+-- video's pieces and the notification first, then takes the site's row
+-- (business_pods or personal_sites) as /create-site-post does, and with
+-- it held writes site_posts, site_post_texts and videos: so a site's
+-- posts are committed in the order of their running numbers, whichever
+-- route wrote them, and the pieces, which take the longest, are written
+-- before the site's row is held. The notification comes before the
+-- site's tables because a run of this file locks notifications before
+-- it locks them: a write that takes them in the file's order cannot
+-- wait in a ring with a run of the file (src/sites/personal.queries.js
+-- says it for the sites' own writes). /delete-site-post deletes a post's
+-- rows of video_plays, video_pieces and videos after it has removed the
+-- post. The timer's write of a chat's video writes the upload's row,
+-- the video's pieces and its row of videos, in one transaction, and
+-- touches no other table. /delete-video takes the upload's row first,
+-- as that write does, so the two come one after the other; then it
+-- takes the video's row and deletes the rows of video_plays,
+-- video_pieces and videos, and it touches no other table either. A
+-- refusal writes the upload's row and then its notification, in one
+-- transaction; a chat's video has no notification. Every other write
+-- here is one statement. A run of this file never locks one of the four
+-- tables. So no two of them wait for each other in a ring.
+--
+-- The check on notifications.kind is widened by four kinds:
+-- videoKeeperSaved tells a pod that its video is among its keepers, and
+-- videoKeeperRefused tells it that its video was not saved;
+-- videoPostSaved tells a pod that its video is posted on its site, and
+-- videoPostRefused tells it that its video was not posted. All four are
+-- written by the timer of the videos. They are also in the one
+-- drop-and-add above and in the CREATE TABLE. A chat's video has no
+-- kind of notification: the chat's own page shows where it stands.
+--
+-- The code of before this block reads none of the four tables, so it
+-- runs on a database that has the block. The code of this block reads
+-- videos at every list of keepers and at every list of posts, so the
+-- block goes onto a database before that code runs. Stand-alone: no
+-- foreign keys, to the chats' tables neither. Idempotent: IF NOT EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS video_uploads (
+  upload_id      BYTEA       PRIMARY KEY CHECK (octet_length(upload_id) = 32),
+  anopod_id      BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  purpose        TEXT        NOT NULL CHECK (purpose IN ('keeper', 'post', 'chat')),
+  chat_room_id   BYTEA       CHECK (octet_length(chat_room_id) = 32),
+  file_bytes     BIGINT      NOT NULL CHECK (file_bytes > 0),
+  received_bytes BIGINT      NOT NULL DEFAULT 0 CHECK (received_bytes >= 0),
+  state          TEXT        NOT NULL DEFAULT 'uploading' CHECK (state IN ('uploading', 'uploaded', 'saved', 'refused', 'ended')),
+  reason         TEXT        CHECK (reason ~ '^(not a video|too long|failed|picture stopped: [a-z]{2,20})$'),
+  tags           TEXT[]      NOT NULL CHECK (cardinality(tags) <= 10),
+  taken_at       TIMESTAMP,
+  taken_known    BOOLEAN,
+  post_body      TEXT        CHECK (char_length(post_body) <= 5000),
+  post_sealed    BYTEA       CHECK (octet_length(post_sealed) BETWEEN 28 AND 20028),
+  key_p256       BYTEA       CHECK (octet_length(key_p256) IN (33, 65)),
+  key_mlkem      BYTEA       CHECK (octet_length(key_mlkem) = 1568),
+  last_part_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  due_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  files_gone     BOOLEAN     NOT NULL DEFAULT false,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ended_at       TIMESTAMPTZ,
+  CONSTRAINT video_uploads_received_check CHECK (received_bytes <= file_bytes),
+  CONSTRAINT video_uploads_ended_check CHECK ((state IN ('saved', 'refused', 'ended')) = (ended_at IS NOT NULL)),
+  CONSTRAINT video_uploads_refused_check CHECK ((state = 'refused') = (reason IS NOT NULL)),
+  CONSTRAINT video_uploads_keeper_check CHECK ((purpose = 'keeper') = (taken_at IS NOT NULL) AND (taken_at IS NULL) = (taken_known IS NULL)),
+  CONSTRAINT video_uploads_post_check CHECK (
+    (purpose = 'post' OR (post_body IS NULL AND post_sealed IS NULL))
+    AND (post_body IS NULL OR post_sealed IS NULL)
+    AND (purpose <> 'post' OR (post_sealed IS NULL) = (key_p256 IS NULL))
+    AND (purpose <> 'keeper' OR key_p256 IS NULL)
+    AND (key_p256 IS NULL) = (key_mlkem IS NULL)
+    AND (purpose <> 'post' OR ended_at IS NOT NULL OR post_body IS NOT NULL OR post_sealed IS NOT NULL)),
+  CONSTRAINT video_uploads_chat_check CHECK (
+    (purpose = 'chat') = (chat_room_id IS NOT NULL)
+    AND (purpose <> 'chat' OR (ended_at IS NULL) = (key_p256 IS NOT NULL))),
+  UNIQUE (anopod_id, created_at, upload_id)
+);
+
+COMMENT ON TABLE  video_uploads                IS 'The uploads of videos, one row per upload: a video that a member sends from their phone, from the first part of the phone''s file until the video is saved or the upload has ended. Written by /start-video-upload; /add-video-part writes how many bytes have arrived; the timer of the videos (src/videos/videos.timer.js) writes how the upload ended, and /delete-video ends the upload of a chat''s video that is still on its way. The phone''s file is not here and is written nowhere on this server: each part is passed on to the converting server, which holds the file until the video is saved or refused. /get-video hands a pod the state of its own upload, and the state of the upload of a chat''s video, and no more of it, to the other members of that chat. The timer deletes a row seven days after its upload ended. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN video_uploads.upload_id      IS 'The upload''s id: 32 random bytes that the pod''s wallet makes before it sends the first part. It is also the id of the video that the upload becomes (videos.video_id) and, for a video keeper, the keeper''s id (keepers.keeper_id), so that an upload which is started a second time makes one video. A post gets an id of its own when it is written. The converting server knows the upload by it and by nothing else.';
+COMMENT ON COLUMN video_uploads.anopod_id      IS 'The pod whose upload it is: the session that sent /start-video-upload, never a value of the request. For a video keeper a personal anoPod; a business pod has no keepers. For a post''s video the pod whose site the post goes on: a business pod, or a personal anoPod that has made its site. For a chat''s video the pod that sends it, a member of the chat when the upload is started.';
+COMMENT ON COLUMN video_uploads.purpose        IS 'What the video is for. keeper: a video keeper of the pod''s own. post: the video of a post on the pod''s own site. chat: a video that the pod sends into a chat.';
+COMMENT ON COLUMN video_uploads.chat_room_id   IS 'For a chat''s video, the chat that the video is sent into: chat_rooms.chat_room_id of a private room that is about no listing and no attestor case and is no help chat, or of a public room. Kept for as long as the row is there, also after the upload has ended: /get-video tells the members of that chat where the video stands. Null for every other upload (video_uploads_chat_check).';
+COMMENT ON COLUMN video_uploads.file_bytes     IS 'How many bytes the phone''s file has, as the wallet named it at the start.';
+COMMENT ON COLUMN video_uploads.received_bytes IS 'How many bytes of the phone''s file have arrived at the converting server, as it answered the last part. The next part begins at this byte. Never more than file_bytes (video_uploads_received_check).';
+COMMENT ON COLUMN video_uploads.state          IS 'Where the upload stands. uploading: parts are arriving. uploaded: the phone''s file is whole at the converting server, which converts it, and the timer carries the upload to its end. saved: the video is saved, and its row of videos is written. refused: the video was not saved, and reason says why. ended: the upload was ended before its file was whole, by a new upload of the same pod or one hour after its last part; or the upload of a chat''s video was ended by its sender''s /delete-video before the video was saved.';
+COMMENT ON COLUMN video_uploads.reason         IS 'Why the video was not saved; set for a refused upload and for no other (video_uploads_refused_check). not a video: the converting server could not read the file as a video that it converts. too long: the video is longer than five minutes. failed: the conversion, or what came after it, failed in a way of its own; for a post''s video also when the post could not be written, because the business''s license is not paid any more, or the site has its posts of a day. picture stopped: and the name of a rule, a short lowercase word: the AI server stopped one of the six pictures of a post''s video or of a chat''s under that rule.';
+COMMENT ON COLUMN video_uploads.tags           IS 'The member''s own tags for the video keeper, as the wallet sent them at the start, 10 at the most, in the clear: the timer writes them with the keeper (keeper_tags). Empty for a post''s video and for a chat''s.';
+COMMENT ON COLUMN video_uploads.taken_at       IS 'For a video keeper, the day and time the video was filmed, with no time zone, as the wallet sent them at the start: the phone''s own day and time when the phone named none. The timer writes them with the keeper (keepers.taken_at). Null for a post''s video and for a chat''s (video_uploads_keeper_check).';
+COMMENT ON COLUMN video_uploads.taken_known    IS 'For a video keeper, whether the phone named the day and time the video was filmed, as the wallet said it at the start. The timer writes it with the keeper (keepers.taken_known). Null for a post''s video and for a chat''s.';
+COMMENT ON COLUMN video_uploads.post_body      IS 'For the video of a post on a business site, the post''s text as the wallet sent it at the start, in the clear, 0 to 5000 characters: the timer writes it with the post (site_posts.body). Null for every other upload, and set to null when the upload ends.';
+COMMENT ON COLUMN video_uploads.post_sealed    IS 'For the video of a post on a personal site, the ciphertext of the post''s text as the owner''s wallet sent it at the start, made under a key of the site: the timer writes it with the post (site_post_texts.sealed). This server cannot read it. Null for every other upload, and set to null when the upload ends.';
+COMMENT ON COLUMN video_uploads.key_p256       IS 'For the video of a post on a personal site and for a chat''s video, the P-256 half of the public key that the video is encrypted to, 33 or 65 bytes, as the wallet of the site''s owner or of the video''s sender sent it at the start: the public half of a pair that the wallet made for this one video. Null for a video keeper and for the video of a post on a business site, and set to null when the upload ends.';
+COMMENT ON COLUMN video_uploads.key_mlkem      IS 'The ML-KEM-1024 half of the same public key, 1568 bytes. Set and null with key_p256 (video_uploads_post_check).';
+COMMENT ON COLUMN video_uploads.last_part_at   IS 'When the last part arrived, by this server''s clock; when the upload was started, before the first part. An upload that is still uploading one hour after it is ended by the timer.';
+COMMENT ON COLUMN video_uploads.due_at         IS 'From when on the timer takes the upload: the timer of the server that takes it sets the moment ahead in the same statement, so that the timers of the other two servers pass the row over, and far enough ahead for the work that it begins.';
+COMMENT ON COLUMN video_uploads.files_gone     IS 'True once the converting server has answered that the upload''s files are deleted. The timer asks for that after the upload has ended, in whatever way.';
+COMMENT ON COLUMN video_uploads.created_at     IS 'When the upload was started, by this server''s clock.';
+COMMENT ON COLUMN video_uploads.ended_at       IS 'When the upload ended: when the video was saved or refused, or the upload was ended. Null while it is uploading or uploaded (video_uploads_ended_check). A pod sends VIDEO_OTHERS_PER_DAY videos into posts and chats in any 24 hours: a saved one is counted from here, and so is a chat''s video that its sender deleted when its file was whole and it was not saved yet.';
+
+CREATE TABLE IF NOT EXISTS videos (
+  video_id     BYTEA       PRIMARY KEY CHECK (octet_length(video_id) = 32),
+  anopod_id    BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  keeper_id    BYTEA       CHECK (octet_length(keeper_id) = 32),
+  post_id      BYTEA       CHECK (octet_length(post_id) = 32),
+  chat_room_id BYTEA       CHECK (octet_length(chat_room_id) = 32),
+  file_name    TEXT        CHECK (file_name ~ '^[0-9a-f]{64}/[0-9a-f]{64}-[0-9a-f]{16}-video$'),
+  bytes        INTEGER     NOT NULL CHECK (bytes > 0),
+  piece_bytes  INTEGER     NOT NULL CHECK (piece_bytes > 0),
+  milliseconds INTEGER     NOT NULL CHECK (milliseconds > 0),
+  width        INTEGER     NOT NULL CHECK (width > 0),
+  height       INTEGER     NOT NULL CHECK (height > 0),
+  head         BYTEA       CHECK (octet_length(head) = 1601),
+  key_check    BYTEA       CHECK (octet_length(key_check) = 16),
+  still        BYTEA       STORAGE EXTERNAL CHECK (octet_length(still) BETWEEN 1 AND 600016),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT videos_place_check CHECK (num_nonnulls(keeper_id, post_id, chat_room_id) = 1),
+  CONSTRAINT videos_file_check CHECK ((keeper_id IS NULL) = (file_name IS NULL)),
+  CONSTRAINT videos_has_still_check CHECK ((keeper_id IS NULL) = (still IS NOT NULL)),
+  CONSTRAINT videos_encrypted_check CHECK ((head IS NULL) = (key_check IS NULL) AND (post_id IS NOT NULL OR head IS NOT NULL)),
+  UNIQUE (keeper_id),
+  UNIQUE (post_id),
+  UNIQUE (anopod_id, created_at, video_id)
+);
+
+COMMENT ON TABLE  videos              IS 'The videos that are saved, one row per video: a video keeper, which a member keeps on their anoPod, the video of a post on a site, or a video that a member sent into a chat. Written by the timer of the videos, in the transaction that writes the keeper''s row or the post''s, and for a chat''s video in a transaction of its own. A keeper''s video is encrypted in pieces to the pod''s own public key (src/crypto/video-pieces.js) and lies as one file in the bucket at Cloudflare and in the bucket at Google: this server reads its pieces back from Cloudflare by the file''s name, for a play. A post''s video lies in video_pieces: not encrypted for a business site, and for a personal site encrypted in pieces to a public key that the owner''s wallet made for that one video. A chat''s video lies in video_pieces too, encrypted in pieces to a public key that its sender''s wallet made for that one video. /get-video and /start-video-play hand a keeper''s video to its pod and to nobody else, a post''s video to whoever may read the post: the site''s own pod, every pod with a finished setup for a business site, and the followers for a personal site; and a chat''s video to the pods that are members of its chat at that moment. No row is ever changed. A keeper''s row is never deleted; a post''s is deleted with its post by the post''s owner (/delete-site-post), and a chat''s by its sender (/delete-video). It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN videos.video_id     IS 'The video''s id: the id of the upload that it came from (video_uploads.upload_id), 32 random bytes that the pod''s wallet made.';
+COMMENT ON COLUMN videos.anopod_id    IS 'The pod whose video it is: the pod of the upload. For a post''s video that is the pod whose site the post is on, and for a chat''s video the pod that sent it, which alone deletes it.';
+COMMENT ON COLUMN videos.keeper_id    IS 'For a video keeper, the keeper that the video is: keepers.keeper_id, which is the video''s own id. A keeper has one video at the most (the UNIQUE), and a keeper with no row here is a photo. Null for a post''s video and for a chat''s: a video is a keeper''s, a post''s or a chat''s, exactly one of the three (videos_place_check).';
+COMMENT ON COLUMN videos.post_id      IS 'For a post''s video, the post that the video stands in: site_posts.post_id. A post has one video at the most (the UNIQUE), and a post with a video has no picture. Null for a video keeper and for a chat''s video.';
+COMMENT ON COLUMN videos.chat_room_id IS 'For a chat''s video, the chat that the video was sent into: chat_rooms.chat_room_id. /get-video and /start-video-play hand the video to the pods that are members of that chat when they ask. A chat can have many videos, and no column says which message of the chat names a video: the message is ciphertext that this server cannot read. Null for a video keeper and for a post''s video.';
+COMMENT ON COLUMN videos.file_name    IS 'For a video keeper, the name of the video''s file, the same in both buckets: the pod''s id, a slash, the video''s id, a hyphen, 8 random bytes that this server makes at each try, all in hex, and the word video. The random bytes keep a second try from writing over a file at Google, where this server''s key can only add. The keeper''s own file, with the still picture in three sizes, is another file (keepers.file_name). Null for a post''s video and for a chat''s, whose pieces are rows of video_pieces (videos_file_check).';
+COMMENT ON COLUMN videos.bytes        IS 'How many bytes the converted video has, not encrypted: what a player is told as the video''s length. An encrypted video is longer as it is stored: by its head, 1,601 bytes, and by 16 bytes for each piece.';
+COMMENT ON COLUMN videos.piece_bytes  IS 'How many bytes of the video one piece holds, every piece but the last: 1,048,576. A piece is encrypted by itself, and a byte range of the video is read from the pieces that hold it.';
+COMMENT ON COLUMN videos.milliseconds IS 'How long the video is, in thousandths of a second, as the converting server measured the converted file.';
+COMMENT ON COLUMN videos.width        IS 'The width of the video''s picture in pixels, as a player shows it.';
+COMMENT ON COLUMN videos.height       IS 'The height of the video''s picture in pixels, as a player shows it.';
+COMMENT ON COLUMN videos.head         IS 'For an encrypted video, the first 1,601 bytes of its stored form: the public half of a key pair that was made for this one video''s key, and the ML-KEM ciphertext. A wallet that holds the private half of the key that the video was encrypted to works out the video''s key from them: the pod''s own key for a video keeper, for a personal site''s video the key pair that the owner''s wallet made for that video, and for a chat''s video the key pair that its sender''s wallet made for it. They are no secret. Null for a business site''s video, which is not encrypted.';
+COMMENT ON COLUMN videos.key_check    IS 'For an encrypted video, the check of its key: 16 bytes that only the right key makes again, the tag of an encryption of nothing under the key. /start-video-play holds a key that a wallet hands over against them before it writes a play. Nothing of the key can be worked out from them. Null with head (videos_encrypted_check).';
+COMMENT ON COLUMN videos.still        IS 'For a post''s video and for a chat''s, its still picture: the one picture that stands for the video where it is not playing, a JPEG with its longer side at 720 pixels at the most, taken from the video''s first second and drawn again by the redraw server when the image scanner is on. For a business site''s video the JPEG''s own bytes. For a personal site''s video and for a chat''s the JPEG encrypted under the video''s key, 16 bytes longer (src/crypto/video-pieces.js). /get-video hands it out. Null for a video keeper, whose still picture is the keeper''s three sizes (videos_has_still_check). Not compressed (STORAGE EXTERNAL): a JPEG and a ciphertext do not get smaller.';
+COMMENT ON COLUMN videos.created_at   IS 'When the video was saved: when its row was written, by this server''s clock. Set by default, never changed. A pod saves VIDEO_KEEPERS_PER_DAY video keepers in any 24 hours, counted from here.';
+
+CREATE TABLE IF NOT EXISTS video_pieces (
+  video_id BYTEA   NOT NULL CHECK (octet_length(video_id) = 32),
+  number   INTEGER NOT NULL CHECK (number >= 0),
+  piece    BYTEA   STORAGE EXTERNAL NOT NULL CHECK (octet_length(piece) BETWEEN 1 AND 1048592),
+  PRIMARY KEY (video_id, number)
+);
+
+COMMENT ON TABLE  video_pieces          IS 'The pieces of the videos of posts and of chats, one row per piece: a post''s video and a chat''s lie here, where a video keeper''s lies in the keepers'' two buckets. Written by the timer of the videos, in the transaction that writes the video''s row of videos, and for a post''s video the post. GET /video-play reads the two pieces at the most that hold the first bytes of the range that a player asks for. A post''s are deleted with the post by the post''s owner (/delete-site-post); when a moderator takes a post down the rows stay, and no route hands them out. A chat''s are deleted by the video''s sender (/delete-video). It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN video_pieces.video_id IS 'The video that the piece is of: videos.video_id.';
+COMMENT ON COLUMN video_pieces.number   IS 'The piece''s number in its video, counted from 0: the piece holds the video''s bytes from number times 1,048,576 on.';
+COMMENT ON COLUMN video_pieces.piece    IS 'The piece: 1,048,576 bytes of the converted video, and in the last piece what is left of it. For a business site''s video the video''s own bytes. For a personal site''s video and for a chat''s the piece''s ciphertext under the video''s key and its tag, 16 bytes more. Not compressed (STORAGE EXTERNAL).';
+
+CREATE UNLOGGED TABLE IF NOT EXISTS video_plays (
+  play_id    BYTEA       PRIMARY KEY CHECK (octet_length(play_id) = 32),
+  video_id   BYTEA       NOT NULL CHECK (octet_length(video_id) = 32),
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  video_key  BYTEA,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  used_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- No samples of the key: the block's head says why.
+ALTER TABLE video_plays
+  ALTER COLUMN video_key SET STATISTICS 0;
+
+COMMENT ON TABLE  video_plays            IS 'The plays that are under way, one row per play: a member watches a video, and this server sends it, decrypting it as it sends it when the video is encrypted. Written by /start-video-play, which ends the pod''s other plays first, so that a pod has one. GET /video-play reads the row at every request of the member''s player, which names the play in a header. Deleted by /end-video-play, and by the timer of the videos five minutes after the play''s last request and thirty minutes after its start, whichever comes first; the plays of a post''s video are deleted with the post by the post''s owner, and the plays of a chat''s video with the video by its sender. UNLOGGED: on the leading database server alone, in no backup, and empty after a crash (the block''s head says more). Handed to nobody. It has no index by a statement of its own, no trigger and no updated_at. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN video_plays.play_id    IS 'The play''s address: 32 random bytes that this server makes for the play and hands to the wallet that started it. A request that names them is sent the video, with no other check: the player that is built into a browser can send no signature.';
+COMMENT ON COLUMN video_plays.video_id   IS 'The video that is played: videos.video_id.';
+COMMENT ON COLUMN video_plays.anopod_id  IS 'The pod whose wallet started the play: the session that sent /start-video-play. Only that pod ends the play with /end-video-play.';
+COMMENT ON COLUMN video_plays.video_key  IS 'For an encrypted video, the key of the one video, 32 bytes, as the wallet handed it over for this play. It decrypts that video and nothing else. Null for a business site''s video, which is not encrypted. It has no check, so that PostgreSQL never writes it into its own log, and no statistics (SET STATISTICS 0).';
+COMMENT ON COLUMN video_plays.started_at IS 'When the play was started, by this server''s clock. A play ends thirty minutes after it at the latest.';
+COMMENT ON COLUMN video_plays.used_at    IS 'When the play was last used, by this server''s clock: when it was started, or a request of the player since, written no more often than every 30 seconds. A play ends five minutes after it.';

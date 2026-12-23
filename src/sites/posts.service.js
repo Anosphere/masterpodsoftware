@@ -7,6 +7,7 @@ import { decodeId, randomId, toHex } from '../util/ids.js';
 import { decodeBase64, decodeImage, imageSize, pictureProblem } from '../util/images.js';
 import { isObject } from '../util/is-object.js';
 import { ok, refuse } from '../util/result.js';
+import { deletePostVideo } from '../videos/videos.queries.js';
 import { changeCounts, deletePostComments, findStandingPostSite } from './feedback.queries.js';
 import { isFollower, lockPersonalSite } from './personal.queries.js';
 import {
@@ -43,6 +44,13 @@ import { BAD_SHAPE, integerOption, isSiteText, ownBusiness, ownPersonalSite, sit
  * key and stores that; the plain picture is gone when the request ends.
  * And its posts are handed to the owner and to the site's followers
  * alone. A personal site needs no license.
+ *
+ * A post can have one video in the place of its pictures. Such a post
+ * is not written here: the wallet sends the video's file and the post's
+ * text to the routes of the videos, and the timer of the videos writes
+ * the post when the video has been converted and checked
+ * (src/videos/). The routes here list it, change its text and delete it
+ * as they do any post.
  */
 
 /** A post's text is at most this many characters. The post of a live stream keeps the same limit (src/live/live.service.js). */
@@ -308,7 +316,8 @@ export function decodeSealed(value) {
  * a new text for a post of the caller's own site. Only a business pod
  * whose license is paid, and only a post that stands. The pictures stay
  * as they are; a post with no picture keeps a text, unless it is the
- * post of a live stream, which can have neither. For a personal anoPod
+ * post of a live stream, which can have neither, or has a video. For a
+ * personal anoPod
  * the body is { postId, sealed }, the new text's ciphertext (spec section
  * 43): the same, with no license asked.
  */
@@ -322,7 +331,7 @@ export async function edit(anopod, body) {
   if (!isSiteText(body.body, BODY_MAX_CHARS)) return refuse(400, 'invalid body');
   const post = await findStandingPost(postId, anopod.anopodId);
   if (post === null) return refuse(404, 'post not found');
-  if (body.body.trim() === '' && post.pictures === 0 && !post.live) return refuse(400, 'empty post');
+  if (body.body.trim() === '' && post.pictures === 0 && !post.live && !post.video) return refuse(400, 'empty post');
 
   const editedAt = await withTransaction((client) => updatePostBody(client, postId, anopod.anopodId, body.body));
   if (editedAt === null) return refuse(404, 'post not found');
@@ -340,7 +349,7 @@ async function editPersonal(anopod, body) {
   if (sealed === null) return refuse(400, 'invalid sealed');
   const post = await findStandingPost(postId, anopod.anopodId);
   if (post === null) return refuse(404, 'post not found');
-  if (sealed.length === SEALED_EMPTY_BYTES && post.pictures === 0 && !post.live) return refuse(400, 'empty post');
+  if (sealed.length === SEALED_EMPTY_BYTES && post.pictures === 0 && !post.live && !post.video) return refuse(400, 'empty post');
 
   const editedAt = await withTransaction((client) => updatePostSealed(client, postId, anopod.anopodId, sealed));
   if (editedAt === null) return refuse(404, 'post not found');
@@ -350,7 +359,9 @@ async function editPersonal(anopod, body) {
 /**
  * POST /delete-site-post (setup). Body { postId }: a post of the caller's
  * own site. From then on no route hands the post out, and its pictures
- * are deleted from the table in the same transaction. A business pod
+ * are deleted from the table in the same transaction, and so are the
+ * rows of its video when it has one: the video's row, its pieces and the
+ * plays of it that are under way. A business pod
  * whose license is not paid can still delete: it takes something away and
  * writes nothing new. For a post of a personal site (spec section 43) the
  * ciphertext of its text is deleted with the pictures, and since spec
@@ -390,6 +401,7 @@ export async function remove(anopod, body) {
     const removed = await removePost(client, postId, anopod.anopodId, anopod.anopodId);
     if (removed !== null) {
       await deletePostPictures(client, postId);
+      await deletePostVideo(client, postId);
       if (!anopod.business) {
         await deletePostText(client, postId);
         await deletePostComments(client, postId);

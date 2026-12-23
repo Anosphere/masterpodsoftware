@@ -68,6 +68,29 @@ const IV_BYTES = 12;
  * of the curve, an ML-KEM half of another length.
  */
 export function encryptToAnopodKey(recipient, plaintext, label, aad) {
+  const { head, key } = freshKeyTo(recipient, label);
+  const iv = randomBytes(IV_BYTES);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(aad);
+  const sealed = Buffer.concat([cipher.update(plaintext), cipher.final(), cipher.getAuthTag()]);
+  return Buffer.concat([head, iv, sealed]);
+}
+
+/**
+ * A fresh key for one encryption to `recipient`, { p256, mlkem } as raw
+ * Buffers, made with `label`: { head, key }. `key` is the 32 bytes that
+ * the encryption goes under. `head` is what a wallet that holds the
+ * private half works the same key out from: the public half of a pair
+ * that is made for this one key, compressed (33 bytes), and the ML-KEM
+ * ciphertext (1568), 1,601 bytes together, which stand first in the wire
+ * form. Every call makes a fresh pair and a fresh encapsulation. The
+ * caller lets the key go when its encryption is done. encryptToAnopodKey
+ * makes one key for each plaintext with it; a video, whose pieces are
+ * each encrypted by themselves, has one key for all of its pieces
+ * (video-pieces.js). Throws when a half of the recipient's key is not a
+ * key of its kind.
+ */
+export function freshKeyTo(recipient, label) {
   if (recipient.mlkem.length !== ML_KEM_1024_PUBLIC_BYTES) {
     throw new TypeError("the ML-KEM-1024 half of an anoPod's key is 1568 bytes");
   }
@@ -79,9 +102,5 @@ export function encryptToAnopodKey(recipient, plaintext, label, aad) {
   const ss1 = ephemeral.computeSecret(recipient.p256);
   const { sharedKey: ss2, ciphertext } = encapsulate(mlkem);
   const key = Buffer.from(hkdfSync('sha256', Buffer.concat([ss1, ss2]), Buffer.alloc(0), label, 32));
-  const iv = randomBytes(IV_BYTES);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
-  cipher.setAAD(aad);
-  const sealed = Buffer.concat([cipher.update(plaintext), cipher.final(), cipher.getAuthTag()]);
-  return Buffer.concat([ephemeralPublic, ciphertext, iv, sealed]);
+  return { head: Buffer.concat([ephemeralPublic, ciphertext]), key };
 }

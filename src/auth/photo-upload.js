@@ -24,6 +24,14 @@ import { BAD_SHAPE } from './signed-request.js';
  * of the session middleware there. A request whose body is not a form
  * upload passes through it untouched.
  *
+ * A third route takes a form upload whose file is no photo:
+ * /add-video-part, which brings one part of the file of a video
+ * (src/videos/), in a part of the name `part`, VIDEO_PART_BYTES bytes at
+ * the most. takeVideoPart stands in front of the session middleware
+ * there and does for that part what takePhotoUpload does for a photo;
+ * the route holds the part against the number of bytes and the SHA-256
+ * that its signed request names.
+ *
  * The body is read by the package multer, which is Express's own for
  * form uploads. When the part `photo` begins, the eight checks of a
  * signed request run on what the part `request` held
@@ -37,15 +45,19 @@ import { BAD_SHAPE } from './signed-request.js';
  * kept.
  */
 
-/** The names of the two parts. */
+/** The names of the parts: the signed request, and the file, which is a photo or one part of a video's file. */
 const REQUEST_PART = 'request';
 const PHOTO_PART = 'photo';
+const VIDEO_PART = 'part';
 
 /** The most bytes of the part `request`: a megabyte, as the limit of a body as JSON allows for everything that is no picture (src/app.js). */
 const REQUEST_MAX_BYTES = 1024 * 1024;
 
 /** What is answered for a photo of more bytes than MAX_PHOTO_BYTES, and by a route for a photo whose own header names more pixels than a photo may have. */
 export const PHOTO_TOO_LARGE = 'photo too large';
+
+/** What is answered for a part of a video's file of more bytes than VIDEO_PART_BYTES. */
+export const PART_TOO_LARGE = 'part too large';
 
 /** The signed request out of the part `request`, as it was parsed; undefined when no such part came before, or when it holds no JSON. */
 function signedOf(parts) {
@@ -60,7 +72,8 @@ function signedOf(parts) {
 
 /**
  * multer, set for the two parts: one field, one file under the name
- * `photo`, the file held in memory. Its hook runs when the file's part
+ * `fileName`, of `maxBytes` bytes at the most, the file held in memory.
+ * Its hook runs when the file's part
  * begins, with the fields that came before it in req.body: the eight
  * checks run there, what they gave is put on the request as
  * `req.sessionChecked`, and the file is read only when they passed. A
@@ -68,22 +81,24 @@ function signedOf(parts) {
  * it do, is put on the request as `req.sessionThrew`, and the file is
  * skipped.
  */
-const readParts = multer({
-  storage: multer.memoryStorage(),
-  limits: { fields: 1, files: 1, parts: 2, fieldSize: REQUEST_MAX_BYTES, fileSize: env.maxPhotoBytes },
-  fileFilter(req, file, keep) {
-    checkSession(signedOf(req.body), req.baseUrl + req.path).then(
-      (checked) => {
-        req.sessionChecked = checked;
-        keep(null, checked.refusal === undefined);
-      },
-      (err) => {
-        req.sessionThrew = err;
-        keep(null, false);
-      },
-    );
-  },
-}).single(PHOTO_PART);
+function partsReader(fileName, maxBytes) {
+  return multer({
+    storage: multer.memoryStorage(),
+    limits: { fields: 1, files: 1, parts: 2, fieldSize: REQUEST_MAX_BYTES, fileSize: maxBytes },
+    fileFilter(req, file, keep) {
+      checkSession(signedOf(req.body), req.baseUrl + req.path).then(
+        (checked) => {
+          req.sessionChecked = checked;
+          keep(null, checked.refusal === undefined);
+        },
+        (err) => {
+          req.sessionThrew = err;
+          keep(null, false);
+        },
+      );
+    },
+  }).single(fileName);
+}
 
 /**
  * The middleware in front of requireSession on a route that takes a form
@@ -111,19 +126,36 @@ const readParts = multer({
  * error too, at a moment at which Node.js has not yet marked the answer
  * as closed, so the request's own connection is what is looked at. No
  * request is answered a second time.
+ *
+ * takeUpload makes such a middleware: `readParts` is multer as set for
+ * the file's part, `tooLarge` what is answered for a file of too many
+ * bytes, and `into` the name under which the file's bytes are put on the
+ * request.
  */
-export function takePhotoUpload(req, res, next) {
-  if (!req.is('multipart/form-data')) return next();
-  readParts(req, res, (err) => {
-    if (req.sessionThrew !== undefined) return next(req.sessionThrew);
-    if (err) {
-      if (res.headersSent || req.socket?.destroyed) return undefined;
-      return answer(res, err.code === 'LIMIT_FILE_SIZE' ? refuse(413, PHOTO_TOO_LARGE) : refuse(400, BAD_SHAPE));
-    }
-    req.formUpload = true;
-    req.photo = req.file === undefined ? null : req.file.buffer;
-    req.body = signedOf(req.body);
-    return next();
-  });
-  return undefined;
+function takeUpload(readParts, tooLarge, into) {
+  return function takeFormUpload(req, res, next) {
+    if (!req.is('multipart/form-data')) return next();
+    readParts(req, res, (err) => {
+      if (req.sessionThrew !== undefined) return next(req.sessionThrew);
+      if (err) {
+        if (res.headersSent || req.socket?.destroyed) return undefined;
+        return answer(res, err.code === 'LIMIT_FILE_SIZE' ? refuse(413, tooLarge) : refuse(400, BAD_SHAPE));
+      }
+      req.formUpload = true;
+      req[into] = req.file === undefined ? null : req.file.buffer;
+      req.body = signedOf(req.body);
+      return next();
+    });
+    return undefined;
+  };
 }
+
+export const takePhotoUpload = takeUpload(partsReader(PHOTO_PART, env.maxPhotoBytes), PHOTO_TOO_LARGE, 'photo');
+
+/**
+ * The same middleware for one part of a video's file: the part's bytes
+ * are `req.videoPart`, null when no such part came and when the request
+ * failed its checks, and a part of more than VIDEO_PART_BYTES bytes is
+ * answered 413 part too large.
+ */
+export const takeVideoPart = takeUpload(partsReader(VIDEO_PART, env.videos.partBytes), PART_TOO_LARGE, 'videoPart');

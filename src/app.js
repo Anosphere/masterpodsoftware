@@ -29,6 +29,7 @@ import { passkeysRouter } from './passkeys/passkeys.router.js';
 import { recoveryRouter } from './recovery/recovery.router.js';
 import { securityRouter } from './security/security.router.js';
 import { stickersRouter } from './stickers/stickers.router.js';
+import { videosRouter } from './videos/videos.router.js';
 import { vouchingRouter } from './vouching/vouching.router.js';
 import { walletMemoryRouter } from './wallet-memory/wallet-memory.router.js';
 
@@ -79,6 +80,7 @@ export function createApp() {
   app.use(walletMemoryRouter); // owns the six wallet memory routes, /add-noted-transaction to /set-wallet-settings
   app.use(joyRouter); // owns Joy's three routes, /ask-joy, /get-joy-memory and /set-joy-memory
   app.use(keepersRouter); // owns the five routes of the keepers, /list-keeper-tags, /add-keeper, /list-keepers, /get-keeper and /search-keepers
+  app.use(videosRouter); // owns the seven routes of the videos, /start-video-upload, /add-video-part, /get-video, /start-video-play, /end-video-play, /delete-video and GET /video-play
   app.use(anotoolsRouter); // owns the twenty-two routes of the anoTools, /list-anotools, /get-anotool, /press-anotool-button, /get-anotool-photos, /get-anotool-photo-heads, /delete-anotool, /get-anotool-document, /download-anotool-document, /delete-anotool-document, /get-anotool-pictures, /save-anotool-typed, /ask-tool-maker, /get-tool-maker-message, /stop-tool-maker, /get-anotool-draft, /keep-anotool, /invite-to-anocloudtool, /withdraw-anocloudtool-invite, /answer-anocloudtool-invite, /list-anocloudtool-people, /leave-anocloudtool and /remove-from-anocloudtool
   app.use(recoveryRouter); // owns /open-recovery-case, /unlock-recovery-pod, /get-recovery-pod
   app.use(attestingRouter); // owns the fourteen attestor routes, /list-attestors to /dismiss-attestor-case, and the person's /list-my-cases, /get-my-case, /share-lookup-id, /add-dispute-evidence

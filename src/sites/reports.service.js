@@ -115,8 +115,9 @@ export async function close(anopod, body) {
 
 /**
  * POST /take-down-site-post (moderator). Body { postId }. The post is
- * removed: from then on no route hands it or its pictures out, but for
- * the owner's own list, which shows it marked as taken down. The business
+ * removed: from then on no route hands it, its pictures or its video
+ * out, but for the owner's own list, which shows it marked as taken
+ * down. The rows of its pictures and of its video stay in their tables. The business
  * is notified. 404 when no such post stands, and since spec section 43
  * for a post of a personal site too: no moderator takes one down. When
  * the post is the post of a running live stream, the live stream ends

@@ -1,6 +1,7 @@
 import { findBusinessPod } from '../business/business-pods.queries.js';
 import { withTransaction } from '../db/transaction.js';
 import { findPayAccount, listPayButtons } from '../site-payments/site-payments.queries.js';
+import { postVideoLimits } from '../videos/videos.service.js';
 import { decodeId, toHex } from '../util/ids.js';
 import { isObject } from '../util/is-object.js';
 import { ok, refuse } from '../util/result.js';
@@ -180,6 +181,11 @@ export async function list(anopod, body) {
  * amount }. A payer's wallet builds its transfer to `payTo`. While
  * nobody can pay on the site, `payTo` is null and `payButtons` is empty:
  * the business has picked no account, or its license is not paid.
+ *
+ * The caller's own site, of either kind, has one value more, `video`:
+ * what the site's page needs to add a video to a post
+ * (src/videos/videos.service.js postVideoLimits), or null while videos
+ * are off. Nobody else's site has it.
  */
 export async function get(anopod, body) {
   if (!isObject(body) || typeof body.anopodId !== 'string') return refuse(400, BAD_SHAPE);
@@ -189,11 +195,16 @@ export async function get(anopod, body) {
   if (business !== null) {
     const payTo = business.active ? await findPayAccount(siteId) : null;
     const payButtons = payTo === null ? [] : await listPayButtons(siteId);
-    return ok(200, { site: { ...business, payTo: toHex(payTo), payButtons } });
+    return ok(200, { site: { ...business, payTo: toHex(payTo), payButtons, ...(await ownVideo(siteId, anopod)) } });
   }
   const site = await findPersonalSiteFor(siteId, anopod.anopodId);
   if (site === null) return refuse(404, 'site not found');
-  return ok(200, { site });
+  return ok(200, { site: { ...site, ...(await ownVideo(siteId, anopod)) } });
+}
+
+/** `video` for the caller's own site, and nothing for anybody else's: what /get-site adds to a site for its owner. */
+async function ownVideo(siteId, anopod) {
+  return siteId.equals(anopod.anopodId) ? { video: await postVideoLimits(anopod.anopodId) } : {};
 }
 
 /**
