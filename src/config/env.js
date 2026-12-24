@@ -735,8 +735,8 @@ export const env = Object.freeze({
   // LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET set, calls are
   // on: the media server's address, and the pair with which this server
   // signs access tokens. None of the three set: calls are off, and the
-  // two routes answer 503. CALL_MAX_PEOPLE is how many people one call
-  // takes, 50 unless it names another number.
+  // routes of the calls answer 503. CALL_MAX_PEOPLE is how many people
+  // one call takes, 50 unless it names another number.
   calls: readCalls(),
 
   // The live streams of the sites (src/live/). They have no address and

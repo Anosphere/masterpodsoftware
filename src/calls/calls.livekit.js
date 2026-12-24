@@ -9,12 +9,18 @@ import { toHex } from '../util/ids.js';
  * room", which has nothing to do with a chat room: this server names a
  * LiveKit room by the call's id and never by the chat.
  *
- * Two requests of LiveKit's room service are sent for the calls, each a
+ * Two requests of LiveKit's room service are sent for every call, each a
  * plain HTTP request with a JSON body: CreateRoom when a call starts, and
  * ListRooms when somebody joins a call and at each tick of the calls'
  * timer (calls.timer.js). No package is used for them or for the tokens:
  * a token is a JSON Web Token signed with HMAC-SHA-256, which node:crypto
  * makes.
+ *
+ * The person in charge of a call, who is the person who started it, has
+ * three requests more sent (calls.service.js): RemoveParticipant, which
+ * puts one person out of the call; GetParticipant and MutePublishedTrack,
+ * which turn one person's microphone off; and DeleteRoom, which closes
+ * the call and so ends it for everybody in it.
  *
  * A live stream of a site (src/live/) is a room too, named by the live
  * stream's id, in which one person sends and everybody else only
@@ -60,6 +66,12 @@ export const LIVE_MARK = 'live';
 /** What `ask` resolves with when LiveKit answered that the room, or the person in it, is not there. */
 const NOT_THERE = Symbol('not there');
 
+/** What a person in a call and the streamer of a live stream may send, in LiveKit's own words for it: the camera's picture, the microphone's sound, a shared screen and the sound of a shared screen. */
+const PUBLISH_SOURCES = Object.freeze(['camera', 'microphone', 'screen_share', 'screen_share_audio']);
+
+/** LiveKit's word for the microphone's sound in the list of what a person sends (GetParticipant). */
+const MICROPHONE = 'MICROPHONE';
+
 const base64url = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 /** A JSON Web Token over `claims`, valid for `seconds` from now, signed with LIVEKIT_API_SECRET. LIVEKIT_API_KEY is its issuer. */
@@ -84,8 +96,9 @@ export function whetherCallsAreOn() {
  * The access token with which the pod `anopodId` joins the call `callId`
  * (two Buffers). It names the call by the call's own id and the person by
  * the pod's id, and nothing else of either: no chat, no username. With it
- * the person can join that one call, send their camera's picture and their
- * microphone's sound, and receive the others'.
+ * the person can join that one call, send their camera's picture, their
+ * microphone's sound, a shared screen and that screen's sound, and receive
+ * the others'. LiveKit refuses anything else that the person hands it.
  */
 export function accessToken(callId, anopodId) {
   return sign(
@@ -97,7 +110,7 @@ export function accessToken(callId, anopodId) {
         canPublish: true,
         canSubscribe: true,
         canPublishData: false,
-        canPublishSources: ['camera', 'microphone'],
+        canPublishSources: PUBLISH_SOURCES,
       },
     },
     ACCESS_TOKEN_SECONDS,
@@ -108,8 +121,8 @@ export function accessToken(callId, anopodId) {
  * The access token with which the streamer of the live stream
  * `liveStreamId` enters its room (two Buffers). The streamer is in the
  * room under the site's own pod id, `anopodId`. With the token the
- * streamer can send the camera's picture and the microphone's sound, and
- * receives nothing.
+ * streamer can send the camera's picture, the microphone's sound, a
+ * shared screen and that screen's sound, and receives nothing.
  */
 export function streamerToken(liveStreamId, anopodId) {
   return sign(
@@ -121,7 +134,7 @@ export function streamerToken(liveStreamId, anopodId) {
         canPublish: true,
         canSubscribe: false,
         canPublishData: false,
-        canPublishSources: ['camera', 'microphone'],
+        canPublishSources: PUBLISH_SOURCES,
       },
     },
     ACCESS_TOKEN_SECONDS,
@@ -210,13 +223,61 @@ export async function createLiveRoom(liveStreamId, maxPeople) {
 }
 
 /**
- * Has LiveKit close the room `roomId` (a Buffer): everybody in it is put
- * out, and each of their wallets is told that the room was deleted. True
- * when LiveKit closed it, and when LiveKit did not have it. False when
- * LiveKit gave no answer: the room may still be there.
+ * Has LiveKit close the room `roomId` (a Buffer), a live stream's or a
+ * call's: everybody in it is put out, and each of their wallets is told
+ * that the room was deleted. True when LiveKit closed it, and when
+ * LiveKit did not have it. False when LiveKit gave no answer: the room
+ * may still be there.
  */
 export async function deleteRoom(roomId) {
   return (await ask('DeleteRoom', { room: toHex(roomId) }, { roomCreate: true }, true)) !== null;
+}
+
+/**
+ * Has LiveKit put the person `identity` (a Buffer, a pod's id) out of the
+ * call `callId` (a Buffer): LiveKit ends that person's connection and
+ * tells their wallet that the person was removed. True when LiveKit put
+ * the person out, and when LiveKit says that the person is not in the
+ * call. False when LiveKit gave no answer: the person may still be there.
+ * LiveKit takes the access token that the person's wallet holds for some
+ * minutes more, so what keeps the person out is this server's own
+ * refusal of a new one (chat_room_call_removals). The token of this
+ * request is good for that one room.
+ */
+export async function removePerson(callId, identity) {
+  const room = toHex(callId);
+  return (await ask('RemoveParticipant', { room, identity: toHex(identity) }, { roomAdmin: true, room }, true)) !== null;
+}
+
+/**
+ * Has LiveKit turn off the microphone of the person `identity` (a
+ * Buffer, a pod's id) in the call `callId` (a Buffer): the person's
+ * wallet is told, and nobody in the call hears that microphone until the
+ * person turns it on again, which only the person can. Two requests.
+ * GetParticipant, whose answer lists what the person sends, comes
+ * first: LiveKit answers it at once also for a person who is not in the
+ * call, where it takes three seconds over a MutePublishedTrack for such
+ * a person and then answers as if it could not be reached. Then
+ * MutePublishedTrack, for the microphone's sound by its id in that list.
+ *
+ * Resolves with 'off' when LiveKit's answer says that the microphone is
+ * off; with 'not there' when the person is not in the call, and when the
+ * person hands LiveKit no microphone's sound, also when that ended
+ * between the two requests; and with null when LiveKit gave no answer to
+ * one of the two. The tokens are good for that one room.
+ */
+export async function turnOffMicrophone(callId, identity) {
+  const room = toHex(callId);
+  const person = toHex(identity);
+  const grant = { roomAdmin: true, room };
+  const found = await ask('GetParticipant', { room, identity: person }, grant, true);
+  if (found === null) return null;
+  if (found === NOT_THERE) return 'not there';
+  const microphone = Array.isArray(found.tracks) ? found.tracks.find((track) => track?.source === MICROPHONE && typeof track.sid === 'string') : undefined;
+  if (microphone === undefined) return 'not there';
+  const turned = await ask('MutePublishedTrack', { room, identity: person, track_sid: microphone.sid, muted: true }, grant);
+  if (turned === null) return null;
+  return turned.track?.muted === true ? 'off' : 'not there';
 }
 
 /**
