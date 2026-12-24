@@ -73,7 +73,7 @@ export function createApp() {
   app.use(securityRouter); // owns /add-to-security-bucket-one, /add-to-security-bucket-two, /list-security-records
   app.use(chatRouter); // owns the nineteen chat routes, /create-chat-room to /get-chat-public-keys
   app.use(helpRouter); // owns the seven routes of the help requests, /request-help to /end-help-chat
-  app.use(callsRouter); // owns the two routes of the calls, /start-chat-call and /join-chat-call
+  app.use(callsRouter); // owns the five routes of the calls: /start-chat-call and /join-chat-call, and /remove-chat-call-person, /mute-chat-call-person and /end-chat-call of the person in charge of a call
   app.use(liveRouter); // owns the four routes of the live streams of the sites, /start-live-stream, /announce-live-stream, /watch-live-stream and /end-live-stream
   app.use(stickersRouter); // owns /list-stickers and GET /sticker-picture/:set/:number
   app.use(marketplaceRouter); // owns /create-listing, /close-listing, /list-listings, /get-listing

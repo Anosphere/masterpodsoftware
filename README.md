@@ -26,6 +26,7 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | Which moderators have a help invite to a help chat, and the room key wrapped for each | the names in the clear, the key as ciphertext that the server cannot open | each moderator is told of its own invite alone, and takes its key when it joins |
 | A video call in a chat: in which chat it runs or ran, who started it, when it started and when it ended | in the clear, and an ended one for good | the running one to the members of the chat. No picture and no sound of a call reaches this server: the wallets send them to the media server, a machine of its own that runs LiveKit, the open-source program that passes them on between the people in a call. This server writes no row for a person who joins |
 | A pod's access token for a video call: the call's id and the pod's id, signed with the media server's secret | made at each start and each join, and stored nowhere | the pod itself, which shows it to the media server. The media server so learns which pods are in which call, and never which chat a call belongs to |
+| Who was taken out of a running video call by the person who started it: the call's id and the pod's id | in the clear, until the call ends: its rows are then deleted | nobody. The media server is asked to put that pod out of the call, and this server refuses it that call from then on |
 | A live stream of a site: which site is or was live, its post, when it started and ended and how it ended, how many were watching at the timer's last run, and after the end how many different members watched | in the clear, and an ended one for good | with its post: to every pod that has finished its setup for a business's site, to the owner and the followers for a personal site. No picture and no sound of a live stream reaches this server, and nothing of one is recorded |
 | Who watches a running live stream: one row for each member, with the pod's id and a made-up id | in the clear, until the live stream ends: its rows are then counted and deleted | nobody. The media server and the wallets in a live stream are told the made-up id and the site's pod id, and never a viewer's pod id |
 | A pod's access token for a live stream: the live stream's id and, for the streamer, the site's pod id or, for a viewer, the made-up id, signed with the media server's secret | made at each start and each time a live picture starts, and stored nowhere | the pod itself, which shows it to the media server |
@@ -384,6 +385,9 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | --- | --- | --- |
 | `/start-chat-call` | setup | A member of a chat with one person or of a group chat starts a video call there or joins the running one: the call, the media server's address, an access token. |
 | `/join-chat-call` | setup | A member of the chat joins the call that is running in it; refused when the media server no longer has the call, and when the call is full. |
+| `/remove-chat-call-person` | setup | The person who started a running call takes another person out of it; that person cannot join that call again. |
+| `/mute-chat-call-person` | setup | The person who started a running call turns another person's microphone off; that person can turn it on again. |
+| `/end-chat-call` | setup | The person who started a running call ends it for everybody: the media server closes it, and its end is written. |
 
 ### live/
 
@@ -619,6 +623,7 @@ The anoStore: tools that approved makers made, each one folder of files that `np
 | `help_requests` | one help request of a member to the moderators: who asked, where it stands, who started and ended its chat; never deleted. |
 | `help_invites` | one moderator's help invite to one help chat: the room key wrapped for it, until it joins, the chat ends or it is revoked. |
 | `chat_room_calls` | one video call in a chat: the chat, who started it, when it started and when it ended; never deleted. |
+| `chat_room_call_removals` | one person who was taken out of a running video call; deleted when the call ends. |
 | `site_live_streams` | one live stream of a site: the site, its post, when it started and ended, how many were watching and how many watched; never deleted. |
 | `site_live_stream_viewers` | one member who watches a running live stream, with a made-up id; deleted when the live stream ends. |
 | `sticker_sets` | one set of stickers, with its place in the row of sets. |
@@ -853,7 +858,7 @@ src/
   security/        the two security buckets
   chat/            rooms, invites, join requests, messages, a room's picture, and which trade belongs to which marketplace chat
   help/            the help requests: a member asks the moderators for help; their list, the start, the join and the end of a help chat, and the timer that deletes an ended one
-  calls/           video calls in chats: the start and the join of a call, the requests to the media server, the access tokens, and the timer that writes a call's end
+  calls/           video calls in chats: the start and the join of a call, what the person who started a call can do in it, the requests to the media server, the access tokens, and the timer that writes a call's end
   live/            live streams of the sites: going live in two requests, watching, the ends, and what the calls' timer does for a running live stream
   pictures/        the image scanner: the call to the redraw server and the call to the AI server; and the checks of a photo's file
   stickers/        the stickers: the list, a picture, and the rules of a set's name and of a sticker's number

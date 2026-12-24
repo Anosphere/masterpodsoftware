@@ -10,9 +10,11 @@ import { toHex } from '../util/ids.js';
  * after listen and stopped in its shutdown. With calls off it is not
  * started.
  *
- * It is how this server finds out that a call has ended. A call is over
- * for its people when the last of them has left it, and LiveKit closes it
- * some seconds later. A tick reads the calls whose end is not written
+ * It is how this server finds out that a call has ended by itself. A
+ * call is over for its people when the last of them has left it, and
+ * LiveKit closes it some seconds later; a call that the person in charge
+ * of it ended for everybody has its end written by that request
+ * (calls.service.js). A tick reads the calls whose end is not written
  * yet. When there are none, it sends nothing. Otherwise it asks LiveKit,
  * in one request, which of them LiveKit still has, and writes the end of
  * each call that LiveKit no longer has, each in a transaction of its own

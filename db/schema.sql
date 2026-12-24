@@ -2074,7 +2074,7 @@ COMMENT ON COLUMN notifications.seq IS 'The notification''s running number (spec
 
 CREATE TABLE IF NOT EXISTS joy_files (
   file_name  TEXT        PRIMARY KEY CHECK (file_name ~ '^[a-z0-9-]{1,32}$'),
-  content    TEXT        NOT NULL CHECK (octet_length(content) BETWEEN 1 AND 150000),
+  content    TEXT        NOT NULL CHECK (octet_length(content) BETWEEN 1 AND 300000),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -2087,7 +2087,7 @@ CREATE OR REPLACE TRIGGER joy_files_set_updated_at
 
 COMMENT ON TABLE  joy_files            IS 'The files that Joy reads with her tool read_file (spec section 35), one row for each file. In the clear, and the same for every member. Written by scripts/joy-files.js, which adds a file and replaces a file''s text and never takes a row out; read by the server, one row by its name, each time Joy calls the tool. No route reads or writes the table.';
 COMMENT ON COLUMN joy_files.file_name  IS 'The file''s name, which is the name that Joy calls the tool with: wallet, anosphere or anotools. Small letters, digits and hyphens, at most 32 characters. Which names there are is a list of the code (src/joy/joy.files.js).';
-COMMENT ON COLUMN joy_files.content    IS 'The whole file, as text: 1 to 150,000 bytes of UTF-8. It goes to the model as it stands here, whole.';
+COMMENT ON COLUMN joy_files.content    IS 'The whole file, as text: 1 to 300,000 bytes of UTF-8. It goes to the model as it stands here, whole.';
 COMMENT ON COLUMN joy_files.created_at IS 'When the file was first written. Set by default, never changed.';
 COMMENT ON COLUMN joy_files.updated_at IS 'When the file''s text last changed. Maintained by the joy_files_set_updated_at trigger. A write of the same text changes nothing.';
 
@@ -3297,10 +3297,12 @@ COMMENT ON COLUMN chat_trade_text_cut.created_at IS 'When the row was written. S
 -- keeper_tags (anopod_id, tag, keeper_id) is a pod's tags, how often each
 -- is used, and the keepers that carry a tag.
 --
--- The check of joy_files.content is widened from 100,000 to 150,000
--- bytes, for Joy's wallet file; the CREATE TABLE above carries the same
--- check for a fresh database. Idempotent: a drop-and-add of the check
--- under its one name, as the challenges check above.
+-- The check of joy_files.content is set here to the largest size that a
+-- file of Joy's may have, 300,000 bytes; the CREATE TABLE above carries
+-- the same check for a fresh database. When her wallet file outgrows the
+-- number, it is raised in both places and in FILE_MAX_BYTES of
+-- src/joy/joy.files.js. Idempotent: a drop-and-add of the check under
+-- its one name, as the challenges check above.
 --
 -- The code of before this block reads neither of the new tables and
 -- takes a file of Joy's of 100,000 bytes at the most, so it runs on a
@@ -3311,7 +3313,7 @@ COMMENT ON COLUMN chat_trade_text_cut.created_at IS 'When the row was written. S
 
 ALTER TABLE joy_files DROP CONSTRAINT IF EXISTS joy_files_content_check;
 ALTER TABLE joy_files ADD CONSTRAINT joy_files_content_check
-  CHECK (octet_length(content) BETWEEN 1 AND 150000);
+  CHECK (octet_length(content) BETWEEN 1 AND 300000);
 
 CREATE TABLE IF NOT EXISTS keepers (
   keeper_id       BYTEA            PRIMARY KEY CHECK (octet_length(keeper_id) = 32),
@@ -4477,7 +4479,8 @@ COMMENT ON COLUMN tool_maker_usage.cache_write_tokens IS 'The tokens in that Ope
 -- design is in forclaude/video-chat-plan-1.md.
 --
 -- A call is one session of video chat in a chat room: from the moment a
--- member starts it until the last person has left it. The wallets send
+-- member starts it until the last person has left it, or until the
+-- person who started it ends it for everybody. The wallets send
 -- picture and sound to the media server, which runs LiveKit, and never
 -- to this server. This server decides who may join a call, by an access
 -- token that it signs (src/calls/).
@@ -4489,7 +4492,8 @@ COMMENT ON COLUMN tool_maker_usage.cache_write_tokens IS 'The tokens in that Ope
 -- server finds that LiveKit no longer has the call: by the timer of the
 -- calls (src/calls/calls.timer.js), or by /join-chat-call or
 -- /start-chat-call when somebody asks for the call before the timer came
--- to it. A row is never deleted.
+-- to it. /end-chat-call, of the person who started the call, has
+-- LiveKit close it and writes the end then. A row is never deleted.
 --
 -- chat_room_calls_one_running allows a chat one call whose end is not
 -- written. It is an exclusion constraint: a unique index over the rows
@@ -4532,12 +4536,12 @@ CREATE TABLE IF NOT EXISTS chat_room_calls (
   CONSTRAINT chat_room_calls_one_running EXCLUDE USING btree (chat_room_id WITH =) WHERE (ended_at IS NULL)
 );
 
-COMMENT ON TABLE  chat_room_calls              IS 'The video calls of the chat rooms, one row per call: the chat, who started it, when it started and when it ended. Holds nobody who joined a call, and no picture and no sound. Written by /start-chat-call; the end by the timer of the calls or by a join. Never deleted.';
+COMMENT ON TABLE  chat_room_calls              IS 'The video calls of the chat rooms, one row per call: the chat, who started it, when it started and when it ended. Holds nobody who joined a call, and no picture and no sound. Written by /start-chat-call; the end by the timer of the calls, by a join or by /end-chat-call. Never deleted.';
 COMMENT ON COLUMN chat_room_calls.call_id      IS 'Random id, 32 raw bytes, made by this server when the call starts. LiveKit on the media server knows the call by this id alone, and the wallets derive the call''s key from the chat''s key and this id.';
 COMMENT ON COLUMN chat_room_calls.chat_room_id IS 'The chat the call is in: chat_rooms.chat_room_id of a private room that is about no listing and no attestor case and is no help chat.';
-COMMENT ON COLUMN chat_room_calls.started_by   IS 'The pod that started the call: the session that sent /start-chat-call, never a value of the request.';
+COMMENT ON COLUMN chat_room_calls.started_by   IS 'The pod that started the call: the session that sent /start-chat-call, never a value of the request. It is in charge of the call while the call runs: it alone can take a person out of it, turn another person''s microphone off and end it for everybody.';
 COMMENT ON COLUMN chat_room_calls.started_at   IS 'When the call started: when its row was written, after LiveKit had created the call. Set by default, never changed.';
-COMMENT ON COLUMN chat_room_calls.ended_at     IS 'When this server found that the media server no longer has the call, which is some seconds after the last person left it. Null while the call is running.';
+COMMENT ON COLUMN chat_room_calls.ended_at     IS 'When this server found that the media server no longer has the call, which is some seconds after the last person left it, or at once when the pod that started the call ended it for everybody. Null while the call is running.';
 
 -- ---------------------------------------------------------------------------
 -- The live streams block: the live streams of the sites, in two new tables.
@@ -5401,3 +5405,65 @@ BEGIN
 END $$;
 
 COMMENT ON COLUMN video_uploads.still_milliseconds IS 'For a video keeper whose member chose the moment of the still picture in the wallet, that moment in thousandths of a second from the video''s start, as the wallet sent it at the start: 0 to the longest video''s length and a second. This server names it to the converting server with every part, and the converting server takes the still picture there, or one of the video''s last pictures when the moment lies behind them. Null for a video keeper whose member chose none, whose still picture is taken one second into the video, and for a post''s video and a chat''s.';
+
+-- ---------------------------------------------------------------------------
+-- The block of the people who were taken out of a call: one new table,
+-- chat_room_call_removals. The design is in
+-- forclaude/call-and-live-additions-plan-1.md.
+--
+-- One person is in charge of a video call in a chat: the person who
+-- started it (chat_room_calls.started_by), for as long as that call
+-- runs. Only that person can take another person out of the call, turn
+-- another person's microphone off and end the call for everybody
+-- (src/calls/calls.service.js). The last two write nothing here.
+--
+-- chat_room_call_removals is one row for each person who was taken out
+-- of a call that is running: the call and the person's anoPod, in the
+-- clear, and when. /remove-chat-call-person writes it, before it has
+-- LiveKit put the person out, and writes no second row for a person who
+-- has one. While a pod has a row for a call, /join-chat-call and
+-- /start-chat-call refuse it that call. No route hands a row out. The
+-- rows of a call are deleted in the transaction that writes the call's
+-- end, whoever writes it: they kept those people out of that one call,
+-- and the next call in the chat is open to them. So the table holds the
+-- people who were taken out of the calls that are running, and nobody
+-- of a call that has ended.
+--
+-- What the table does not have, and why: no index by a statement of its
+-- own, no trigger and no updated_at. Each of those would make this file
+-- lock the table against writers at every update. Its one index is the
+-- primary key's, by which every read here finds its row: a pod's row
+-- for a call, and a call's rows at its end.
+--
+-- The locks. A row is written under a lock on the call's row in
+-- chat_room_calls that the write of the call's end waits for (FOR
+-- SHARE): the end, which deletes the call's rows here, comes after a
+-- row that is being written, and a call whose end is written gets no
+-- row. The transaction that takes a person out locks the call's row
+-- first and writes its row here after it, and touches no other table.
+-- The transaction that writes an end writes chat_room_calls first, then
+-- deletes here, and writes chat_rooms last, as the calls block says, and
+-- reads no table in between. So no two of them wait for each other in a
+-- ring. A run of this file locks neither table against them: it makes
+-- this table once and writes its comments, which lets writers through.
+--
+-- The code of before this block does not read the table, so it runs on
+-- a database that has the block: a person whom the new code took out is
+-- then let in by a server that still runs the code of before. The code
+-- of this block reads the table at every join of a call, and deletes
+-- from it at every end of a call, so the block goes onto a database
+-- before that code runs. Stand-alone: no foreign keys. Idempotent: IF
+-- NOT EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS chat_room_call_removals (
+  call_id    BYTEA       NOT NULL CHECK (octet_length(call_id) = 32),
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  removed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (call_id, anopod_id)
+);
+
+COMMENT ON TABLE  chat_room_call_removals            IS 'The people who were taken out of the video calls that are running, one row per call and person: written by /remove-chat-call-person, in the clear, and handed out by no route. While a pod has a row for a call, /join-chat-call and /start-chat-call refuse it that call. When a call ends, its rows are deleted in the transaction that writes the end: the table holds nobody of a call that has ended. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN chat_room_call_removals.call_id    IS 'The call: chat_room_calls.call_id of a call whose end was not written when the row was.';
+COMMENT ON COLUMN chat_room_call_removals.anopod_id  IS 'The pod that was taken out of the call: the pod that the request of the person in charge named. A pod has one row for a call, however often it is taken out (the primary key).';
+COMMENT ON COLUMN chat_room_call_removals.removed_at IS 'When the pod was first taken out of the call. Set by default, never changed.';
