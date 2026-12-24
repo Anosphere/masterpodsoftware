@@ -9,7 +9,7 @@ import { pool } from '../db/pool.js';
 
 const TAKEN_AT = `to_char(taken_at, 'YYYY-MM-DD"T"HH24:MI:SS')`;
 
-const UPLOAD = `upload_id, anopod_id, purpose, chat_room_id, file_bytes, received_bytes, state, reason, tags, ${TAKEN_AT} AS taken_at, taken_known, due_at::text AS due_at`;
+const UPLOAD = `upload_id, anopod_id, purpose, chat_room_id, file_bytes, received_bytes, state, reason, tags, ${TAKEN_AT} AS taken_at, taken_known, still_milliseconds, due_at::text AS due_at`;
 
 function uploadRow(row) {
   return {
@@ -24,6 +24,7 @@ function uploadRow(row) {
     tags: row.tags,
     takenAt: row.taken_at,
     takenKnown: row.taken_known,
+    stillMilliseconds: row.still_milliseconds,
     dueAt: row.due_at,
   };
 }
@@ -110,7 +111,9 @@ export async function endUnfinishedUploads(client, anopodId) {
 
 /**
  * Writes one upload's row, inside the caller's transaction. For a video
- * keeper `upload` has { tags, takenAt, takenKnown }. For a post's video
+ * keeper `upload` has { tags, takenAt, takenKnown, stillMilliseconds },
+ * the last one null when the member chose no moment for the still
+ * picture. For a post's video
  * it has `body`, the text of a business site's post, or `sealed`, the
  * ciphertext of a personal site's post, with `key`, { p256, mlkem }: the
  * public key that the video is encrypted to. For a chat's video it has
@@ -118,8 +121,8 @@ export async function endUnfinishedUploads(client, anopodId) {
  */
 export async function insertUpload(client, upload) {
   await client.query(
-    `INSERT INTO video_uploads (upload_id, anopod_id, purpose, file_bytes, tags, taken_at, taken_known, post_body, post_sealed, key_p256, key_mlkem, chat_room_id)
-     VALUES ($1, $2, $3, $4, $5::text[], $6::timestamp, $7, $8, $9, $10, $11, $12)`,
+    `INSERT INTO video_uploads (upload_id, anopod_id, purpose, file_bytes, tags, taken_at, taken_known, post_body, post_sealed, key_p256, key_mlkem, chat_room_id, still_milliseconds)
+     VALUES ($1, $2, $3, $4, $5::text[], $6::timestamp, $7, $8, $9, $10, $11, $12, $13)`,
     [
       upload.uploadId,
       upload.anopodId,
@@ -133,6 +136,7 @@ export async function insertUpload(client, upload) {
       upload.key?.p256 ?? null,
       upload.key?.mlkem ?? null,
       upload.chatRoomId ?? null,
+      upload.stillMilliseconds ?? null,
     ],
   );
 }

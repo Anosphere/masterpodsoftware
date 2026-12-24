@@ -46,7 +46,11 @@ import {
  *
  * For a video keeper the timer encrypts the converted video in pieces
  * to the pod's own key, writes it to the keepers' two buckets and writes
- * the keeper, whose three pictures are the video's still picture.
+ * the keeper, whose three pictures are the video's still picture. The
+ * still picture is taken one second into the video, or at the moment
+ * that the member chose in the wallet before the upload: the start of
+ * the upload names that moment, and this server names it to the
+ * converting server with every part.
  *
  * For a post's video the timer has six pictures of the video checked
  * as the pictures of a post are (src/pictures/scanner.js), writes the
@@ -104,6 +108,11 @@ export const PICTURES_OF = Object.freeze({ keeper: 1, post: 6, chat: 6 });
 
 /** How many tags a video keeper takes, as a photo keeper (keepers.service.js). */
 const TAGS_MAX = 10;
+
+/** The latest moment that a start can name for a video keeper's still picture, in thousandths of a second: the longest video's length and a second. The converting server refuses a video of that length or more as too long, so no video that it takes has a later moment. */
+function stillMax() {
+  return (env.videos.maxSeconds + 1) * 1000;
+}
 
 /**
  * How many pieces one answer to a player holds at the most. A player
@@ -229,7 +238,9 @@ function standing(upload) {
 
 /**
  * What a video keeper's start brings, checked: { tags, takenAt,
- * takenKnown }, or { result } with the refusal.
+ * takenKnown, stillMilliseconds }, or { result } with the refusal.
+ * `stillMilliseconds` is null for a start that names no moment for the
+ * still picture.
  */
 function keeperStart(anopod, body) {
   if (!keepersAreOn()) return { result: refuse(503, OFF) };
@@ -238,7 +249,9 @@ function keeperStart(anopod, body) {
   if (typeof body.takenKnown !== 'boolean') return { result: refuse(400, 'invalid takenKnown') };
   const tags = body.tags;
   if (!Array.isArray(tags) || tags.length > TAGS_MAX || !tags.every(isTag) || new Set(tags).size !== tags.length) return { result: refuse(400, 'invalid tags') };
-  return { tags, takenAt: body.takenAt, takenKnown: body.takenKnown };
+  const still = body.stillMilliseconds;
+  if (still !== undefined && (!Number.isInteger(still) || still < 0 || still > stillMax())) return { result: refuse(400, 'invalid stillMilliseconds') };
+  return { tags, takenAt: body.takenAt, takenKnown: body.takenKnown, stillMilliseconds: still ?? null };
 }
 
 /**
@@ -300,7 +313,8 @@ async function chatStart(anopod, body) {
  *               video that the caller sends into a chat
  *   fileBytes   how many bytes the phone's file has
  *
- * For a video keeper, { takenAt, takenKnown, tags }:
+ * For a video keeper, { takenAt, takenKnown, tags } and, when the member
+ * chose the moment of the still picture, { stillMilliseconds }:
  *
  *   takenAt     the day and time the video was filmed, YYYY-MM-DDTHH:MM:SS
  *               with no time zone; the phone's own day and time when the
@@ -308,6 +322,14 @@ async function chatStart(anopod, body) {
  *   takenKnown  whether the phone named that day and time
  *   tags        the member's own tags for the keeper, 10 at the most,
  *               each of 1 to 40 characters and each once
+ *   stillMilliseconds
+ *               the moment of the still picture, in thousandths of a
+ *               second from the video's start: a whole number from 0 to
+ *               the longest video's length and a second. Left out when
+ *               the member chose none: the still picture is then taken
+ *               one second into the video. A start for a post's video
+ *               or a chat's that names it is not refused for it, and
+ *               the field is not read
  *
  * For a post's video the post's text comes with the start, because this
  * server writes the post by itself when the video has been converted
@@ -454,8 +476,8 @@ export async function addPart(anopod, body, part) {
   if (body.at !== upload.receivedBytes) return wrongPlace(upload.receivedBytes);
   if (body.partBytes !== Math.min(env.videos.partBytes, upload.fileBytes - body.at)) return refuse(400, 'invalid partBytes');
 
-  // The converting server is told with every part how many pictures it takes from the video: one for a video keeper, six for a post's video and for a chat's.
-  const passed = await passPartOn(toHex(uploadId), body.at, upload.fileBytes, PICTURES_OF[upload.purpose], part, PART_MS);
+  // The converting server is told with every part how many pictures it takes from the video: one for a video keeper, six for a post's video and for a chat's. And it is told the moment of the still picture, for a video keeper whose member chose one.
+  const passed = await passPartOn(toHex(uploadId), body.at, upload.fileBytes, PICTURES_OF[upload.purpose], upload.stillMilliseconds, part, PART_MS);
   if (passed.full) return refuse(503, BUSY);
   if (passed.failed) return refuse(503, UNAVAILABLE);
   if (passed.place !== undefined) {
