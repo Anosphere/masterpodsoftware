@@ -96,15 +96,17 @@ function wholeOf(value, max) {
 /**
  * Passes one part of a phone's file on. `uploadId` is the upload's id in
  * hex, `at` the byte at which the part begins, `of` the length of the
- * whole file, `pictures` how many pictures are wanted of the video, and
+ * whole file, `pictures` how many pictures are wanted of the video,
+ * `still` the moment of the still picture in thousandths of a second, or
+ * null when it comes from the video's first second, and
  * `bytes` the part. Returns { received }, how many bytes of the file the
  * converting server has after it; { place }, the same number, when the
  * part does not begin where the file ends there; { full: true } when the
  * converting server has no room for one more upload; or { failed: true }
  * for anything else, after one line in the log.
  */
-export async function addPart(uploadId, at, of, pictures, bytes, timeoutMs) {
-  const answer = await call('POST', `/add-part?upload=${uploadId}&at=${at}&of=${of}&pictures=${pictures}`, { body: bytes, maxBytes: JSON_ANSWER_MAX_BYTES, timeoutMs });
+export async function addPart(uploadId, at, of, pictures, still, bytes, timeoutMs) {
+  const answer = await call('POST', `/add-part?upload=${uploadId}&at=${at}&of=${of}&pictures=${pictures}${still === null ? '' : `&still=${still}`}`, { body: bytes, maxBytes: JSON_ANSWER_MAX_BYTES, timeoutMs });
   if (typeof answer === 'string') return unavailable('a part', answer);
   const body = jsonOf(answer);
   const received = isObject(body) ? wholeOf(body.received, of) : null;

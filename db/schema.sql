@@ -12,9 +12,10 @@
 -- notification number, Joy upload, business pods, business license,
 -- business sites, anoBox, personal sites and keepers blocks, of the block
 -- of the anoTools' script, of the help block, of the block of the
--- anoTools' readable copies, of the block of the anoCloudTools and of the
--- block of the anoTools' libraries further down. The blocks between the
--- last seven of those alter no table.
+-- anoTools' readable copies, of the block of the anoCloudTools, of the
+-- block of the anoTools' libraries, of the videos block, of the block of
+-- the anoStore and of the block of a video keeper's chosen still picture
+-- further down. The blocks between the last ten of those alter no table.
 -- After changing this file, rebuild the local database from scratch with
 --
 --   npm run db:reset
@@ -4944,7 +4945,10 @@ COMMENT ON COLUMN tool_maker_messages.ended_at   IS 'When Joy''s work on the mes
 -- refusal writes the upload's row and then its notification, in one
 -- transaction; a chat's video has no notification. Every other write
 -- here is one statement. A run of this file never locks one of the four
--- tables. So no two of them wait for each other in a ring.
+-- tables, apart from the one run that adds
+-- video_uploads.still_milliseconds, of which the block of a video
+-- keeper's still picture further down tells. So no two of them wait for
+-- each other in a ring.
 --
 -- The check on notifications.kind is widened by four kinds:
 -- videoKeeperSaved tells a pod that its video is among its keepers, and
@@ -4983,6 +4987,7 @@ CREATE TABLE IF NOT EXISTS video_uploads (
   files_gone     BOOLEAN     NOT NULL DEFAULT false,
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   ended_at       TIMESTAMPTZ,
+  still_milliseconds INTEGER CHECK (still_milliseconds >= 0),
   CONSTRAINT video_uploads_received_check CHECK (received_bytes <= file_bytes),
   CONSTRAINT video_uploads_ended_check CHECK ((state IN ('saved', 'refused', 'ended')) = (ended_at IS NOT NULL)),
   CONSTRAINT video_uploads_refused_check CHECK ((state = 'refused') = (reason IS NOT NULL)),
@@ -5344,3 +5349,55 @@ COMMENT ON TABLE  anostore_blob_pieces         IS 'The bytes of the blobs of the
 COMMENT ON COLUMN anostore_blob_pieces.blob_id IS 'The blob whose piece it is: anostore_blobs.blob_id.';
 COMMENT ON COLUMN anostore_blob_pieces.number  IS 'The piece''s place in the blob, from 0. It is the nonce under which the piece is encrypted.';
 COMMENT ON COLUMN anostore_blob_pieces.piece   IS 'Up to 1,048,576 bytes of the blob, encrypted with AES-256-GCM under the blob''s key, with the 16 bytes of its check at the end; the label of the anoStore''s blobs and the blob''s id are authenticated with it. Not compressed (STORAGE EXTERNAL): ciphertext does not compress.';
+
+-- ---------------------------------------------------------------------------
+-- The block of a video keeper's still picture at a moment that the member
+-- chose: one new column of video_uploads, still_milliseconds. The design
+-- is in forclaude/video-keeper-thumbnail-and-tags-plan-1.md.
+--
+-- A video keeper's still picture is the one picture that stands for the
+-- video among the keepers, and the one that the AI server's two models
+-- work on, so that a search finds the video by it. When no moment is
+-- named, the converting server takes it one second into the video. A
+-- member can choose another moment in the wallet, before the upload: the
+-- wallet names that moment at the start of the upload
+-- (/start-video-upload), this server writes it into the upload's row and
+-- names it to the converting server with every part (/add-video-part),
+-- and the converting server takes the still picture at that moment.
+-- Nothing else of a video's way changes.
+--
+-- The column is added once. An ALTER TABLE holds a table against every
+-- read and write for as long as this file runs, also an ADD COLUMN IF
+-- NOT EXISTS that finds the column there. So this block looks first, as
+-- the block of the anoCloudTools does, and every later run leaves the
+-- table alone. It stands behind every block that this file had when it
+-- was added, so that the one run that adds the column holds
+-- video_uploads only from here to the file's end.
+-- That one run can wait in a ring with a transaction of the timer of the
+-- videos that writes an upload's row and then a notification while this
+-- file runs: the saving of a post's video, and the refusal of a video
+-- keeper or of a post's video. This file has locked notifications far
+-- above, so such a transaction waits for the file, and the file waits
+-- for it here. PostgreSQL ends one of the two after a second. When it
+-- is this file, the run has changed nothing and is run again; when it
+-- is the timer's transaction, the timer takes the video again by
+-- itself, a quarter of a minute to ten minutes later.
+--
+-- The column is also in the CREATE TABLE of video_uploads above, as the
+-- table's last, for a fresh database; its comment is here only, after
+-- the column exists on a live one.
+--
+-- The code of before this block names every column that it reads and
+-- writes, so it runs on a database that has the block. The code of this
+-- block reads the column with every upload's row, so the block goes onto
+-- a database before that code runs. Idempotent.
+-- ---------------------------------------------------------------------------
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'video_uploads'::regclass AND attname = 'still_milliseconds') THEN
+    ALTER TABLE video_uploads ADD COLUMN still_milliseconds INTEGER CHECK (still_milliseconds >= 0);
+  END IF;
+END $$;
+
+COMMENT ON COLUMN video_uploads.still_milliseconds IS 'For a video keeper whose member chose the moment of the still picture in the wallet, that moment in thousandths of a second from the video''s start, as the wallet sent it at the start: 0 to the longest video''s length and a second. This server names it to the converting server with every part, and the converting server takes the still picture there, or one of the video''s last pictures when the moment lies behind them. Null for a video keeper whose member chose none, whose still picture is taken one second into the video, and for a post''s video and a chat''s.';
