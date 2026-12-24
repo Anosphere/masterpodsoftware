@@ -141,10 +141,11 @@ export const ASKS = `t.script <> '' AS has_script,
                        OR (b.settings->>'who' = 'everybody'
                            AND (b.skill = 'make_layout' OR (b.skill = 'find_entries' AND (t.html ~* 'name\\s*=\\s*"sentence"' OR t.script ~ '\\msentence\\M')))))) AS asks_ai`;
 
-/** The open invitations to a pod, the oldest first: each { toolId, title, icon, colour, owner, invitedAt, script, ai }, with the owner's profile, and with whether the tool has a script and whether a button of it asks an AI company, which the wallet says before the person accepts. */
+/** The open invitations to a pod, the oldest first: each { toolId, title, icon, colour, owner, invitedAt, script, ai, store }, with the owner's profile, with whether the tool has a script and whether a button of it asks an AI company, which the wallet says before the person accepts, and with `store`: null, or { folder } for a tool that was added from the anoStore. */
 export async function listInvitesTo(anopodId, db = pool) {
   const { rows } = await db.query(
-    `SELECT t.tool_id, t.title, t.icon, t.colour, i.invited_at, ${ASKS}, ${PROFILE_COLUMNS}
+    `SELECT t.tool_id, t.title, t.icon, t.colour, i.invited_at, ${ASKS}, ${PROFILE_COLUMNS},
+            (SELECT s.folder FROM anostore_tools s WHERE s.store_tool_id = t.shop_tool_id) AS store_folder
        FROM anocloudtool_invites i
        JOIN anotools t ON t.tool_id = i.tool_id AND t.deleted_at IS NULL
        JOIN anopods a ON a.anopod_id = t.anopod_id
@@ -152,7 +153,8 @@ export async function listInvitesTo(anopodId, db = pool) {
       ORDER BY i.invited_at, t.tool_id`,
     [anopodId],
   );
-  return rows.map((row) => ({ toolId: row.tool_id, title: row.title, icon: row.icon, colour: row.colour, owner: profileFromRow(row), invitedAt: row.invited_at.toISOString(), script: row.has_script, ai: row.asks_ai }));
+  // For a tool that was added from the anoStore: the name of its folder there, as /list-anotools tells it of a tool.
+  return rows.map((row) => ({ toolId: row.tool_id, title: row.title, icon: row.icon, colour: row.colour, owner: profileFromRow(row), invitedAt: row.invited_at.toISOString(), script: row.has_script, ai: row.asks_ai, store: row.store_folder === null ? null : { folder: row.store_folder } }));
 }
 
 /** Writes that a person in the tool has agreed to its script, to an AI company, or to both. An agreement that is there stays. */
@@ -244,17 +246,25 @@ export function lastChangeFor(what, tool, pod) {
  * itself was changed, the numbers of the last change of an entry and of a
  * document that this person can see, and how many people are in the tool;
  * or null when the person is not in it, or no longer, or there is no such
- * tool.
+ * tool. For a tool that was added from the anoStore it has dataChange and
+ * dataRestores too: the number of the last change of the tool's data
+ * store, and how often an earlier save of it was restored.
  */
 export async function findNews(toolId, anopodId, db = pool) {
   const { rows } = await db.query(
     `SELECT c.tool_changes, ${lastChangeFor('entries', '$1', '$2')} AS entries_change, ${lastChangeFor('documents', '$1', '$2')} AS documents_change,
-            (SELECT count(*) FROM anocloudtool_people q WHERE q.tool_id = c.tool_id)::int AS people
+            (SELECT count(*) FROM anocloudtool_people q WHERE q.tool_id = c.tool_id)::int AS people,
+            t.shop_tool_id IS NOT NULL AS added,
+            (SELECT d.change_number FROM anostore_data d WHERE d.tool_id = c.tool_id) AS data_change,
+            (SELECT d.restores FROM anostore_data d WHERE d.tool_id = c.tool_id) AS data_restores
        FROM anocloudtools c
        JOIN anocloudtool_people p ON p.tool_id = c.tool_id AND p.anopod_id = $2
        JOIN anotools t ON t.tool_id = c.tool_id AND t.deleted_at IS NULL
       WHERE c.tool_id = $1`,
     [toolId, anopodId],
   );
-  return rows.length === 0 ? null : { toolChanges: rows[0].tool_changes, entriesChange: Number(rows[0].entries_change), documentsChange: Number(rows[0].documents_change), people: rows[0].people };
+  if (rows.length === 0) return null;
+  const news = { toolChanges: rows[0].tool_changes, entriesChange: Number(rows[0].entries_change), documentsChange: Number(rows[0].documents_change), people: rows[0].people };
+  // For a tool that was added from the anoStore: the number of the last change of its data store, and how often an earlier save was restored. 0 for a tool that has saved nothing.
+  return rows[0].added ? { ...news, dataChange: Number(rows[0].data_change ?? 0), dataRestores: rows[0].data_restores ?? 0 } : news;
 }

@@ -3,6 +3,7 @@ import { startAlertSender, stopAlertSender } from './alerts/alert-sender.js';
 import { whetherToolMakerIsOn } from './anotools/anotools.maker.js';
 import { whetherModelsAreOn } from './anotools/anotools.models.js';
 import { whetherPhotosAreOn } from './anotools/anotools.photos.js';
+import { startAnostoreTimer, stopAnostoreTimer } from './anostore/anostore.timer.js';
 import { startAnotoolsTimer, stopAnotoolsTimer } from './anotools/anotools.timer.js';
 import { createApp } from './app.js';
 import { whetherCallsAreOn } from './calls/calls.livekit.js';
@@ -25,14 +26,14 @@ import { startVideosTimer, stopVideosTimer } from './videos/videos.timer.js';
  * (src/config/env.js) and Node.js's cluster module.
  *
  * WORKERS not set, or 0: one process does everything. It answers the
- * requests and runs the seven timers.
+ * requests and runs the eight timers.
  *
  * WORKERS a number: the process that is started is the primary process. It
  * answers no request. It starts that many workers, each a process of this
  * same file with the settings that the primary process read at its own
  * start, and the cluster module has it hold the port and hand each
  * connection that comes in to a worker, each worker in its turn. It runs
- * the seven timers. When a worker has ended, it starts a new one
+ * the eight timers. When a worker has ended, it starts a new one
  * WORKER_AGAIN_MS later.
  *
  * A worker answers requests and runs no timer. A security alert that one
@@ -122,6 +123,11 @@ function whenListening() {
   // of one of its tools come within 30 days of their end, and a draft of
   // the tool maker that is 24 hours old is deleted.
   startAnotoolsTimer();
+  // And the timer of the anoStore (src/anostore/anostore.timer.js): once
+  // now, then every minute, the data store of each added tool that
+  // nobody has used for ANOSTORE_MINUTES_OPEN minutes is closed: its
+  // records are encrypted as one blob and its rows are deleted.
+  startAnostoreTimer();
   // And the timer of the help chats (src/help/help.timer.js): once now,
   // then every minute, the help chats whose help request was ended more
   // than HELP_CHAT_KEEP_DAYS days ago are deleted.
@@ -219,6 +225,7 @@ async function shutdown(signal) {
   stopAlertSender();
   stopPaymentClock();
   stopAnotoolsTimer();
+  stopAnostoreTimer();
   stopHelpTimer();
   stopCallsTimer();
   stopVideosTimer();

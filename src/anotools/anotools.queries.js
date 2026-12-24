@@ -1,3 +1,4 @@
+import { deleteDataRows } from '../anostore/anostore.queries.js';
 import { pool } from '../db/pool.js';
 import { randomId } from '../util/ids.js';
 import { TOOL_CHANGED, TOOL_GONE, fieldsFor } from './anocloudtools.access.js';
@@ -40,15 +41,19 @@ import { ASKS, deleteCloudRows, lastChangeFor } from './anocloudtools.queries.js
  * function takes `savedBy`, that pod's id, or null for all of them
  * (reachOf of anocloudtools.access.js says which).
  *
- * A tool's row and the rows of its buttons are written by the tool
- * maker alone, and the rows of its layouts with them: at a hand-over of
- * Joy's, into the pod's one draft (insertTool, updateTool,
- * writeButtons, writeLayouts), and when a member keeps a change of a
- * kept tool (updateTool, moveButtonsAndLayouts). Beside that, "Make a
- * layout" writes one layout (writeLayout). One function deletes a tool,
- * with its buttons, its layouts, its documents and its typed words
- * (deleteToolRows). Every read of a tool leaves out a tool whose row
- * has deleted_at set.
+ * The row of a tool that Joy made and the rows of its buttons are
+ * written by the tool maker alone, and the rows of its layouts with
+ * them: at a hand-over of Joy's, into the pod's one draft (insertTool,
+ * updateTool, writeButtons, writeLayouts), and when a member keeps a
+ * change of a kept tool (updateTool, moveButtonsAndLayouts). Beside
+ * that, "Make a layout" writes one layout (writeLayout). The row of a
+ * tool that a member added from the anoStore is written by
+ * /add-anostore-tool (insertAddedTool of
+ * ../anostore/anostore.queries.js): it has no buttons and no layouts.
+ * One function deletes a tool, with its buttons, its layouts, its
+ * documents and its typed words, and an added tool with the rows of
+ * its data store (deleteToolRows). Every read of a tool leaves out a
+ * tool whose row has deleted_at set.
  *
  * A draft is a tool like any other in these tables, under an id of its
  * own, and its one row of anotool_drafts is what marks it. So every
@@ -178,7 +183,8 @@ const KEPT = `NOT EXISTS (SELECT 1 FROM anotool_drafts d WHERE d.tool_id = t.too
 export async function listTools(anopodId, db = pool) {
   const { rows } = await db.query(
     `SELECT t.tool_id, t.title, t.icon, t.colour, t.anopod_id = $1 AS mine, c.tool_id IS NOT NULL AS is_cloud, a.username AS owner,
-            (SELECT count(*) FROM anocloudtool_people q WHERE q.tool_id = c.tool_id)::int AS people
+            (SELECT count(*) FROM anocloudtool_people q WHERE q.tool_id = c.tool_id)::int AS people,
+            (SELECT s.folder FROM anostore_tools s WHERE s.store_tool_id = t.shop_tool_id) AS store_folder
        FROM anotools t
        LEFT JOIN anocloudtools c ON c.tool_id = t.tool_id
        LEFT JOIN anocloudtool_people p ON p.tool_id = t.tool_id AND p.anopod_id = $1
@@ -188,7 +194,15 @@ export async function listTools(anopodId, db = pool) {
       ORDER BY CASE WHEN t.anopod_id = $1 THEN t.created_at ELSE p.joined_at END, t.tool_id`,
     [anopodId],
   );
-  return rows.map((row) => ({ toolId: row.tool_id, title: row.title, icon: row.icon, colour: row.colour, cloud: row.is_cloud ? { mine: row.mine, owner: row.owner, people: row.people } : null }));
+  return rows.map((row) => ({
+    toolId: row.tool_id,
+    title: row.title,
+    icon: row.icon,
+    colour: row.colour,
+    cloud: row.is_cloud ? { mine: row.mine, owner: row.owner, people: row.people } : null,
+    // For a tool that was added from the anoStore: the name of its folder there. Its picture is the file icon.png of that folder.
+    store: row.store_folder === null ? null : { folder: row.store_folder },
+  }));
 }
 
 /** What an anoCloudTool has beside a tool's own columns, and whether the tool is the caller's own, in a statement in which `t` is the tool's row, `c` its row of anocloudtools, and $1 the caller's pod. */
@@ -220,6 +234,7 @@ function wholeTool(row) {
     css: row.css,
     script: row.script,
     libraries: row.libraries,
+    shopToolId: row.shop_tool_id ?? null,
     cloud,
   };
 }
@@ -235,7 +250,7 @@ function wholeTool(row) {
  */
 export async function findTool(anopodId, toolId, db = pool) {
   const { rows } = await db.query(
-    `SELECT t.tool_id, t.title, t.icon, t.colour, t.keeps, t.full_photo, t.fields, t.html, t.css, t.script, t.libraries, ${CLOUD}
+    `SELECT t.tool_id, t.title, t.icon, t.colour, t.keeps, t.full_photo, t.fields, t.html, t.css, t.script, t.libraries, t.shop_tool_id, ${CLOUD}
        FROM anotools t LEFT JOIN anocloudtools c ON c.tool_id = t.tool_id
       WHERE t.tool_id = $2 AND t.anopod_id = $1 AND t.deleted_at IS NULL`,
     [anopodId, toolId],
@@ -284,7 +299,7 @@ export async function findToolForPress(anopodId, toolId, db = pool) {
  */
 export async function findToolToOpen(anopodId, toolId, db = pool) {
   const { rows } = await db.query(
-    `SELECT t.tool_id, t.title, t.icon, t.colour, t.keeps, t.full_photo, t.fields, t.html, t.css, t.script, t.libraries, ${CLOUD},
+    `SELECT t.tool_id, t.title, t.icon, t.colour, t.keeps, t.full_photo, t.fields, t.html, t.css, t.script, t.libraries, t.shop_tool_id, ${CLOUD},
             (SELECT username FROM anopods WHERE anopod_id = t.anopod_id) AS owner, p.secret, p.agreed_script, p.agreed_ai, ${ASKS}
        ${FOR_WHOEVER_USES_IT}`,
     [anopodId, toolId],
@@ -399,6 +414,8 @@ export async function deleteToolRows(client, toolId) {
   await client.query('DELETE FROM anotool_buttons WHERE tool_id = $1', [toolId]);
   await client.query('DELETE FROM anotools WHERE tool_id = $1', [toolId]);
   await deleteCopy(client, toolId);
+  // What a tool that was added from the anoStore has saved: its records and its blobs. For any other tool there are none.
+  await deleteDataRows(client, toolId);
   return rowCount;
 }
 

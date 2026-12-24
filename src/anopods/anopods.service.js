@@ -376,8 +376,11 @@ export async function checkUsername(body) {
  * numbers of the last change of an entry and of a document in it that the
  * caller can see, and how many people are in it; or null when the caller
  * is not in such a tool, or no longer. The wallet holds the three numbers
- * against the ones that it knows. It is one more statement, after the six
- * reads, which no other request makes.
+ * against the ones that it knows. For a tool that was added from the
+ * anoStore the field has two numbers more, dataChange and dataRestores:
+ * the number of the last change of the tool's data store, and how often
+ * an earlier save of it was restored. It is one more statement, after the
+ * six reads, which no other request makes.
  *
  * For a pod that has finished its setup the answer also says what is
  * live (src/live/live.service.js, statusOfLive, which names every field):

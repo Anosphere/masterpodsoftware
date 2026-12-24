@@ -4,6 +4,7 @@ import { alertsRouter } from './alerts/alerts.router.js';
 import { anoboxRouter } from './anobox/anobox.router.js';
 import { anopodsRouter } from './anopods/anopods.router.js';
 import { anosAccountsRouter } from './anos-accounts/anos-accounts.router.js';
+import { anostoreRouter } from './anostore/anostore.router.js';
 import { anotoolsRouter } from './anotools/anotools.router.js';
 import { attestingRouter } from './attesting/attesting.router.js';
 import { authRouter } from './auth/auth.router.js';
@@ -81,6 +82,7 @@ export function createApp() {
   app.use(joyRouter); // owns Joy's three routes, /ask-joy, /get-joy-memory and /set-joy-memory
   app.use(keepersRouter); // owns the five routes of the keepers, /list-keeper-tags, /add-keeper, /list-keepers, /get-keeper and /search-keepers
   app.use(videosRouter); // owns the seven routes of the videos, /start-video-upload, /add-video-part, /get-video, /start-video-play, /end-video-play, /delete-video and GET /video-play
+  app.use(anostoreRouter); // owns GET /anostore-file/<the folder's name>/<path>
   app.use(anotoolsRouter); // owns the twenty-two routes of the anoTools, /list-anotools, /get-anotool, /press-anotool-button, /get-anotool-photos, /get-anotool-photo-heads, /delete-anotool, /get-anotool-document, /download-anotool-document, /delete-anotool-document, /get-anotool-pictures, /save-anotool-typed, /ask-tool-maker, /get-tool-maker-message, /stop-tool-maker, /get-anotool-draft, /keep-anotool, /invite-to-anocloudtool, /withdraw-anocloudtool-invite, /answer-anocloudtool-invite, /list-anocloudtool-people, /leave-anocloudtool and /remove-from-anocloudtool
   app.use(recoveryRouter); // owns /open-recovery-case, /unlock-recovery-pod, /get-recovery-pod
   app.use(attestingRouter); // owns the fourteen attestor routes, /list-attestors to /dismiss-attestor-case, and the person's /list-my-cases, /get-my-case, /share-lookup-id, /add-dispute-evidence

@@ -517,7 +517,8 @@ export async function prepareMessage(anopod, body) {
   const draft = await findDraft(anopodId);
   // A kept tool: a tool of this pod's own that is not its draft.
   const kept = changes === null ? null : await findTool(anopodId, changes);
-  if (changes !== null && (kept === null || (draft !== null && draft.toolId.equals(changes)))) return refuse(404, 'tool not found');
+  // A tool that was added from the anoStore is no tool that Joy changes: a member cannot change one.
+  if (changes !== null && (kept === null || kept.shopToolId !== null || (draft !== null && draft.toolId.equals(changes)))) return refuse(404, 'tool not found');
 
   if (!toolMakerIsOn()) return refuse(503, 'tool maker is off');
   if (changes === null && draft === null) {
