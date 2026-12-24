@@ -522,6 +522,22 @@ function readCalls() {
   });
 }
 
+/**
+ * The three numbers of a data store of the anoStore (src/anostore/):
+ * for how many minutes after its last use the records of an added tool
+ * stay rows that are not encrypted (ANOSTORE_MINUTES_OPEN, 60), how many
+ * of an added tool's blobs are kept (ANOSTORE_BLOBS_KEPT, 10), and how
+ * many megabytes a data store holds for each person in the added tool
+ * (ANOSTORE_MEGABYTES_PER_PERSON, 10; a megabyte is 1,000,000 bytes).
+ */
+function readAnostore() {
+  return Object.freeze({
+    minutesOpen: optionalInteger('ANOSTORE_MINUTES_OPEN', 60),
+    blobsKept: optionalInteger('ANOSTORE_BLOBS_KEPT', 10),
+    megabytesPerPerson: optionalInteger('ANOSTORE_MEGABYTES_PER_PERSON', 10),
+  });
+}
+
 export const env = Object.freeze({
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT) || 3100,
@@ -531,7 +547,7 @@ export const env = Object.freeze({
   // the process that is started is the primary process, which answers no
   // request itself. It starts that many workers with Node.js's cluster
   // module, hands them the connections that come in on PORT, and runs the
-  // seven timers. A worker has the settings of the primary process. Every
+  // eight timers. A worker has the settings of the primary process. Every
   // one of those processes has a pool of its own (src/db/pool.js), so a
   // server holds up to ten database connections for each of them.
   workers: optionalCount('WORKERS', 0),
@@ -705,6 +721,7 @@ export const env = Object.freeze({
   // tools it has at the most. The tool maker is on where OPENAI_API_KEY
   // is set.
   anotools: readAnotools(),
+  anostore: readAnostore(),
 
   // The help chats (src/help/): for how many days, of 24 hours each, a
   // help chat can still be read after a moderator has ended it. The

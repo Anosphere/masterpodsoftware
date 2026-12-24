@@ -3393,8 +3393,11 @@ COMMENT ON COLUMN keeper_tags.tag       IS 'The tag as the member typed it: 1 to
 -- the anoTools' readable copies, further down). Readable here are whose
 -- entry it is, when it was saved and when it ends.
 --
--- No route carries a tool. A member makes a tool, and changes one, by
--- writing to Joy, the wallet's AI, in the tool maker: this server checks
+-- No route carries a tool. A tool that a member adds from the anoStore
+-- is a row of anotools with no page of its own, written by
+-- /add-anostore-tool (the block of the anoStore, at the end of this
+-- file). A member makes a tool, and changes one, by writing to Joy, the
+-- wallet's AI, in the tool maker: this server checks
 -- the tool that Joy hands over and writes the rows of anotools and
 -- anotool_buttons itself, into the pod's draft, and it writes a kept
 -- tool's rows anew when its member keeps a change (the block of the
@@ -3402,9 +3405,11 @@ COMMENT ON COLUMN keeper_tags.tag       IS 'The tag as the member typed it: 1 to
 -- /delete-anotool: it deletes the tool's row and the rows of its
 -- buttons. A draft's rows are deleted the same way when its change is
 -- kept, when a hand-over for another thing takes its place, and by the
--- timer when the draft is 24 hours old. Two columns are written by
--- nothing and are null in every row: anotools.deleted_at and
--- anotools.shop_tool_id. The three columns
+-- timer when the draft is 24 hours old. One column is written by
+-- nothing and is null in every row: anotools.deleted_at.
+-- anotools.shop_tool_id is written for a tool that a member added from
+-- the anoStore (the block of the anoStore, at the end of this file) and
+-- is null in every other row. The three columns
 -- of an entry's photo, anotool_entries.numbers, file_name and
 -- size_bytes, are written by a save that carries a photo and are null in
 -- an entry without one. All five are in the tables from the start, so
@@ -3452,7 +3457,7 @@ CREATE TABLE IF NOT EXISTS anotools (
   UNIQUE (anopod_id, created_at, tool_id)
 );
 
-COMMENT ON TABLE  anotools              IS 'The anoTools, one row per tool: a small app of a member''s own, which is one page of HTML and CSS, its buttons, and one script or none. An anoCloudTool, which several members use together, has its row here like every other tool, and one in anocloudtools. Everything in a row is in the clear. No route carries a tool. A row is written by this server when Joy, the wallet''s AI, hands a tool over in the tool maker and the check has taken it: as the pod''s draft, which its row of anotool_drafts marks, and written anew at each later hand-over for that draft. When a member keeps a change of a kept tool, /keep-anotool writes the draft''s title, icon, colour, page, script, libraries, fields and two settings into the kept tool''s row; a row''s tool_id, anopod_id and created_at are never changed. /list-anotools hands a pod its own kept tools and the anoCloudTools that it is in, and /get-anotool one of those, and nobody else''s, /press-anotool-button does the work of one button of one, and /delete-anotool deletes the row of one, with the rows of its buttons. A tool whose deleted_at is set is handed out by no route. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anotools              IS 'The anoTools, one row per tool: a small app of a member''s own, which is one page of HTML and CSS, its buttons, and one script or none. An anoCloudTool, which several members use together, has its row here like every other tool, and one in anocloudtools. Everything in a row is in the clear. No route carries a tool. A row is written by this server when Joy, the wallet''s AI, hands a tool over in the tool maker and the check has taken it: as the pod''s draft, which its row of anotool_drafts marks, and written anew at each later hand-over for that draft. A tool that a member adds from the anoStore gets its row from /add-anostore-tool: it names the tool of the anoStore in shop_tool_id and has no page of its own (the block of the anoStore). When a member keeps a change of a kept tool, /keep-anotool writes the draft''s title, icon, colour, page, script, libraries, fields and two settings into the kept tool''s row; a row''s tool_id, anopod_id and created_at are never changed. /list-anotools hands a pod its own kept tools and the anoCloudTools that it is in, and /get-anotool one of those, and nobody else''s, /press-anotool-button does the work of one button of one, and /delete-anotool deletes the row of one, with the rows of its buttons. A tool whose deleted_at is set is handed out by no route. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anotools.tool_id      IS 'The tool''s id: 32 random bytes. The tool''s key, with which its entries are encrypted, belongs to this id: the pod''s wallet works the key out for this one tool, that of an anoCloudTool out of the tool''s secret (anocloudtool_people.secret), and this server is handed it with a request and keeps it nowhere.';
 COMMENT ON COLUMN anotools.anopod_id    IS 'The pod whose tool it is, in an anoCloudTool its owner''s. A personal anoPod; a business pod is handed no tool.';
 COMMENT ON COLUMN anotools.title        IS 'The tool''s name, as its owner reads it: 1 to 40 characters.';
@@ -3465,7 +3470,7 @@ COMMENT ON COLUMN anotools.keeps        IS 'How long the tool keeps what it save
 COMMENT ON COLUMN anotools.full_photo   IS 'Whether the tool keeps each photo at full size too. A save that carries a photo takes three sizes for a tool that has this set, the small picture, the 720-pixel picture and the full photo at 4,096 pixels at the most, and the first two alone for any other tool. Handed out with the tool.';
 COMMENT ON COLUMN anotools.created_at   IS 'When the row was written, by this server''s clock. Set by default, never changed. A pod''s tools are handed out in this order, the oldest first.';
 COMMENT ON COLUMN anotools.deleted_at   IS 'When the tool''s owner deleted the tool; null for a tool that stands. Nothing writes it: /delete-anotool deletes a tool''s row at once and sets no moment. A tool that has it set is handed out by no route, and no button of it can be pressed.';
-COMMENT ON COLUMN anotools.shop_tool_id IS 'The tool of the anoShop that this tool was added from, by that tool''s id; null for every other tool. Nothing writes it and nothing reads it: this server has no anoShop.';
+COMMENT ON COLUMN anotools.shop_tool_id IS 'The tool of the anoStore that this tool was added from, by that tool''s id (anostore_tools.store_tool_id); null for every other tool. Written by /add-anostore-tool, when a member adds a tool of the anoStore, and never changed. A tool that has it set is an added tool: its page is the files of the tool of the anoStore, and its own row holds a page of one space, no fields, no button and no script, an icon and a colour that the wallet shows only where the tool''s own picture does not load, and the title of the tool of the anoStore. What it saves is its data store (the block of the anoStore). The tool maker changes no such tool. The column''s name is from the anoStore''s earlier name, the anoShop.';
 
 CREATE TABLE IF NOT EXISTS anotool_buttons (
   tool_id  BYTEA    NOT NULL CHECK (octet_length(tool_id) = 32),
@@ -3848,6 +3853,10 @@ COMMENT ON COLUMN anotool_typed.written_at IS 'When the row was last written, by
 -- the rows of those three tables are written by this server: at a
 -- hand-over, for the pod's draft, and when a member keeps a change of a
 -- kept tool. No route carries a tool, so no tool gets around the check.
+-- A tool that a member adds from the anoStore is written another way, by
+-- /add-anostore-tool: its row of anotools holds no page and no script,
+-- so there is nothing in it to check, and its files are its maker's (the
+-- block of the anoStore, at the end of this file).
 --
 -- anotool_drafts is one row for each draft, and so one for each anoPod at
 -- the most: which tool is the draft, whose it is, which kept tool it is a
@@ -4208,8 +4217,10 @@ COMMENT ON COLUMN anotool_readable_entries.sorted    IS 'What a list is put in o
 -- anotools.anopod_id names that member's pod. The owner invites other
 -- members, and whoever accepts uses the tool with the owner: all of them
 -- save into the same place. A tool that has a row in anocloudtools is an
--- anoCloudTool, from the first hand-over of Joy's to its delete; no tool
--- ever becomes one later, and none stops being one.
+-- anoCloudTool, from the first hand-over of Joy's to its delete, and a
+-- tool that a member added from the anoStore for several people from the
+-- moment it was added; no tool ever becomes one later, and none stops
+-- being one.
 --
 -- Its key. An ordinary anoTool's key is worked out by the one wallet that
 -- uses it. The key of an anoCloudTool has to be had by several wallets, so
@@ -4305,11 +4316,11 @@ CREATE TABLE IF NOT EXISTS anocloudtools (
   documents_change BIGINT  NOT NULL DEFAULT 0 CHECK (documents_change >= 0)
 );
 
-COMMENT ON TABLE  anocloudtools                  IS 'The anoCloudTools, one row per tool: an anoTool that its owner uses together with the members whom they invite. The tool itself lies in anotools and its tables, as every tool does, and this row is what makes it an anoCloudTool. Written by /ask-tool-maker, when the first hand-over of Joy''s writes the draft; a draft that is a change of a kept anoCloudTool gets a row of its own with the kept tool''s keys. Deleted with the tool. Everything in it is in the clear. The wallets of the people in the tool are told the numbers, and the key''s SHA-256 and the public halves are handed to nobody. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anocloudtools                  IS 'The anoCloudTools, one row per tool: an anoTool that its owner uses together with the members whom they invite. The tool itself lies in anotools and its tables, as every tool does, and this row is what makes it an anoCloudTool. Written by /ask-tool-maker, when the first hand-over of Joy''s writes the draft; a draft that is a change of a kept anoCloudTool gets a row of its own with the kept tool''s keys. Written by /add-anostore-tool for a tool of the anoStore that a member adds for several people. Deleted with the tool. Everything in it is in the clear. The wallets of the people in the tool are told the numbers, and the key''s SHA-256 and the public halves are handed to nobody. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anocloudtools.tool_id          IS 'The tool: anotools.tool_id.';
-COMMENT ON COLUMN anocloudtools.photo_key        IS 'The P-256 half of the public key of the tool''s own, 33 bytes compressed. This server encrypts every photo and every picture of the tool to it, whoever saves it, as it encrypts a photo of an ordinary anoTool to its pod''s own key. The owner''s wallet works the pair out of the tool''s secret. Never changed.';
+COMMENT ON COLUMN anocloudtools.photo_key        IS 'The P-256 half of the public key of the tool''s own, 33 bytes compressed. This server encrypts every photo and every picture of the tool to it, whoever saves it, as it encrypts a photo of an ordinary anoTool to its pod''s own key; and for a tool that was added from the anoStore every blob of its data store (anostore_blobs). The owner''s wallet works the pair out of the tool''s secret. Never changed.';
 COMMENT ON COLUMN anocloudtools.photo_key_pq     IS 'The ML-KEM-1024 half of that public key, 1,568 bytes. Never changed.';
-COMMENT ON COLUMN anocloudtools.key_sha256       IS 'The SHA-256 of the key of the tool''s entries, as the owner''s wallet sent it when the tool was made. A request that brings a key with another SHA-256 is refused. The key has 32 bytes that look random, so nobody can work it out from this. Never changed.';
+COMMENT ON COLUMN anocloudtools.key_sha256       IS 'The SHA-256 of the key of the tool''s entries, as the owner''s wallet sent it when the tool was made. A request that brings a key with another SHA-256 is refused. The key has 32 bytes that look random, so nobody can work it out from this. Never changed. A tool that was added from the anoStore has no entries: its owner''s wallet sends the value all the same, and nothing reads it.';
 COMMENT ON COLUMN anocloudtools.tool_changes     IS 'How often the tool itself has been changed: its page, script, fields, buttons or settings, by a kept change, or for a draft by a later hand-over of Joy''s. A press names the number with which its wallet opened the tool, and is refused when the tool has another one, because a button can have another meaning since.';
 COMMENT ON COLUMN anocloudtools.former_fields    IS 'The names of the fields that were once the owner''s alone and that the tool does not have any more, because a change took them out. What the entries hold under such a name stays in them. When a later change brings the name back for everybody, the owner is told that everybody will see it (effectsOf in src/anotools/anotools.drafts.js). A name that the tool has again is not here.';
 COMMENT ON COLUMN anocloudtools.changes          IS 'The number of the last change in what the tool saved. Each save, each change and each delete of entries gets one, and each new and each deleted document: its moment in milliseconds since the beginning of 1970, or one more than the last number where that is higher. So the numbers grow from change to change, and nobody reads from one how many changes there were. A change by the owner of nothing but fields that are the owner''s alone gets none. An entry''s change_number is one of these numbers.';
@@ -4329,12 +4340,12 @@ CREATE TABLE IF NOT EXISTS anocloudtool_people (
   UNIQUE (anopod_id, tool_id)
 );
 
-COMMENT ON TABLE  anocloudtool_people               IS 'Who is in an anoCloudTool, one row per person and tool, the tool''s owner among them. Written by /ask-tool-maker for the owner, with the tool''s first draft, and by /answer-anocloudtool-invite for a person who accepts. Deleted by /leave-anocloudtool, by /remove-from-anocloudtool and with the tool. Every request for a tool that is not the caller''s own reads the caller''s row here, and without one the tool is not found. Who is in a tool is told to everybody in it; a copy of the secret is handed to its own person alone. An anoCloudTool has ANOTOOLS_PEOPLE_PER_TOOL people at the most, the open invitations counted with them. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anocloudtool_people               IS 'Who is in an anoCloudTool, one row per person and tool, the tool''s owner among them. Written by /ask-tool-maker for the owner, with the tool''s first draft, by /add-anostore-tool for the owner of a tool that was added from the anoStore, and by /answer-anocloudtool-invite for a person who accepts. Deleted by /leave-anocloudtool, by /remove-from-anocloudtool and with the tool. Every request for a tool that is not the caller''s own reads the caller''s row here, and without one the tool is not found. Who is in a tool is told to everybody in it; a copy of the secret is handed to its own person alone. An anoCloudTool has ANOTOOLS_PEOPLE_PER_TOOL people at the most, the open invitations counted with them. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anocloudtool_people.tool_id       IS 'The anoCloudTool: anocloudtools.tool_id.';
 COMMENT ON COLUMN anocloudtool_people.anopod_id     IS 'The person, by their anoPod. A personal anoPod with a finished setup; never a business pod.';
 COMMENT ON COLUMN anocloudtool_people.secret        IS 'The person''s copy of the tool''s secret, 96 bytes encrypted to the chat public keys of their anoPod by a wallet: the owner''s own copy by the owner''s wallet when the tool was made, and everybody else''s by the owner''s wallet at the invitation. 1,725 bytes, in the form of a personal site''s key (site_follows.site_key). This server cannot open it.';
 COMMENT ON COLUMN anocloudtool_people.joined_at     IS 'Since when the person is in the tool: when they accepted, or for the owner when the tool was made. Set by default, never changed.';
-COMMENT ON COLUMN anocloudtool_people.agreed_script IS 'Whether the person has agreed that the tool''s script runs on their devices. Asked when they accept, and again when a kept change gives the tool its first script. Until then /get-anotool hands them nothing of a tool that has a script but the question. Not asked of the owner, who had Joy make the tool.';
+COMMENT ON COLUMN anocloudtool_people.agreed_script IS 'Whether the person has agreed that the tool''s script runs on their devices. Asked when they accept, and again when a kept change gives the tool its first script. Until then /get-anotool hands them nothing of a tool that has a script but the question. Not asked of the owner, who had Joy make the tool. A tool that was added from the anoStore has no script in its row, so nobody is asked.';
 COMMENT ON COLUMN anocloudtool_people.agreed_ai     IS 'Whether the person has agreed that buttons of the tool send texts or photos from it to an AI company. Asked as agreed_script is.';
 COMMENT ON COLUMN anocloudtool_people.entries_change   IS 'The number (anocloudtools.changes) of the last change of an entry that this person saved, whoever changed it. With it a wallet of somebody whom the tool''s settings show only their own entries is told of those changes and of no other.';
 COMMENT ON COLUMN anocloudtool_people.documents_change IS 'The same for the documents that this person made.';
@@ -5085,3 +5096,251 @@ COMMENT ON COLUMN video_plays.anopod_id  IS 'The pod whose wallet started the pl
 COMMENT ON COLUMN video_plays.video_key  IS 'For an encrypted video, the key of the one video, 32 bytes, as the wallet handed it over for this play. It decrypts that video and nothing else. Null for a business site''s video, which is not encrypted. It has no check, so that PostgreSQL never writes it into its own log, and no statistics (SET STATISTICS 0).';
 COMMENT ON COLUMN video_plays.started_at IS 'When the play was started, by this server''s clock. A play ends thirty minutes after it at the latest.';
 COMMENT ON COLUMN video_plays.used_at    IS 'When the play was last used, by this server''s clock: when it was started, or a request of the player since, written no more often than every 30 seconds. A play ends five minutes after it.';
+
+-- ---------------------------------------------------------------------------
+-- The block of the anoStore: the tools that approved makers made, with
+-- their files, and what a member's added tool saves, in eight new
+-- tables. Its two ALTERs are of two of its own tables, for what CREATE
+-- TABLE has no words for. It alters no table of before. The design is in
+-- forclaude/anostore-plan-1.md.
+--
+-- A tool of the anoStore is one folder of files that an approved maker
+-- made outside the wallet. scripts/anostore.js writes it, run by hand on
+-- a masterpod server: one row of anostore_tools, one row of
+-- anostore_files for each file, and the file's bytes as rows of
+-- anostore_file_pieces, 1,048,576 bytes each, all in one transaction. No
+-- route writes these three tables, and nothing changes or deletes a row
+-- of them: no tool of the anoStore is replaced, updated or deleted.
+-- GET /anostore-file hands a file out to anybody who asks, with no
+-- login, as a sticker's picture is handed out: a tool's files are the
+-- same for everybody. Everything in the three tables is in the clear.
+--
+-- A member adds a tool of the anoStore with /add-anostore-tool. The
+-- added tool is a row of anotools, the pod's own like a tool that Joy
+-- made, with the tool of the anoStore named in anotools.shop_tool_id.
+-- One that is added for several people is an anoCloudTool, with its rows
+-- in anocloudtools and anocloudtool_people. This block has no table for
+-- an added tool.
+--
+-- What an added tool saves is its data store. Its data is records: a
+-- record is a name and a value, and the value is any JSON. A data store
+-- is open or closed, and anostore_data, one row for each data store,
+-- says which. While it is open, its records are rows of
+-- anostore_records, NOT ENCRYPTED, so that a tool reads and writes only
+-- the records that it needs and PostgreSQL searches inside them
+-- (/anostore-data). anostore_removed holds the names of the records
+-- that were deleted since the data store was opened, so that the other
+-- people in an anoCloudTool learn of a delete as they learn of a write.
+-- When nobody has used the tool for ANOSTORE_MINUTES_OPEN minutes, the
+-- timer of the anoStore (src/anostore/anostore.timer.js) closes the data
+-- store, in one transaction: it encrypts all records as one blob, a row
+-- of anostore_blobs with its pieces in anostore_blob_pieces, when
+-- something was written since the newest blob; it deletes the oldest
+-- blob when the tool then has more than ANOSTORE_BLOBS_KEPT; and it
+-- deletes the rows of anostore_records and anostore_removed. A blob is
+-- encrypted under a key of its own, which this server makes to a public
+-- key and forgets (src/crypto/store-blob.js): the pod's own chat public
+-- key for a tool of one member, and the tool's own for an anoCloudTool.
+-- Only a wallet that has the private half works the key out again, from
+-- the blob's head. At the next opening the wallet hands the newest
+-- blob's key over in a signed request (/open-anostore-data); this
+-- server decrypts the blob with it in memory, writes the records as rows
+-- again, and writes the key nowhere. /restore-anostore-save puts the
+-- records of an earlier blob in the place of the open ones, for the
+-- tool's owner.
+--
+-- The five tables of a data store are ordinary tables, and that is
+-- decided: the records of an open data store are in the write-ahead
+-- log, on all three database servers and in the backups, in the clear,
+-- where the readable copies of the anoTools (their block, further up)
+-- are on the leading server alone. The rows of a closed data store are
+-- deleted, and the bytes of deleted rows stay in a table's files until
+-- PostgreSQL writes over them, and in the write-ahead log and the
+-- backups for as long as those are kept. Two cautions of the readable
+-- copies' block hold here too. PostgreSQL's statistics (pg_statistic)
+-- keep whole values of a table's columns, also after the rows are gone,
+-- so the name and the value of a record have SET STATISTICS 0, in both
+-- tables that hold a name. With no statistics the planner takes a name
+-- for one of few, so the code looks each name of a list up by the
+-- primary key (byNames() in src/anostore/anostore.records.js). And
+-- PostgreSQL's own log must not write down statements with their
+-- values, as that block says of its settings; nor a row, so
+-- anostore_records has no check on a record's name, its value or its
+-- bytes, because PostgreSQL writes the row that fails a check into its
+-- own log. This server checks them before it writes
+-- (src/anostore/anostore.records.js).
+--
+-- What these tables do not have, and why: no index by a statement of its
+-- own, no trigger and no updated_at. Each of those would make this file
+-- lock the table against writers at every update. The indexes are made
+-- with the tables, by the primary keys and by the UNIQUEs. An id stands
+-- last in one of the UNIQUEs, so that it refuses no row that the primary
+-- key takes. anostore_tools (folder) is the tool that the address of a
+-- file names; anostore_files (store_tool_id, path) is one file of a
+-- tool; anostore_records (tool_id, name) is one record, and the names
+-- of a tool in their order; anostore_records (tool_id, change_number)
+-- and anostore_removed (tool_id, change_number) are what was written
+-- and deleted since a change number; anostore_blobs (tool_id, made_at,
+-- blob_id) is a tool's blobs in the order in which they were made. The
+-- timer reads anostore_data whole once a minute, one narrow row for each
+-- data store, and so needs no index by the moment of the last use,
+-- which every write would have to keep.
+--
+-- The code of before this block reads none of the eight tables, so it
+-- runs on a database that has the block. The code of this block reads
+-- anostore_tools at /list-anotools and anostore_data at
+-- /check-anopod-status, so the block goes onto a database before that
+-- code runs. A tool that a member added has a row of anotools with a
+-- page of one space: the code of before would hand it out as an empty
+-- tool, so no step goes back to that code once a member has added a
+-- tool. Stand-alone: no foreign keys. Idempotent: IF NOT EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS anostore_tools (
+  store_tool_id BYTEA       PRIMARY KEY CHECK (octet_length(store_tool_id) = 32),
+  folder        TEXT        NOT NULL UNIQUE CHECK (folder ~ '^[a-z0-9][a-z0-9-]{0,39}$'),
+  title         TEXT        NOT NULL CHECK (char_length(title) BETWEEN 1 AND 40),
+  sentence      TEXT        NOT NULL CHECK (char_length(sentence) BETWEEN 1 AND 120),
+  cloud_enabled BOOLEAN     NOT NULL,
+  about         TEXT        NOT NULL CHECK (octet_length(about) <= 20000),
+  files         INTEGER     NOT NULL CHECK (files >= 3),
+  bytes         BIGINT      NOT NULL CHECK (bytes >= 0),
+  added_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+COMMENT ON TABLE  anostore_tools               IS 'The tools of the anoStore, one row per tool: one folder of files that an approved maker made outside the wallet, which a member adds to their anoPod. Written by scripts/anostore.js alone, which a person runs by hand on a masterpod server, with the tool''s files, in one transaction. No route writes it, and no row is ever changed or deleted: no tool of the anoStore is replaced, updated or deleted. Everything in it is in the clear. /list-anostore and /get-anostore-tool hand it to every personal anoPod that has finished its setup; a business pod is handed nothing of the anoStore. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anostore_tools.store_tool_id IS 'The tool''s id: 32 random bytes that the script makes. An added tool names it in anotools.shop_tool_id.';
+COMMENT ON COLUMN anostore_tools.folder        IS 'The name of the tool''s folder, as it was on the computer of whoever added it: 1 to 40 small letters, digits and hyphens, with a letter or a digit first. It stands in the address of each of the tool''s files, /anostore/<folder>/<path> under the wallet''s address, and no two tools have one name: the script refuses a folder whose name is taken.';
+COMMENT ON COLUMN anostore_tools.title         IS 'The tool''s title, 1 to 40 characters: the first line of the folder''s about.md, after "Title: ". An added tool''s row of anotools gets it as its own title.';
+COMMENT ON COLUMN anostore_tools.sentence      IS 'One sentence about the tool, 1 to 120 characters: the second line of about.md, after "One sentence: ". The page "anoStore" shows it under the title.';
+COMMENT ON COLUMN anostore_tools.cloud_enabled IS 'Whether the tool''s maker made it for several people too: the third line of about.md, "Cloud enabled: yes" or "Cloud enabled: no". Only a tool that has this set can be added as an anoCloudTool (/add-anostore-tool).';
+COMMENT ON COLUMN anostore_tools.about         IS 'The text of the folder''s about.md, whole, with its first three lines, at most 20,000 bytes: what the tool''s maker wrote about it. The wallet shows it as plain text on the tool''s page in the anoStore. This server hands it out and does not read it.';
+COMMENT ON COLUMN anostore_tools.files         IS 'How many files the folder had.';
+COMMENT ON COLUMN anostore_tools.bytes         IS 'How many bytes the folder''s files had together. No limit.';
+COMMENT ON COLUMN anostore_tools.added_at      IS 'When the script wrote the tool, by this server''s clock. The page "anoStore" lists the tools by it, the newest first.';
+
+CREATE TABLE IF NOT EXISTS anostore_files (
+  file_id       BIGINT  GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  store_tool_id BYTEA   NOT NULL CHECK (octet_length(store_tool_id) = 32),
+  path          TEXT    COLLATE "C" NOT NULL CHECK (char_length(path) BETWEEN 1 AND 200),
+  bytes         BIGINT  NOT NULL CHECK (bytes >= 0),
+  pieces        INTEGER NOT NULL CHECK (pieces >= 0),
+  UNIQUE (store_tool_id, path)
+);
+
+COMMENT ON TABLE  anostore_files               IS 'The files of the tools of the anoStore, one row per file; the file''s bytes are in anostore_file_pieces. Written by scripts/anostore.js with the tool''s row, and never changed or deleted. GET /anostore-file reads the row for each request of a file: it answers a file, or a range of one, to anybody who names the tool''s folder and the file''s path, with no login. In the clear. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anostore_files.file_id       IS 'The file''s number, which PostgreSQL gives it. The file''s pieces name it.';
+COMMENT ON COLUMN anostore_files.store_tool_id IS 'The tool whose file it is: anostore_tools.store_tool_id.';
+COMMENT ON COLUMN anostore_files.path          IS 'The file''s path from the folder''s top, with forward slashes, 1 to 200 characters: parts of small letters, digits, hyphens, underscores and dots, each with a letter or a digit first, as the script checks them. Compared byte by byte (COLLATE "C").';
+COMMENT ON COLUMN anostore_files.bytes         IS 'How many bytes the file has. No limit. An empty file has 0 bytes and no piece.';
+COMMENT ON COLUMN anostore_files.pieces        IS 'How many rows of anostore_file_pieces the file has.';
+
+CREATE TABLE IF NOT EXISTS anostore_file_pieces (
+  file_id BIGINT  NOT NULL,
+  number  INTEGER NOT NULL CHECK (number >= 0),
+  piece   BYTEA   STORAGE EXTERNAL NOT NULL CHECK (octet_length(piece) BETWEEN 1 AND 1048576),
+  PRIMARY KEY (file_id, number)
+);
+
+COMMENT ON TABLE  anostore_file_pieces         IS 'The bytes of the files of the tools of the anoStore, one row per piece of a file, as the pieces of a site''s video are rows of video_pieces. Written by scripts/anostore.js with the file''s row, and never changed or deleted. GET /anostore-file reads the pieces that a request needs, a few at a time, and sends each on before it reads the next. In the clear. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anostore_file_pieces.file_id IS 'The file whose piece it is: anostore_files.file_id.';
+COMMENT ON COLUMN anostore_file_pieces.number  IS 'The piece''s place in the file, from 0. The piece with the number n begins at the byte n times 1,048,576.';
+COMMENT ON COLUMN anostore_file_pieces.piece   IS 'The piece''s bytes as they were in the file: 1,048,576 for every piece but a file''s last, which has what is left. Not compressed (STORAGE EXTERNAL): most files of a tool are compressed already, and PostgreSQL would try each megabyte again at the write.';
+
+CREATE TABLE IF NOT EXISTS anostore_data (
+  tool_id       BYTEA       PRIMARY KEY CHECK (octet_length(tool_id) = 32),
+  open          BOOLEAN     NOT NULL DEFAULT FALSE,
+  bytes         BIGINT      NOT NULL DEFAULT 0 CHECK (bytes >= 0),
+  change_number BIGINT      NOT NULL DEFAULT 0 CHECK (change_number >= 0),
+  written       BOOLEAN     NOT NULL DEFAULT FALSE,
+  restores      INTEGER     NOT NULL DEFAULT 0 CHECK (restores >= 0),
+  used_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+COMMENT ON TABLE  anostore_data                IS 'The data stores of the added tools, one row per tool that has saved something: where the tool''s data store stands. A data store is everything that one added tool has saved, for an anoCloudTool one for everybody in it. Written by the first write of a tool (/anostore-data). Every write, the closing by the timer, an opening (/open-anostore-data) and a restore (/restore-anostore-save) lock the row first, so those run one after the other for one tool; a read takes no lock. The timer of the anoStore reads the table whole once a minute, for the data stores that are open and were not used for ANOSTORE_MINUTES_OPEN minutes. Deleted with the tool (/delete-anotool), and by the timer when it closes a data store whose tool has no blob. In the clear; it holds nothing of what a record says. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anostore_data.tool_id        IS 'The added tool whose data store it is: anotools.tool_id of a tool that names a tool of the anoStore in shop_tool_id.';
+COMMENT ON COLUMN anostore_data.open           IS 'True while the data store''s records are rows of anostore_records, which is while the tool is in use and for ANOSTORE_MINUTES_OPEN minutes after its last use. False while it has no row there and its data is inside its newest blob: a request then gets 409 data store closed, and the wallet hands that blob''s key over.';
+COMMENT ON COLUMN anostore_data.bytes          IS 'How many bytes the data store holds: for each record the bytes of its name and of its value as JSON text, in UTF-8, as anostore_records.bytes has them. A write that would make it larger, and larger than ANOSTORE_MEGABYTES_PER_PERSON megabytes of 1,000,000 bytes for each person in the tool, is refused; a write that makes it no larger, and every delete, are taken. The people of an anoCloudTool are its rows of anocloudtool_people, the owner among them, and a tool of one member has one.';
+COMMENT ON COLUMN anostore_data.change_number  IS 'The number of the data store''s last change: each record that is written, and each that is deleted, gets the next number. It never goes back, also not over a closing and an opening. The wallets of the people in an anoCloudTool are told it (/check-anopod-status) and ask for the names of what changed when it has grown.';
+COMMENT ON COLUMN anostore_data.written        IS 'True when something was written or deleted since the newest blob was made: the closing then makes a new blob. With false it makes none and only deletes the rows. A restore sets it, so that the restored data becomes a blob of its own.';
+COMMENT ON COLUMN anostore_data.restores       IS 'How often an earlier blob was restored into this data store. The wallets that have the tool open are told the number, and one that sees it grow loads the tool anew, because every record may be another.';
+COMMENT ON COLUMN anostore_data.used_at        IS 'When the data store was last used, by this server''s clock: a write, an opening, a restore, or a read, for a read written no more often than once a minute. The ANOSTORE_MINUTES_OPEN minutes are counted from it.';
+
+CREATE TABLE IF NOT EXISTS anostore_records (
+  tool_id       BYTEA       NOT NULL CHECK (octet_length(tool_id) = 32),
+  name          TEXT        COLLATE "C" NOT NULL,
+  value         JSONB       NOT NULL,
+  bytes         INTEGER     NOT NULL,
+  change_number BIGINT      NOT NULL,
+  changed_by    BYTEA       NOT NULL CHECK (octet_length(changed_by) = 32),
+  changed_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (tool_id, name),
+  UNIQUE (tool_id, change_number)
+);
+
+-- No samples of what the records say: the block's head says why.
+ALTER TABLE anostore_records
+  ALTER COLUMN name  SET STATISTICS 0,
+  ALTER COLUMN value SET STATISTICS 0;
+
+COMMENT ON TABLE  anostore_records               IS 'The records of the data stores that are open, one row per record, NOT ENCRYPTED: what an added tool of the anoStore has saved, readable by this server and by whoever reads this database, while the tool is in use and for ANOSTORE_MINUTES_OPEN minutes after its last use. An ordinary table, on all three database servers, in the write-ahead log and in the backups: that is decided (the block''s head). Written and read by /anostore-data, one request of a tool''s page at a time, for the pod whose tool it is and, in an anoCloudTool, for everybody in it; written by /open-anostore-data and /restore-anostore-save from a blob. The timer of the anoStore deletes a data store''s rows when it closes it, and /delete-anotool deletes them with the tool. No check on a record''s name, value or bytes, and no statistics of its name and value (the block''s head says why); this server checks them before it writes. It has no index by a statement of its own, no trigger and no updated_at. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anostore_records.tool_id       IS 'The added tool whose record it is: anotools.tool_id.';
+COMMENT ON COLUMN anostore_records.name          IS 'The record''s name, as the tool gave it: a text of 1 to 200 characters with no control character, which this server checks. Compared byte by byte (COLLATE "C"), so the names that begin with one text stand together in the primary key. No statistics (SET STATISTICS 0).';
+COMMENT ON COLUMN anostore_records.value         IS 'The record''s value: any JSON, at most 1,000,000 bytes as JSON text, which this server checks. JSONB keeps neither the order of an object''s properties nor a property that stands twice, and cannot hold the character with the number 0 or half of a surrogate pair in a text; a value with one of those two is refused. PostgreSQL reads inside it for find and count. No statistics (SET STATISTICS 0).';
+COMMENT ON COLUMN anostore_records.bytes         IS 'How many bytes the record counts toward its data store: the bytes of its name and of its value as JSON text, in UTF-8, as this server counted them at the write.';
+COMMENT ON COLUMN anostore_records.change_number IS 'The number of the write that this record is from: the data store''s change number at that write. A write with `expect` is refused when a record no longer has the number that the tool''s page last saw.';
+COMMENT ON COLUMN anostore_records.changed_by    IS 'The pod that wrote the record: the session that sent the write, never a value of the request. The names of what somebody else wrote are what a wallet is told as changed.';
+COMMENT ON COLUMN anostore_records.changed_at    IS 'When the record was written, by this server''s clock. Kept through a closing and an opening.';
+
+CREATE TABLE IF NOT EXISTS anostore_removed (
+  tool_id       BYTEA  NOT NULL CHECK (octet_length(tool_id) = 32),
+  name          TEXT   COLLATE "C" NOT NULL,
+  change_number BIGINT NOT NULL,
+  changed_by    BYTEA  NOT NULL CHECK (octet_length(changed_by) = 32),
+  PRIMARY KEY (tool_id, name),
+  UNIQUE (tool_id, change_number)
+);
+
+-- No samples of the records' names: the block's head says why.
+ALTER TABLE anostore_removed
+  ALTER COLUMN name SET STATISTICS 0;
+
+COMMENT ON TABLE  anostore_removed               IS 'The names of the records that were deleted from a data store since it was opened, one row per name, NOT ENCRYPTED, as the names in anostore_records are. Written by a write of /anostore-data that deletes a record; the row goes when a record of that name is written again, and all rows of a data store go when the timer closes it and with the tool. Read with anostore_records for the names that somebody else has changed since a change number, so that the other people in an anoCloudTool learn of a delete as they learn of a write. No check on the name and no statistics of it (the block''s head says why). It has no index by a statement of its own, no trigger and no updated_at. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anostore_removed.tool_id       IS 'The added tool whose record was deleted: anotools.tool_id.';
+COMMENT ON COLUMN anostore_removed.name          IS 'The name of the record that was deleted. No statistics (SET STATISTICS 0).';
+COMMENT ON COLUMN anostore_removed.change_number IS 'The data store''s change number at the delete.';
+COMMENT ON COLUMN anostore_removed.changed_by    IS 'The pod that deleted the record: the session that sent the write.';
+
+CREATE TABLE IF NOT EXISTS anostore_blobs (
+  blob_id   BYTEA       PRIMARY KEY CHECK (octet_length(blob_id) = 32),
+  tool_id   BYTEA       NOT NULL CHECK (octet_length(tool_id) = 32),
+  made_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  head      BYTEA       NOT NULL CHECK (octet_length(head) = 1601),
+  key_check BYTEA       NOT NULL CHECK (octet_length(key_check) = 16),
+  records   BIGINT      NOT NULL CHECK (records >= 0),
+  bytes     BIGINT      NOT NULL CHECK (bytes >= 0),
+  pieces    INTEGER     NOT NULL CHECK (pieces >= 0),
+  UNIQUE (tool_id, made_at, blob_id)
+);
+
+COMMENT ON TABLE  anostore_blobs           IS 'The blobs of the added tools, one row per blob: a blob is everything that one added tool had saved at one moment, encrypted; its bytes are in anostore_blob_pieces. Written by the timer of the anoStore when it closes a data store in which something was written since the newest blob, and by /restore-anostore-save for the open records before it replaces them. A tool keeps its newest ANOSTORE_BLOBS_KEPT blobs: whoever writes one deletes the oldest beyond that number, and /delete-anotool deletes all with the tool. This server makes a blob''s key to a public key and forgets it, so it cannot open a blob that it wrote: the wallet of the tool''s pod, or of a person in an anoCloudTool, works the key out from the head and hands it over for one request (/open-anostore-data, /restore-anostore-save). /get-anotool and a refused /anostore-data hand out the newest blob''s id and head, and /list-anostore-saves every blob''s, with its moment, to the tool''s owner. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anostore_blobs.blob_id   IS 'The blob''s id: 32 random bytes that this server makes. It is authenticated with every piece, so a piece of another blob does not decrypt in this one''s place.';
+COMMENT ON COLUMN anostore_blobs.tool_id   IS 'The added tool whose blob it is: anotools.tool_id.';
+COMMENT ON COLUMN anostore_blobs.made_at   IS 'When the blob was made, by this server''s clock: what the wallet shows as the day and time of an earlier save.';
+COMMENT ON COLUMN anostore_blobs.head      IS 'The blob''s head, 1,601 bytes, in the form of the head of a video keeper (src/crypto/anopod-key.js): what a wallet with the private half of the public key works the blob''s key out from. The public key is the chat public key of the tool''s pod for a tool of one member, and the tool''s own (anocloudtools.photo_key, photo_key_pq) for an anoCloudTool.';
+COMMENT ON COLUMN anostore_blobs.key_check IS 'Sixteen bytes that only the blob''s key makes again (blobKeyCheck in src/crypto/store-blob.js). A key that a wallet hands over is held against them before a piece is decrypted, and a wrong one is refused.';
+COMMENT ON COLUMN anostore_blobs.records   IS 'How many records the blob holds.';
+COMMENT ON COLUMN anostore_blobs.bytes     IS 'How many bytes the blob holds before it is encrypted: for each record 60 bytes, its name and its value as JSON text.';
+COMMENT ON COLUMN anostore_blobs.pieces    IS 'How many rows of anostore_blob_pieces the blob has; 0 for a blob of no record.';
+
+CREATE TABLE IF NOT EXISTS anostore_blob_pieces (
+  blob_id BYTEA   NOT NULL CHECK (octet_length(blob_id) = 32),
+  number  INTEGER NOT NULL CHECK (number >= 0),
+  piece   BYTEA   STORAGE EXTERNAL NOT NULL CHECK (octet_length(piece) BETWEEN 17 AND 1048592),
+  PRIMARY KEY (blob_id, number)
+);
+
+COMMENT ON TABLE  anostore_blob_pieces         IS 'The bytes of the blobs of the added tools, one row per piece, encrypted. Written and deleted with the blob''s row. Read piece by piece at an opening and at a restore, with the key that the wallet handed over. This server cannot open a piece without that key. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anostore_blob_pieces.blob_id IS 'The blob whose piece it is: anostore_blobs.blob_id.';
+COMMENT ON COLUMN anostore_blob_pieces.number  IS 'The piece''s place in the blob, from 0. It is the nonce under which the piece is encrypted.';
+COMMENT ON COLUMN anostore_blob_pieces.piece   IS 'Up to 1,048,576 bytes of the blob, encrypted with AES-256-GCM under the blob''s key, with the 16 bytes of its check at the end; the label of the anoStore''s blobs and the blob''s id are authenticated with it. Not compressed (STORAGE EXTERNAL): ciphertext does not compress.';

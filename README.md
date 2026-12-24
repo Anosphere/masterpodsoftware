@@ -78,6 +78,12 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | The secret of an anoCloudTool, encrypted for each person in it and for each who is invited: every key of the tool comes out of it | ciphertext that the server cannot open | the pod that the copy is encrypted for, once it is in the tool |
 | The public key to which an anoCloudTool's photos are encrypted, and the SHA-256 of the key of its entries | in the clear | nobody |
 | What a person who is invited to an anoCloudTool is told before they answer: its title, icon and colour, whose it is, whether it has a script, and whether it sends texts or photos to an AI company | in the clear | the pod that is invited; in its notification the title and the username stay, also when it does not accept or is removed later |
+| A tool of the anoStore, one folder of files that an approved maker made: its folder's name, its title, its one sentence, whether it is cloud enabled, and the text of its `about.md` | in the clear | every personal pod that has finished its setup |
+| The files of a tool of the anoStore | in the clear, as rows of this database, a megabyte each | anybody who asks for a file by its address, with no login |
+| That a pod added a tool of the anoStore, and when | in the clear, in the added tool's own row | the pod itself, and in an anoCloudTool the pods that are in it |
+| The records of an added tool, which are everything that the tool saved, while the tool is in use and for an hour after its last use, by the default of its setting, with which pod wrote each record and when | in the clear, in an ordinary table: on all three database servers, in the write-ahead log and in the backups; the bytes of deleted rows can stay on the disks for longer | the pod itself, and in an anoCloudTool the pods that are in it, through the tool's page; that page is code of the tool's maker, which can connect to the internet |
+| The blobs of an added tool: everything that it had saved at its last 10 closings, by the default of its setting | ciphertext under a key that this server makes to a public key and forgets, so that it cannot open a blob that it wrote; when each was made and how many records and bytes it holds, in the clear | a blob's head to the pods that use the tool, whose wallets work its key out; the blobs' moments to the tool's owner |
+| A blob's key | it arrives in a signed request, opens that one blob in memory, and is written nowhere | nobody |
 | Who is in an anoCloudTool and since when, and who is invited | in the clear | who is in it and since when to everybody in it; who is invited to its owner |
 | Whether a person in an anoCloudTool agreed to its script and to its questions to an AI company | in the clear | nobody |
 | Who changed an entry of an anoCloudTool last, and when | in the clear | the pods that are handed the entry |
@@ -153,13 +159,14 @@ How a script works, what it refuses and how it ends is told in the comment at th
 | `npm run revoke -- <id>` | Ends the pod's appointment; its row stays on record. A moderator is also taken out of the help chats. |
 | `npm run small-selfies -- look` | The one-time job that makes the stored selfies small: `look` writes nothing, `write` in its place writes. |
 | `npm run stickers -- look <folder>` | Puts the stickers of a folder into the database: `look` says what it would write, `write` in its place writes, all or nothing. |
+| `npm run anostore -- look <folder>` | Puts a tool of the anoStore, one folder of files, into the database: `look` says what it would write and names every fault, `write` in its place writes, all or nothing. |
 | `npm run joy-files -- look <folder>` | Puts Joy's three files into the database: `look` says what is new or changed, `write` in its place writes, all or nothing. |
 | `npm run license-price` | Prints the record of prices of the business license; with a first day and a price it writes a price whose first day is still ahead, with `remove` it takes one out. |
 | `npm run make-alert-push-key -- <file>` | Makes this server's key for the phones' delivery services: one line for `.env` in a file that only its owner reads, and it prints the public half. |
 
 ## Who may call what
 
-Every route is a `POST` with a JSON body, except five `GET`s: `GET /` and `GET /health`, the two that each answer a picture, and the one that answers a range of a video. Two of the `POST`s, `/add-keeper` and `/press-anotool-button`, also take a form upload, for a request that carries a photo, and a third, `/add-video-part`, takes nothing else, for one part of a video's file (see "The request envelope"). Each route's row in the part "Routes" names its level.
+Every route is a `POST` with a JSON body, except six `GET`s: `GET /` and `GET /health`, the two that each answer a picture, the one that answers a range of a video, and the one that answers a file of a tool of the anoStore. Two of the `POST`s, `/add-keeper` and `/press-anotool-button`, also take a form upload, for a request that carries a photo, and a third, `/add-video-part`, takes nothing else, for one part of a video's file (see "The request envelope"). Each route's row in the part "Routes" names its level.
 
 | Level | Meaning |
 | --- | --- |
@@ -460,12 +467,12 @@ A video that a member keeps, a video keeper, a video in a post of a site, and a 
 
 | Route | Level | What it does |
 | --- | --- | --- |
-| `/list-anotools` | setup | The caller's kept anoTools and the anoCloudTools that it is in, each with its id, title, icon and colour, and the invitations that wait for its answer; no draft. |
-| `/get-anotool` | setup | One tool, whole: what makes it up, its layouts' names, the caller's typed words and a photo's limits; or what a person in an anoCloudTool has yet to agree to. |
+| `/list-anotools` | setup | The caller's kept tools, the added ones among them, and the anoCloudTools that it is in, each with its id, title, icon and colour, and the open invitations; no draft. |
+| `/get-anotool` | setup | One tool, whole: what makes it up, its layouts' names, typed words and a photo's limits; what a person has yet to agree to; or where an added tool's data store stands. |
 | `/press-anotool-button` | setup | One press of a button of a tool that the caller uses, which runs its anoSkill: on entries, a keeper, a document, a layout, a picture, or a question to a model. |
 | `/get-anotool-photos` | setup | One size of the photos of up to 30 entries of a tool, each encrypted, as it lies in the photo's file. |
 | `/get-anotool-photo-heads` | setup | The first 1,601 bytes of each size of the photos of up to 30 entries: the wallet works a size's key out from them. |
-| `/delete-anotool` | setup | Deletes one tool of the caller's, a draft too, with all that belongs to it, an anoCloudTool for everybody in it; the timer deletes its entries and pictures. |
+| `/delete-anotool` | setup | Deletes one tool of the caller's, a draft too, with all of it, for everybody in it; the timer deletes its entries and pictures, and an added tool's data goes at once. |
 | `/get-anotool-document` | setup | One document of a tool, opened with the tool's key: its texts, its layout, its entries' values, their sums and their count. |
 | `/download-anotool-document` | setup | The Word file of one document: its photos are opened with keys that the wallet hands over, and the AI server's builder makes the file. |
 | `/delete-anotool-document` | setup | Deletes one document of a tool, in an anoCloudTool the caller's own, or any for its owner; its entries and their photos stay. |
@@ -482,6 +489,21 @@ A video that a member keeps, a video keeper, a video in a post of a site, and a 
 | `/list-anocloudtool-people` | setup | Everybody in an anoCloudTool, with their profiles and since when; for its owner also the open invitations. |
 | `/leave-anocloudtool` | setup | Takes the caller out of somebody else's anoCloudTool; what they saved stays in it. |
 | `/remove-from-anocloudtool` | setup | The owner takes a person out of an anoCloudTool; from their next request on nothing of the tool is handed to them. They get a notification. |
+
+### anostore/
+
+The anoStore: tools that approved makers made, each one folder of files that `npm run anostore` puts into the database. A member adds one, and what the added tool saves is its data store.
+
+| Route | Level | What it does |
+| --- | --- | --- |
+| `/list-anostore` | setup | The tools of the anoStore, the newest first: each one's id, folder, title and one sentence, and whether it is cloud enabled. |
+| `/get-anostore-tool` | setup | One tool of the anoStore, with the text of its `about.md` as its maker wrote it. |
+| `/add-anostore-tool` | setup | The caller adds a tool of the anoStore, alone or, a cloud-enabled one, as an anoCloudTool; it counts toward the pod's tools. |
+| `/anostore-data` | setup | One request of an added tool's page to its data store: get, list, find, count or write records, or ask what somebody else changed. |
+| `/open-anostore-data` | setup | Opens a closed data store: the wallet hands the newest blob's key over, and this server writes the blob's records as rows again. |
+| `/list-anostore-saves` | setup | The blobs of an added tool, the newest first, each with its moment and its head; for the tool's owner alone. |
+| `/restore-anostore-save` | setup | The owner has an earlier blob restored: the open records become a blob first, then the chosen blob's records take their place. |
+| `GET /anostore-file/*path` | none | One file of a tool of the anoStore, or a range of it, by the folder's name and the file's path inside the folder. |
 
 ### recovery/
 
@@ -615,7 +637,7 @@ A video that a member keeps, a video keeper, a video in a post of a site, and a 
 | `videos` | one saved video: which keeper, post or chat it belongs to, its length and size, the head for an encrypted one's key, a keeper's file name, a post's or a chat's still picture. |
 | `video_pieces` | one piece of a post's video or of a chat's, a megabyte of it: encrypted for a personal site and for a chat, not encrypted for a business site. |
 | `video_plays` | one play that is under way: the video and, for an encrypted one, its key, which the wallet handed over for this play; unlogged, so on the leading database server alone. |
-| `anotools` | one tool, an anoTool or an anoCloudTool: its title, icon and colour, its page as HTML and CSS, its script, the names of the script's libraries, its fields and its two settings. |
+| `anotools` | one tool: its title, icon and colour, its page as HTML and CSS, its script, its libraries, its fields and its two settings; or the tool of the anoStore that it was added from. |
 | `anotool_buttons` | one button of a tool: the name that it carries in the page, the anoSkill that it calls and that anoSkill's settings. |
 | `anotool_entries` | one entry that a tool saved: what it says as ciphertext under the tool's key, and whose it is, when it was saved and when it ends. |
 | `anotool_photo_saves` | one photo, or one picture of a tool's own, that a pod saved into a tool in the last 24 hours: the day's count of photos is read from these rows. |
@@ -634,6 +656,14 @@ A video that a member keeps, a video keeper, a video in a post of a site, and a 
 | `tool_maker_messages` | one pod's last message in the tool maker: what it is about, where it stands, and Joy's answer as ciphertext; deleted 24 hours after the message came. |
 | `anotool_readable_copies` | one tool that is in use and has a readable copy of its entries: the hash of the key that it was made with, and when it was last used. |
 | `anotool_readable_entries` | one entry of such a tool, in the clear: its values, from which PostgreSQL makes the tool's lists; deleted five minutes after the tool was last used. |
+| `anostore_tools` | one tool of the anoStore: its folder's name, its title, its one sentence, whether it is cloud enabled, and the text of its `about.md`. |
+| `anostore_files` | one file of a tool of the anoStore: its path inside the folder and its length. |
+| `anostore_file_pieces` | one piece of such a file, 1,048,576 bytes at the most, in the clear. |
+| `anostore_data` | one added tool's data store: whether it is open, how many bytes it holds, the number of its last change, and when it was last used. |
+| `anostore_records` | one record of an open data store, in the clear: its name, its value as JSON, who wrote it and when; deleted when the data store closes. |
+| `anostore_removed` | one name of a record that was deleted from an open data store, kept to tell the others in the tool; deleted when the data store closes. |
+| `anostore_blobs` | one blob, an added tool's whole data at one moment, encrypted: its head, its key's check, and how many records, bytes and pieces it has. |
+| `anostore_blob_pieces` | one piece of such a blob, as ciphertext that this server cannot open without the blob's key. |
 | `recovery_cases` | one recovery case: the lookup id, the pod that is recovered, the contact email and phone, and the status. |
 | `recovery_pods` | one case's recovery pod: the recovery passkey, its session, and the hybrid key that the bankers encrypt shares to. |
 | `recovery_shares` | one share that a keyholder posted to a case, as posted. |
@@ -686,7 +716,7 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | --- | --- | --- |
 | `NODE_ENV` | `development` | Read at the start; nothing in this program acts on it. |
 | `PORT` | `3100` | The port that the server listens on. |
-| `WORKERS` | `0` | How many workers answer the requests. `0`, or not set: one process does everything. A number: a primary process starts that many workers and runs the seven timers itself. |
+| `WORKERS` | `0` | How many workers answer the requests. `0`, or not set: one process does everything. A number: a primary process starts that many workers and runs the eight timers itself. |
 | `PGHOST` | `127.0.0.1` | The host of PostgreSQL. |
 | `PGPORT` | `5432` | The port of PostgreSQL. |
 | `PGDATABASE` | none: required | The name of the database. |
@@ -768,7 +798,10 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `ANOTOOLS_MAKER_EFFORT` | `high` | How hard that model thinks before it answers in the tool maker: `low`, `medium` or `high`. |
 | `ANOTOOLS_MAKER_MESSAGES_PER_DAY` | `10` | How many messages one pod sends in the tool maker in one day (UTC); they are not counted among its messages to Joy in her own chat. |
 | `ANOTOOLS_TOOLS_PER_DAY` | `4` | How many anoTools one pod keeps in any 24 hours: a tool that Joy made in the tool maker counts when its member keeps it. |
-| `ANOTOOLS_TOOLS_PER_POD` | `200` | How many kept anoTools one pod has at the most. |
+| `ANOTOOLS_TOOLS_PER_POD` | `200` | How many kept anoTools one pod has at the most, those that it added from the anoStore among them. |
+| `ANOSTORE_MINUTES_OPEN` | `60` | For how many minutes after its last use the records of an added tool stay rows that are not encrypted; then the timer of the anoStore makes them a blob. |
+| `ANOSTORE_BLOBS_KEPT` | `10` | How many blobs of one added tool are kept; the oldest goes when a new one is written. |
+| `ANOSTORE_MEGABYTES_PER_PERSON` | `10` | How many megabytes the data store of an added tool holds at the most for each person in the tool. |
 | `HELP_CHAT_KEEP_DAYS` | `30` | For how many days of 24 hours an ended help chat can still be read; then the timer of the help chats deletes it. A whole number from 1 to 89,478,485. |
 | `LIVEKIT_URL` | none: video calls are off | The media server's address, `ws://` or `wss://` and a host. With one or two of its three settings set, or another form, this server does not start. |
 | `LIVEKIT_API_KEY` | none | The name of the key with which this server signs its requests to the media server and every access token. |
@@ -799,11 +832,11 @@ inserts the `appointments` row with `appointed_by = 'operator'`, or ends the pod
 
 ```
 src/
-  server.js        starts the server, its workers when the setting WORKERS names a number, and its seven timers, and shuts down cleanly
+  server.js        starts the server, its workers when the setting WORKERS names a number, and its eight timers, and shuts down cleanly
   app.js           builds the Express app, sets the largest body and mounts the routers
   config/          the settings, read and checked once at the start
   db/              the shared connection pool, and the helper for a transaction
-  crypto/          bytes, canonical JSON, hashes and the two signatures; this server's two encryptions: hybrid.js, to a personal site's key, and anopod-key.js, to a pod's own key; video-pieces.js, the pieces of a video under a key of its own
+  crypto/          bytes, canonical JSON, hashes and the two signatures; this server's two encryptions: hybrid.js, to a personal site's key, and anopod-key.js, to a pod's own key; video-pieces.js, the pieces of a video under a key of its own; store-blob.js, the pieces of a blob of the anoStore under a key of its own
   util/            ids, the checks of an image, and the shape of an answer and of a refusal
   middleware/      the answer to an unknown path, and the handler of an error
   health/          the health check
@@ -831,6 +864,7 @@ src/
   keepers/         keepers, the photos that a pod keeps: saving, the list, the search, and the calls to the two servers, Anthropic and the two buckets; a video keeper is listed and found here too
   videos/          videos, the videos that a pod keeps, the videos in the posts of sites and the videos in chats: the upload in parts, the calls to the converting server, the play, the delete of a chat's video, and the timer that saves a converted video as a keeper, writes it with its post or saves it for its chat
   anotools/        anoTools, the small apps of a member's own: the list, one tool, a press of a button, the ten anoSkills, the readable copy of a tool in use, from which PostgreSQL makes its lists, the questions to the two models, a tool's photos in their two buckets, the search by a sentence, documents and their layouts, a tool's own pictures, typed words, the delete of a tool, the timer, the tool maker: a message to Joy, where a pod's last message stands, the check of a tool, and the draft; and the anoCloudTools, which several members use together: who is in one, the invitations, and what each person is let see and do
+  anostore/        the anoStore: the tools that approved makers made and their files, the adding of one, an added tool's data store with its records, its blobs and a restore, and the timer that closes a data store
   recovery/        the recovery of a locked-out person: the case, its recovery pod, the moderators' part, the shares and the finish
   attesting/       the attestors' cases on assisted trades and on disputed escrows, and the person's part in them
   break-glass/     the break-glass moves of a recovery, and the attestors' sign-offs on them
@@ -849,7 +883,7 @@ docs/              old papers, frozen: see the last part
 
 Each feature folder has its router (the paths and their levels), its handlers (HTTP in and out only), its service (the checks, in order, which answer `ok(status, body)` or `refuse(status, reason)`) and its queries (the SQL). Every write of more than one row is one transaction through `src/db/transaction.js`.
 
-Seven timers run in the process, each once at the start. Five then run every minute: the DAO clock (`src/dao/dao-clock.js`), the alert sender (`src/alerts/alert-sender.js`), the payment clock (`src/site-payments/payment-clock.js`), the timer of the anoTools (`src/anotools/anotools.timer.js`) and the timer of the help chats (`src/help/help.timer.js`). The sixth, the timer of the calls (`src/calls/calls.timer.js`), runs every 15 seconds, and only while the three settings of the media server are set; the same run looks after the live streams of the sites (`src/live/live.timer.js`). The seventh, the timer of the videos (`src/videos/videos.timer.js`), runs every 10 seconds, and only while videos are on. With the setting `WORKERS` they run in the primary process alone; a worker runs none of them, and still sends at once a security alert that a request of its own raised. Three files call the validators: `src/dao/validators.client.js` for the DAO stakes, `src/license/fund-payments.client.js` for what an account paid into the fund, and `src/site-payments/confirm.client.js` for whether a transfer is written.
+Eight timers run in the process, each once at the start. Six then run every minute: the DAO clock (`src/dao/dao-clock.js`), the alert sender (`src/alerts/alert-sender.js`), the payment clock (`src/site-payments/payment-clock.js`), the timer of the anoTools (`src/anotools/anotools.timer.js`), the timer of the anoStore (`src/anostore/anostore.timer.js`) and the timer of the help chats (`src/help/help.timer.js`). The seventh, the timer of the calls (`src/calls/calls.timer.js`), runs every 15 seconds, and only while the three settings of the media server are set; the same run looks after the live streams of the sites (`src/live/live.timer.js`). The eighth, the timer of the videos (`src/videos/videos.timer.js`), runs every 10 seconds, and only while videos are on. With the setting `WORKERS` they run in the primary process alone; a worker runs none of them, and still sends at once a security alert that a request of its own raised. Three files call the validators: `src/dao/validators.client.js` for the DAO stakes, `src/license/fund-payments.client.js` for what an account paid into the fund, and `src/site-payments/confirm.client.js` for whether a transfer is written.
 
 ## Not built, by decision
 

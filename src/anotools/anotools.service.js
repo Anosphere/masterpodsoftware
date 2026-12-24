@@ -1,3 +1,4 @@
+import { openAdded } from '../anostore/anostore.service.js';
 import { env } from '../config/env.js';
 import { decodeBytes } from '../crypto/bytes.js';
 import { TOOL_KEY_BYTES } from '../crypto/tool-key.js';
@@ -43,7 +44,8 @@ import { saveEntry } from './anotools.save.js';
  *
  * A tool is one of two types, and it keeps its type. An ordinary anoTool
  * is its member's alone. An anoCloudTool is used by its owner, who had Joy
- * make it, and by the members whom the owner invites, up to
+ * make it or added it from the anoStore, and by the members whom the
+ * owner invites, up to
  * ANOTOOLS_PEOPLE_PER_TOOL of them: they save into the same place. Ten of
  * the routes work for everybody in it: the list, one tool whole, the
  * press, the two for photos, the three of one document, the tool's own
@@ -58,9 +60,15 @@ import { saveEntry } from './anotools.save.js';
  * Joy in the tool maker: she hands the whole tool over, the check reads
  * it (anotools.check.js), and it is written as the pod's draft, which
  * the member tries and then keeps or throws away. No route carries a
- * tool, so nothing but such a hand-over writes a tool's row or a
- * button's, and a kept tool changes only when its member keeps a
- * change. A layout is written by a hand-over as well, and by one
+ * tool, so nothing but such a hand-over writes the row of a tool that
+ * Joy made or a button's, and a kept tool changes only when its member
+ * keeps a change. A tool that a member adds from the anoStore gets its
+ * row of anotools from /add-anostore-tool
+ * (src/anostore/anostore.service.js): the row names the tool of the
+ * anoStore and holds no page, no button and no script, so no press finds
+ * a button of it and the tool maker changes no such tool. It is listed
+ * and deleted as every tool is, and /get-anotool answers it in a form of
+ * its own. A layout is written by a hand-over as well, and by one
  * anoSkill, make_layout. One route deletes a tool for its member,
  * /delete-anotool; a draft is also deleted when its change is kept,
  * when a hand-over for another thing takes its place, and by the timer
@@ -242,18 +250,22 @@ export function toolOut(tool, buttons) {
  * `tools` are the kept tools that the caller uses, in the order in which
  * they came to the caller, the oldest first: their own, and the
  * anoCloudTools of others that they are in. Each { toolId, title, icon,
- * colour, cloud }; `cloud` is null for an ordinary anoTool, and for an
- * anoCloudTool { mine, owner, people }: whether the caller is its owner,
- * the owner's username, and how many people are in it. The pod's draft,
+ * colour, cloud, store }; `cloud` is null for an ordinary anoTool, and for
+ * an anoCloudTool { mine, owner, people }: whether the caller is its owner,
+ * the owner's username, and how many people are in it. `store` is null
+ * for a tool that Joy made, and { folder } for one that was added from
+ * the anoStore: the name of its folder there, whose file icon.png is the
+ * tool's picture. The pod's draft,
  * the tool that Joy made in the tool maker and that the member has not
  * kept yet, is left out (anotools.drafts.js).
  *
  * `invites` are the invitations to an anoCloudTool that wait for the
  * caller's answer, the oldest first, each { toolId, title, icon, colour,
- * owner, invitedAt, script, ai }: the tool, the profile of its owner, the
- * moment of the invitation, whether the tool has a script, and whether a
- * button of it sends texts or photos to an AI company. The wallet says
- * the last two before the caller accepts.
+ * owner, invitedAt, script, ai, store }: the tool, the profile of its
+ * owner, the moment of the invitation, whether the tool has a script,
+ * whether a button of it sends texts or photos to an AI company, and
+ * `store` as for a tool. The wallet says before the caller accepts what
+ * script and ai tell, and for an added tool that it is from the anoStore.
  *
  * 403 not for a business pod.
  */
@@ -338,6 +350,12 @@ export async function list(anopod) {
  * The pod's draft is handed out as any tool of the pod is: the wallet
  * reads it here to show its try-out.
  *
+ * A tool that was added from the anoStore is answered in a form of its
+ * own, 200 { toolId, store, data, cloud }: it has no page, no button and
+ * no script here, so the caller is asked nothing. The answer is that of
+ * openAdded() in src/anostore/anostore.service.js, which tells where the
+ * tool's files are and where its data store stands.
+ *
  * The refusals, in the order of the checks: 403 not for a business pod;
  * 400 invalid toolId; 404 tool not found for an id that names no tool
  * that this pod uses.
@@ -354,6 +372,8 @@ export async function get(anopod, body) {
     if ((asks.script && !agreed.script) || (asks.ai && !agreed.ai)) return ok(200, { toolId: toHex(toolId), asks, title: tool.title, owner: tool.cloud.owner });
     if (asks.script || asks.ai) await agree(toolId, anopod.anopodId, agreed);
   }
+  // A tool that was added from the anoStore has no page of its own here: the wallet is told where its files are and where its data store stands.
+  if (tool.shopToolId !== null) return openAdded(anopod, tool);
   const buttons = await listButtons(toolId);
   const layouts = await listLayoutNames(toolId);
   const typed = await listTyped(toolId, anopod.anopodId);
@@ -500,7 +520,9 @@ export async function press(anopod, body, photo) {
  * found, and no read finds an entry of it. The entries' rows and the
  * files of their photos, and the pictures' files and rows, are deleted
  * by the timer (anotools.timer.js). A keeper that was made from a photo
- * of the tool stays.
+ * of the tool stays. What a tool that was added from the anoStore has
+ * saved, the records of its data store and its blobs, is deleted in the
+ * same transaction; the tool of the anoStore itself stays.
  *
  * An anoCloudTool is deleted for everybody in it, and by its owner alone.
  * In the same transaction each other person in it gets a notification with
