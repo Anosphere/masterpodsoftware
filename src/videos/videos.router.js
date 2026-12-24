@@ -9,7 +9,8 @@ import { addVideoPart, deleteVideo, endVideoPlay, getVideo, playVideo, startVide
  * level "setup": the start of an upload, one part of the phone's file,
  * where a video stands, the start of a play and its end, and the delete
  * of a chat's video by its sender. An upload is the caller's own; a
- * video keeper is handed to its own pod alone, a post's video to whoever
+ * video keeper is handed to its own pod and to the people in a circle
+ * that its pod shares it with, a post's video to whoever
  * is handed the post, and a chat's video to the members of its chat. A
  * business pod has no video keepers. Every pod is refused while videos
  * are off, but for the delete of a chat's video, which writes to the

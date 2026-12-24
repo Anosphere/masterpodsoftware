@@ -11,7 +11,7 @@ const MAX_LIMIT = 500;
 const MAX_MARK = 500;
 
 /**
- * The forty-six kinds of a notification: the names in the check on
+ * The fifty-four kinds of a notification: the names in the check on
  * notifications.kind (db/schema.sql; spec section 6). `kinds` of
  * /list-notifications takes these names and no other. Three are a
  * business pod's (spec section 39), four are the business sites' (spec
@@ -26,11 +26,19 @@ const MAX_MARK = 500;
  * a tool, and a tool deleted (src/anotools/anocloudtools.service.js),
  * one, toolMakerAnswered, tells a pod that Joy answered its
  * message in the tool maker, or made its tool, after the wallet had gone
- * (src/anotools/anotools.maker.js), and the last four tell a pod that its
+ * (src/anotools/anotools.maker.js), four tell a pod that its
  * video is among its keepers, videoKeeperSaved, or was not saved,
  * videoKeeperRefused, and that its video is posted on its site,
  * videoPostSaved, or was not posted, videoPostRefused
- * (src/videos/videos.timer.js).
+ * (src/videos/videos.timer.js), and the last eight are those of anoShare
+ * (src/anoshare/): an invitation to be shown a member's keepers,
+ * anoshareInvite, and its two answers, anoshareAccepted and
+ * anoshareDeclined; keepers that a member newly shares with the pod,
+ * anoshareShared; new comments under a keeper that the pod shared,
+ * anoshareCommented; and for a video keeper that the pod shared, that
+ * its check has ended and it is shared, anoshareVideoShared, that the
+ * picture check stopped it, anoshareVideoStopped, or that it could not
+ * be checked, anoshareVideoFailed.
  */
 const KINDS = [
   'vouchRequest', 'vouchApproved', 'vouchDeclined', 'vouched',
@@ -52,6 +60,9 @@ const KINDS = [
   'toolMakerAnswered',
   'videoKeeperSaved', 'videoKeeperRefused',
   'videoPostSaved', 'videoPostRefused',
+  'anoshareInvite', 'anoshareAccepted', 'anoshareDeclined',
+  'anoshareShared', 'anoshareCommented',
+  'anoshareVideoShared', 'anoshareVideoStopped', 'anoshareVideoFailed',
 ];
 
 /** True when a body names a field: the value is there and not null. */
@@ -64,7 +75,7 @@ function isNumberFrom(value, min) {
   return Number.isSafeInteger(value) && value >= min;
 }
 
-/** True for the `kinds` of /list-notifications: a list of 1 to 46 of the kinds, each of them once. */
+/** True for the `kinds` of /list-notifications: a list of 1 to 54 of the kinds, each of them once. */
 function areKinds(value) {
   return (
     Array.isArray(value) &&
