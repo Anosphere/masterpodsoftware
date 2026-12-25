@@ -16,6 +16,7 @@ import { callsRouter } from './calls/calls.router.js';
 import { chatRouter } from './chat/chat.router.js';
 import { env } from './config/env.js';
 import { daoRouter } from './dao/dao.router.js';
+import { eventsRouter } from './events/events.router.js';
 import { healthRouter } from './health/health.router.js';
 import { helpRouter } from './help/help.router.js';
 import { joyRouter } from './joy/joy.router.js';
@@ -77,6 +78,7 @@ export function createApp() {
   app.use(helpRouter); // owns the seven routes of the help requests, /request-help to /end-help-chat
   app.use(callsRouter); // owns the five routes of the calls: /start-chat-call and /join-chat-call, and /remove-chat-call-person, /mute-chat-call-person and /end-chat-call of the person in charge of a call
   app.use(liveRouter); // owns the four routes of the live streams of the sites, /start-live-stream, /announce-live-stream, /watch-live-stream and /end-live-stream
+  app.use(eventsRouter); // owns the seven routes of the events, /create-event, /update-event, /cancel-event, /list-events, /get-event, /get-event-room-key and /join-event
   app.use(stickersRouter); // owns /list-stickers and GET /sticker-picture/:set/:number
   app.use(marketplaceRouter); // owns /create-listing, /close-listing, /list-listings, /get-listing
   app.use(anoscoreRouter); // owns /confirm-chat-trade

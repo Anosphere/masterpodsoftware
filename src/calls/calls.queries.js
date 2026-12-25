@@ -14,7 +14,9 @@ import { pool } from '../db/pool.js';
  * an end deletes the call's rows of chat_room_call_removals between the
  * two, and the one that takes a person out locks the call's row and
  * writes one row there: the block of that table in db/schema.sql says
- * why neither waits in a ring.
+ * why neither waits in a ring. In an event room the one that writes an
+ * end writes the event's row after chat_rooms, as its last statement
+ * (the events block of db/schema.sql).
  */
 
 /** A call's row as { callId, chatRoomId, startedBy, startedAt, endedAt }; `endedAt` is null while the call is running. */

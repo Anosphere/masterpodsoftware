@@ -7,6 +7,7 @@ import { findCase as findBreakGlassCase } from '../break-glass/break-glass.queri
 import { env } from '../config/env.js';
 import { decodeBytes } from '../crypto/bytes.js';
 import { isUniqueViolation, withTransaction } from '../db/transaction.js';
+import { findEvent, notBegun, onList } from '../events/events.queries.js';
 import { findHelpRequest, lockChatRoomsForWrite, lockHelpRequest } from '../help/help.queries.js';
 import { findListing, findListingByRoom } from '../marketplace/listings.queries.js';
 import { notify } from '../notifications/notifications.queries.js';
@@ -71,10 +72,17 @@ import {
  * (invite), no message of it is edited or deleted (changeMessage), nobody
  * leaves it while its help request is current (leave), and it takes no
  * message once its help request is ended (sendMessage).
+ * An event room, which is the private room of an event
+ * (src/events/events.service.js), has rules of its own in four routes
+ * here: nobody is invited into it (invite), its creator leaves it only
+ * once the event is over or cancelled (leave), and it has a picture,
+ * which is the event's and which its creator sets until the event has
+ * begun (setRoomPicture, getRoomPicture). Its members are written by
+ * /create-event and /join-event.
  * A video that a member sends into a chat is no part of this file:
  * src/videos/ takes it and keeps it. The message that names the video is
- * a message like every other here, ciphertext that this server cannot
- * read: so /delete-message deletes the message and not the video, and
+ * a message like every other here, ciphertext that this server does
+ * not read: so /delete-message deletes the message and not the video, and
  * the sender's wallet sends /delete-video beside it.
  * The server never opens a wrapped room key or a message; it checks who
  * may do what and stores bytes. Each function runs its route's checks in
@@ -229,7 +237,9 @@ export async function createRoom(anopod, body) {
  * case_id) takes only a person on its case or an appointed attestor. A
  * help chat takes no invite from anybody: 403 a help chat takes no
  * invite. The only ways into one are /start-help-chat and
- * /join-help-chat.
+ * /join-help-chat. An event room takes none either: 403 an event room
+ * takes no invite. The only ways into one are /create-event and
+ * /join-event.
  */
 export async function invite(anopod, body) {
   if (
@@ -245,6 +255,7 @@ export async function invite(anopod, body) {
   const anopodIdTo = decodeId(body.anopodIdTo);
   if (room === null) return refuse(403, 'only the creator invites');
   if (room.helpRequestId !== null) return refuse(403, 'a help chat takes no invite');
+  if (room.eventId !== null) return refuse(403, 'an event room takes no invite');
   if (!room.creatorAnopodId.equals(anopod.anopodId)) {
     // Not the creator: a member of a listing chat, bringing an attestor in.
     const bringsAttestor =
@@ -430,6 +441,13 @@ export async function declineJoin(anopod, body) {
  * with it that its approval earned the room's creator
  * (src/anoscore/anoscore.queries.js), in the same transaction; a member
  * who was invited earned the creator none.
+ *
+ * In an event room a member leaves at any time: that is how a pod says
+ * that it is not coming. The event's creator, who made the room, stays
+ * while the event is on the list, and can leave once it is over or
+ * cancelled; an event that was never begun is over two hours after its
+ * moment (onList in src/events/events.queries.js). The write takes the
+ * lock on chat_rooms first, as in a help chat.
  */
 export async function leave(anopod, body) {
   if (!isObject(body) || typeof body.chatRoomId !== 'string') return refuse(400, BAD_SHAPE);
@@ -445,10 +463,15 @@ export async function leave(anopod, body) {
     });
     return ok(200, { chatRoomId: toHex(chatRoomId) });
   }
-  if (room !== null && room.creatorAnopodId.equals(anopod.anopodId)) return refuse(409, 'the creator cannot leave');
+  if (room !== null && room.creatorAnopodId.equals(anopod.anopodId)) {
+    // The creator of an event room can leave once its event is no longer on the list.
+    const event = room.eventId === null ? null : await findEvent(room.eventId);
+    if (event === null || onList(event)) return refuse(409, 'the creator cannot leave');
+  }
   if (room !== null && room.type === 'private' && room.listingId !== null) return refuse(409, 'nobody leaves a marketplace chat');
 
   await withTransaction(async (client) => {
+    if (room !== null && room.eventId !== null) await lockChatRoomsForWrite(client);
     await deleteMember(client, chatRoomId, anopod.anopodId);
     if (room !== null && room.type === 'public') await removePoints(client, room.creatorAnopodId, 'roomMember', chatRoomId, anopod.anopodId);
   });
@@ -546,14 +569,21 @@ export async function listPublicRooms(body) {
  * image } } (2026-11-22, spec section 27). The creator of a public room
  * gives it a picture, or another in place of the one it has. With the
  * image scanner on (spec section 38) the picture is first drawn again and
- * judged, and the redrawn JPEG is what is stored.
+ * judged, and the redrawn JPEG is what is stored. The creator of an
+ * event room gives it a picture in the same way, which is the event's
+ * picture, until the event has begun: 409 event cancelled, 409 event
+ * begun and 409 event over, as /update-event answers them.
  */
 export async function setRoomPicture(anopod, body) {
   if (!isObject(body) || typeof body.chatRoomId !== 'string') return refuse(400, BAD_SHAPE);
   const chatRoomId = decodeId(body.chatRoomId);
   const room = chatRoomId === null ? null : await findRoom(chatRoomId);
   if (room === null || !room.creatorAnopodId.equals(anopod.anopodId)) return refuse(403, 'only the creator sets the picture');
-  if (room.type !== 'public') return refuse(400, 'only a public room has a picture');
+  if (room.type !== 'public' && room.eventId === null) return refuse(400, 'only a public room has a picture');
+  if (room.eventId !== null) {
+    const event = await findEvent(room.eventId);
+    if (event === null || !notBegun(event)) return refuse(409, event === null || event.over ? 'event over' : event.cancelled ? 'event cancelled' : 'event begun');
+  }
   const picture = decodeImage(body.picture);
   if (picture.reason) return refuse(400, `invalid picture: ${picture.reason}`);
   if (picture.bytes.length > PICTURE_MAX_BYTES) return refuse(400, `invalid picture: image must be at most ${PICTURE_MAX_BYTES} bytes`);
@@ -576,13 +606,15 @@ export async function setRoomPicture(anopod, body) {
 /**
  * POST /get-chat-room-picture. Body { chatRoomId } (2026-11-22, spec
  * section 27). The picture of a public room, for any caller at level
- * setup: it is as public as the room's name.
+ * setup: it is as public as the room's name. And the picture of an
+ * event room, which is the event's picture and as public as the event's
+ * name.
  */
 export async function getRoomPicture(body) {
   if (!isObject(body) || typeof body.chatRoomId !== 'string') return refuse(400, BAD_SHAPE);
   const chatRoomId = decodeId(body.chatRoomId);
   const room = chatRoomId === null ? null : await findRoom(chatRoomId);
-  if (room === null || room.type !== 'public') return refuse(404, 'room not found');
+  if (room === null || (room.type !== 'public' && room.eventId === null)) return refuse(404, 'room not found');
   const found = await findRoomPicture(chatRoomId);
   if (found === null) return refuse(404, 'no picture');
   return ok(200, { chatRoomId: toHex(chatRoomId), ...found });

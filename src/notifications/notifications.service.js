@@ -11,7 +11,7 @@ const MAX_LIMIT = 500;
 const MAX_MARK = 500;
 
 /**
- * The fifty-four kinds of a notification: the names in the check on
+ * The fifty-seven kinds of a notification: the names in the check on
  * notifications.kind (db/schema.sql; spec section 6). `kinds` of
  * /list-notifications takes these names and no other. Three are a
  * business pod's (spec section 39), four are the business sites' (spec
@@ -30,7 +30,7 @@ const MAX_MARK = 500;
  * video is among its keepers, videoKeeperSaved, or was not saved,
  * videoKeeperRefused, and that its video is posted on its site,
  * videoPostSaved, or was not posted, videoPostRefused
- * (src/videos/videos.timer.js), and the last eight are those of anoShare
+ * (src/videos/videos.timer.js), eight are those of anoShare
  * (src/anoshare/): an invitation to be shown a member's keepers,
  * anoshareInvite, and its two answers, anoshareAccepted and
  * anoshareDeclined; keepers that a member newly shares with the pod,
@@ -38,7 +38,11 @@ const MAX_MARK = 500;
  * anoshareCommented; and for a video keeper that the pod shared, that
  * its check has ended and it is shared, anoshareVideoShared, that the
  * picture check stopped it, anoshareVideoStopped, or that it could not
- * be checked, anoshareVideoFailed.
+ * be checked, anoshareVideoFailed, and the last three are those of the
+ * events (src/events/), each for the members of an event room but the
+ * event's creator: that the event has begun, eventBegun, that its
+ * moment was changed, eventMoved, and that it was cancelled,
+ * eventCancelled.
  */
 const KINDS = [
   'vouchRequest', 'vouchApproved', 'vouchDeclined', 'vouched',
@@ -63,6 +67,7 @@ const KINDS = [
   'anoshareInvite', 'anoshareAccepted', 'anoshareDeclined',
   'anoshareShared', 'anoshareCommented',
   'anoshareVideoShared', 'anoshareVideoStopped', 'anoshareVideoFailed',
+  'eventBegun', 'eventMoved', 'eventCancelled',
 ];
 
 /** True when a body names a field: the value is there and not null. */
@@ -75,7 +80,7 @@ function isNumberFrom(value, min) {
   return Number.isSafeInteger(value) && value >= min;
 }
 
-/** True for the `kinds` of /list-notifications: a list of 1 to 54 of the kinds, each of them once. */
+/** True for the `kinds` of /list-notifications: a list of 1 to 57 of the kinds, each of them once. */
 function areKinds(value) {
   return (
     Array.isArray(value) &&

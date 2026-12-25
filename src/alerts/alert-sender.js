@@ -1,5 +1,6 @@
 import { env } from '../config/env.js';
 import { withTransaction } from '../db/transaction.js';
+import { PUSH_MINUTES, claimPushes, deletePush, dropOldPushes } from '../events/events.queries.js';
 import { decodeId, toHex } from '../util/ids.js';
 import { isObject } from '../util/is-object.js';
 import { raiseAlert } from './alert-events.js';
@@ -36,6 +37,12 @@ import { validatorKeys } from './validator-keys.js';
  *      the email company one after another, because it limits the requests
  *      of one second; then each outcome is written. A round that took
  *      fewer than ROUND_SIZE messages and raised no alert is the last.
+ *   3. The notifications that tell phones that an event has begun
+ *      (event_pushes; src/events/), at most EVENT_ROUNDS rounds. They are
+ *      no security alerts and have a table of their own: a row that is
+ *      PUSH_MINUTES minutes old is deleted unsent, a row that was sent is
+ *      deleted, and a row whose send failed stays for the next run
+ *      (eventRound).
  *
  * Each message is built and sent on its own. Whatever throws for one
  * message, while its words are made, its body is scrambled or its request
@@ -67,6 +74,9 @@ const SEND_EVERY_MS = 60_000;
 /** How many rounds one run makes at most, and how many messages one round takes. */
 const ROUNDS = 10;
 const ROUND_SIZE = 20;
+
+/** How many rounds of the events' notifications one run makes at most; a round takes ROUND_SIZE of them. */
+const EVENT_ROUNDS = 50;
 
 /** How long a delivery service gets to answer, in milliseconds. */
 const TIMEOUT_MS = 10_000;
@@ -195,15 +205,18 @@ async function prepare(client, message) {
  * scrambled body, POSTed to the phone's delivery address. A status from
  * 200 to 299 means taken; 404 or 410 that the phone is gone; anything
  * else, also no answer, is a failure. A redirect is not followed. The
- * failure's words never hold the delivery address.
+ * failure's words never hold the delivery address. `ttl` is for how many
+ * seconds the delivery service keeps the notification for a phone that
+ * is switched off: PUSH_TTL_SECONDS for a security alert, and what is
+ * left of its PUSH_MINUTES minutes for the notification of an event.
  */
-async function sendPush({ endpoint, body, authorization }) {
+async function sendPush({ endpoint, body, authorization, ttl = PUSH_TTL_SECONDS }) {
   let response;
   try {
     response = await fetch(endpoint, {
       method: 'POST',
       headers: {
-        TTL: String(PUSH_TTL_SECONDS),
+        TTL: String(ttl),
         Urgency: 'high',
         'Content-Encoding': 'aes128gcm',
         'Content-Type': 'application/octet-stream',
@@ -296,17 +309,93 @@ function round() {
   });
 }
 
-/** One run: what is due to come off, then the sending. */
+/**
+ * One round of the notifications that tell phones that an event has
+ * begun, one transaction. Up to ROUND_SIZE rows of event_pushes are
+ * taken and held, without the rows that this run has tried already
+ * (`tried`, which gets the id of each row that is taken), and their
+ * requests are made, all at once. What a phone is sent is { kind:
+ * 'eventBegun', name }, the event's name, scrambled for that phone as a
+ * security alert is. The delivery service is told to keep it for the
+ * seconds that are left of the row's PUSH_MINUTES minutes and no longer.
+ * A row that the delivery service took is deleted. So is a row that
+ * cannot be sent: its phone is off the pod's list or is being taken off,
+ * the delivery service no longer knows the phone, its event has no row,
+ * or its body could not be made. The phone's own row in alert_phones is
+ * left as it is: the sending of the security alerts takes a phone off
+ * that the delivery service no longer knows. A row whose send failed
+ * stays, and the sender's next run tries it again. Returns { taken,
+ * sent, kept, dropped }, how many rows it took and what became of them.
+ */
+function eventRound(tried) {
+  return withTransaction(async (client) => {
+    const rows = await claimPushes(client, ROUND_SIZE, tried);
+    const jobs = [];
+    for (const row of rows) {
+      tried.push(row.pushId);
+      const phone = row.name === null ? null : await findPhone(row.phoneId, client);
+      if (phone === null || phone.removesAt !== null) {
+        jobs.push({ row, outcome: 'dropped' });
+        continue;
+      }
+      try {
+        const body = encryptPush(Buffer.from(JSON.stringify({ kind: 'eventBegun', name: row.name }), 'utf8'), phone.p256dh, phone.auth);
+        jobs.push({ row, request: { endpoint: phone.endpoint, body, authorization: tokenFor(new URL(phone.endpoint).origin), ttl: row.secondsLeft } });
+      } catch {
+        jobs.push({ row, outcome: 'dropped' });
+      }
+    }
+    await Promise.all(
+      jobs.filter((job) => job.request !== undefined).map(async (job) => {
+        const outcome = await sendPush(job.request).catch(() => failed('no answer'));
+        job.outcome = outcome.type === 'sent' ? 'sent' : outcome.type === 'unreachable' ? 'dropped' : 'kept';
+      }),
+    );
+    const counts = { taken: rows.length, sent: 0, kept: 0, dropped: 0 };
+    for (const job of jobs) {
+      counts[job.outcome] += 1;
+      if (job.outcome !== 'kept') await deletePush(client, job.row.pushId);
+    }
+    return counts;
+  });
+}
+
+/**
+ * One run's notifications of the events: the rows that are PUSH_MINUTES
+ * minutes old are deleted, unsent, also while the phones are off; then,
+ * with the phones on, the rounds, until a round took fewer than
+ * ROUND_SIZE rows. The log gets one line for a run that deleted old rows
+ * and one for a run that took rows, each with numbers alone.
+ */
+async function tellOfEvents() {
+  const old = await dropOldPushes();
+  if (old > 0) console.log(`events: ${old} notifications for phones were ${PUSH_MINUTES} minutes old and were dropped unsent`);
+  if (!phonesOn) return;
+  const tried = [];
+  const all = { sent: 0, kept: 0, dropped: 0 };
+  for (let n = 0; n < EVENT_ROUNDS && !stopped; n += 1) {
+    const { taken, sent, kept, dropped } = await eventRound(tried);
+    all.sent += sent;
+    all.kept += kept;
+    all.dropped += dropped;
+    if (taken < ROUND_SIZE) break;
+  }
+  if (tried.length > 0) console.log(`events: ${all.sent} notifications sent to phones, ${all.kept} not sent yet, ${all.dropped} dropped`);
+}
+
+/** One run: what is due to come off, then the sending of the security alerts, then the notifications of the events. */
 async function run() {
   const went = await removeDue();
   if (went.emails > 0 || went.phones > 0) {
     console.log(`alerts: ${went.emails} emails and ${went.phones} phones came off`);
   }
-  if (!emailOn && !phonesOn) return;
-  for (let n = 0; n < ROUNDS && !stopped; n += 1) {
-    const { taken, raised } = await round();
-    if (taken < ROUND_SIZE && !raised) break;
+  if (emailOn || phonesOn) {
+    for (let n = 0; n < ROUNDS && !stopped; n += 1) {
+      const { taken, raised } = await round();
+      if (taken < ROUND_SIZE && !raised) break;
+    }
   }
+  await tellOfEvents();
 }
 
 let timer = null;
