@@ -1,3 +1,4 @@
+import { addPoints, removePoints } from '../anoscore/anoscore.queries.js';
 import { withTransaction } from '../db/transaction.js';
 import { notifyOnce } from '../notifications/notifications.queries.js';
 import { decodeId, randomId, toHex } from '../util/ids.js';
@@ -116,17 +117,28 @@ async function reachablePost(anopod, postId) {
  * A caller who liked it already, or who did not, gets the same answer.
  * `likes` is how many like the post after it. Nobody is told, and no
  * route hands out who likes a post.
+ *
+ * A like that is written earns the pod whose site the post is on a
+ * point of the anoScore, and a like that is taken back takes the point
+ * with it (src/anoscore/anoscore.queries.js), each as the last statement
+ * of the like's own transaction. A like on a post of the caller's own
+ * site earns nothing.
  */
 async function setLike(anopod, body, liked) {
   if (!isObject(body) || typeof body.postId !== 'string') return refuse(400, BAD_SHAPE);
   const postId = decodeId(body.postId);
   if (postId === null) return refuse(400, 'invalid postId');
-  const { result } = await reachablePost(anopod, postId);
+  const { post, result } = await reachablePost(anopod, postId);
   if (result) return result;
 
   const likes = await withTransaction(async (client) => {
     const changed = liked ? await insertLike(client, postId, anopod.anopodId) : await deleteLike(client, postId, anopod.anopodId);
-    return changed ? (await changeCounts(client, postId, liked ? 1 : -1, 0)).likes : (await countsOf(postId, client)).likes;
+    const count = changed ? (await changeCounts(client, postId, liked ? 1 : -1, 0)).likes : (await countsOf(postId, client)).likes;
+    if (changed && !post.own) {
+      if (liked) await addPoints(client, post.siteId, 'like', postId, anopod.anopodId);
+      else await removePoints(client, post.siteId, 'like', postId, anopod.anopodId);
+    }
+    return count;
   });
   return ok(200, { postId: toHex(postId), liked, likes });
 }

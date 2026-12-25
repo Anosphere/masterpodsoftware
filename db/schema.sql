@@ -3188,10 +3188,13 @@ COMMENT ON COLUMN site_payments.completed_at   IS 'When the payment was marked c
 -- primary key, so one trade stands on one chat and on no other. A wallet
 -- shows in a chat only a trade whose id that chat holds here, or that a
 -- message of before names (chat_trade_text_cut, below), so no trade that
--- is started after this block's first run shows in two chats. This
--- server never asks the validators about an id: a row whose transfer was
+-- is started after this block's first run shows in two chats. A row is
+-- written with no question to the validators: a row whose transfer was
 -- never sent stays, and shows nothing. /list-chat-rooms hands each
--- marketplace chat its ids as `trades`.
+-- marketplace chat its ids as `trades`. The validators are asked about
+-- a row's transfer later, and only for the anoScore: once a trader's
+-- wallet says that the trade's anos were released (/confirm-chat-trade,
+-- the anoScore block).
 --
 -- chat_trade_text_cut is one row, written once, by this block's first
 -- run on a database: the highest position of chat_room_messages at that
@@ -3236,7 +3239,7 @@ CREATE TABLE IF NOT EXISTS chat_room_trades (
   UNIQUE (chat_room_id, position)
 );
 
-COMMENT ON TABLE  chat_room_trades                IS 'The escrow trades of the marketplace chats, one row per trade: which chat a trade belongs to. Written by /record-chat-trade, by the chat''s seller, before the trade''s transfer is sent. One trade stands on one chat (the primary key), and a chat holds 20 at the most. /list-chat-rooms hands a marketplace chat its rows'' ids as `trades`, the oldest first, and a wallet shows in a chat only a trade that the chat holds here or that a message of before names (chat_trade_text_cut). This server does not ask the validators about a row: one whose transfer was never sent stays. No row is ever changed or deleted. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  chat_room_trades                IS 'The escrow trades of the marketplace chats, one row per trade: which chat a trade belongs to. Written by /record-chat-trade, by the chat''s seller, before the trade''s transfer is sent. One trade stands on one chat (the primary key), and a chat holds 20 at the most. /list-chat-rooms hands a marketplace chat its rows'' ids as `trades`, the oldest first, and a wallet shows in a chat only a trade that the chat holds here or that a message of before names (chat_trade_text_cut). A row is written with no question to the validators: one whose transfer was never sent stays. Once a trader''s wallet says that a trade''s anos were released, /confirm-chat-trade asks three validators about the row''s transfer, for the anoScore. No row is ever changed or deleted. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN chat_room_trades.transaction_id IS 'The id of the trade''s transfer: the SHA-256 of the transfer''s payload, which the seller''s wallet works out when it builds the transfer. It names the escrow trade on the validators.';
 COMMENT ON COLUMN chat_room_trades.chat_room_id   IS 'The marketplace chat the trade was started in: chat_rooms.chat_room_id of a private room about a listing.';
 COMMENT ON COLUMN chat_room_trades.anopod_id      IS 'The pod that stored the row: the chat''s seller, which is the owner of a listing that sells and the room''s creator for a listing that buys.';
@@ -5744,3 +5747,152 @@ CREATE TABLE IF NOT EXISTS anoshare_numbers (
 COMMENT ON TABLE  anoshare_numbers           IS 'Each pod''s number of changes in anoShare, one row per pod that anoShare has touched. Every write of the block''s tables raises the number of each pod that the change concerns, as its last statement: the owner of a circle and the people in it. /check-anopod-status hands a pod its number, 0 for a pod that has no row, and a wallet that shows something of anoShare reads it again when the number has risen. The number tells that something changed and nothing of what. It has no index by a statement of its own, no trigger and no times. Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anoshare_numbers.anopod_id IS 'The pod.';
 COMMENT ON COLUMN anoshare_numbers.number    IS 'How often something has changed in what the pod shares or is shown: its own circles and who is in them, an invitation to it or its answer, a keeper shared with a circle that it is in or taken out of one, and a like or a comment under a keeper that it shared or is shown. It only rises.';
+
+-- ---------------------------------------------------------------------------
+-- The anoScore block: a trust score for every anoPod, in four new tables.
+-- The design is in forclaude/anoscore-plan-1.md.
+--
+-- An anoPod earns points when other members like a post of its site,
+-- follow its site, are approved into a public room that it made, or
+-- complete a marketplace transaction with it, and for a day of UTC on
+-- which it wrote in a public room. Points are added to the pod's
+-- anoScore 48 hours after they were earned, at most 30 for the points of
+-- one day of UTC, and the anoScore gives the pod a level. Every logged-in
+-- pod is handed a pod's level, in the answer to /get-anopod-profile. The
+-- points and the anoScore are handed to nobody. The numbers, which are
+-- how many points each thing earns, the 48 hours, the 30 and the points
+-- at which each level begins, are in src/anoscore/anoscore.queries.js
+-- and not here: a row holds the points that it earned when it was
+-- written.
+--
+-- anoscore_points is one row for each thing that earned points, written
+-- in the transaction that writes the thing itself, so that both rows are
+-- written or neither: a like (/like-site-post), a follower (/follow-site
+-- for a business site, /approve-site-follow for a personal site), a member
+-- of a public room whose request the room's creator approved
+-- (/approve-join), a day of chatting (the pod's first /send-message into
+-- a public room on a day of UTC), and a marketplace transaction, which
+-- writes two rows, one for each of its two traders (/confirm-chat-trade).
+-- A like, a follower and a room member that end take their row with
+-- them, in the transaction that ends them: /unlike-site-post,
+-- /unfollow-site and /remove-site-follower, /leave-chat-room. A post
+-- that is removed takes the rows of its likes with it (/delete-site-post,
+-- /take-down-site-post). The row of a day of chatting and the rows of a
+-- marketplace transaction are never deleted. Nothing earns from before
+-- this block's first run: no row is written for a like, a follower or a
+-- member that was there before, and a marketplace transaction earns only
+-- when its row of chat_room_trades was written after anoscore_start's
+-- moment. A like that is written in the very moment in which its post is
+-- removed can keep its row.
+--
+-- anoscore_levels is one row for each pod that has, or had, points that
+-- were added: its anoScore and its level. The timer of
+-- src/anoscore/anoscore.timer.js works every pod's anoScore out again
+-- once an hour, from all rows of anoscore_points that are older than the
+-- 48 hours, and writes a row only where the anoScore or the level is
+-- another. A pod with no row is at Level 1. A level goes down when rows
+-- that counted are deleted.
+--
+-- anoscore_trades is one row for each marketplace transaction that a
+-- wallet has sent /confirm-chat-trade about: when this server last took
+-- it for a question to three validators, how often it did, and whether
+-- it is done with the transaction. It is done once it has written the
+-- transaction's points, and at once, with no validator asked and no
+-- points written, for a transaction that is older than anoscore_start's
+-- moment and for one that has a dispute case in escrow_disputes.
+--
+-- anoscore_start is one row, written once, by this block's first run on
+-- a database: the moment from which a marketplace transaction can earn
+-- points. The INSERT below finds the row there at every later run and
+-- writes nothing. It must stay that way: a later moment would take the
+-- points of transactions away that were started after the first.
+--
+-- What the four tables do not have, and why: no index by a statement of
+-- its own, no trigger and no updated_at. Each of those would make this
+-- file lock the table against writers at every update. Each table's one
+-- index is its primary key's. anoscore_points' key begins with the pod
+-- that earned, then the kind of thing and the thing: so a row is found
+-- by its whole key, and the rows of a post's likes by the key's first
+-- three columns. The timer reads the whole table.
+--
+-- The locks. A run of this file locks none of the four tables against a
+-- reader or a writer: it makes them once, writes anoscore_start's row
+-- once, and writes the comments, which lets writers through. A request
+-- writes or deletes its row of anoscore_points as the last statement of
+-- its transaction, so a transaction that waits for a row here holds
+-- nothing that the transaction which holds the row still asks for.
+-- /confirm-chat-trade writes anoscore_trades first and anoscore_points
+-- after it, and no other table. The timer's one statement reads
+-- anoscore_points and writes anoscore_levels in the order of the pods'
+-- ids, so two runs at the same moment, on two of the three servers, do
+-- not wait for each other in a ring.
+--
+-- The code of before this block reads none of the four tables, so it
+-- runs on a database that has the block: a like, a follow or an approval
+-- that it answers earns nothing, and a like or a follow that it takes
+-- back leaves the row of points behind. The code of this block reads
+-- anoscore_levels at every /get-anopod-profile and writes anoscore_points
+-- at every like, so the block goes onto a database before that code
+-- runs. Stand-alone: no foreign keys. Idempotent: IF NOT EXISTS, and one
+-- INSERT that writes nothing the second time.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS anoscore_points (
+  anopod_id      BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  kind           TEXT        NOT NULL CHECK (kind IN ('like', 'follower', 'roomMember', 'chatDay', 'trade')),
+  thing          BYTEA       NOT NULL CHECK (octet_length(thing) BETWEEN 1 AND 32),
+  anopod_id_from BYTEA       NOT NULL CHECK (octet_length(anopod_id_from) = 32),
+  points         SMALLINT    NOT NULL CHECK (points > 0),
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (anopod_id, kind, thing, anopod_id_from)
+);
+
+COMMENT ON TABLE  anoscore_points                IS 'The points of the anoScores, one row for each thing that earned points: which pod earned them, what for, from which pod, how many, and when. In the clear, and handed out by no route. A row is written and deleted in the transaction that writes or ends the thing itself; the rows of a day of chatting and of a marketplace transaction are never deleted. The timer of src/anoscore/anoscore.timer.js adds the rows that are older than 48 hours up into anoscore_levels. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anoscore_points.anopod_id      IS 'The pod that earned the points: the pod whose site the liked post is on, the pod whose site is followed, the creator of the public room, the pod that chatted, and one of the two traders of the marketplace transaction.';
+COMMENT ON COLUMN anoscore_points.kind           IS 'What earned the points: like, a like on a post of the pod''s site; follower, a pod that follows the pod''s site; roomMember, a pod whose request to join a public room the pod approved; chatDay, a day of UTC on which the pod wrote in a public room; trade, a marketplace transaction whose anos were released with no dispute.';
+COMMENT ON COLUMN anoscore_points.thing          IS 'Which one: for a like the post (site_posts.post_id); for a follower the site, which is the pod itself; for a roomMember the room (chat_rooms.chat_room_id); for a trade the id of the trade''s transfer (chat_room_trades.transaction_id); for a chatDay the day of UTC, as the ten characters of its date, such as 2026-12-24.';
+COMMENT ON COLUMN anoscore_points.anopod_id_from IS 'The pod that the points came from: the pod that likes, the pod that follows, the pod that joined, and for a trade the other trader. For a chatDay the pod itself: nobody else gives that point.';
+COMMENT ON COLUMN anoscore_points.points         IS 'How many points the thing earned, by the numbers of src/anoscore/anoscore.queries.js at the moment the row was written.';
+COMMENT ON COLUMN anoscore_points.created_at     IS 'When the points were earned. The points are added to the pod''s anoScore 48 hours after it, and its day of UTC is the day whose daily cap they count under. A like, a follow or an approval that comes again after it was taken back writes a new row, with a new moment.';
+
+CREATE TABLE IF NOT EXISTS anoscore_levels (
+  anopod_id  BYTEA       PRIMARY KEY CHECK (octet_length(anopod_id) = 32),
+  score      INTEGER     NOT NULL CHECK (score >= 0),
+  level      SMALLINT    NOT NULL CHECK (level >= 1),
+  changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+COMMENT ON TABLE  anoscore_levels            IS 'The anoScore and the level of each pod that has, or had, points that were added: written by the timer of src/anoscore/anoscore.timer.js alone, once an hour, from anoscore_points. In the clear. /get-anopod-profile hands a pod''s level to every pod with a session, and Level 1 for a pod that has no row; the anoScore is handed to nobody. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anoscore_levels.anopod_id  IS 'The pod.';
+COMMENT ON COLUMN anoscore_levels.score      IS 'The pod''s anoScore: the points of its rows of anoscore_points that are older than 48 hours, with at most the daily cap for the rows of any one day of UTC. 0 for a pod whose rows are all gone.';
+COMMENT ON COLUMN anoscore_levels.level      IS 'The pod''s level: 1 for the first level, and one more for each further level whose points the anoScore has reached.';
+COMMENT ON COLUMN anoscore_levels.changed_at IS 'When the timer last wrote another anoScore or another level into the row.';
+
+CREATE TABLE IF NOT EXISTS anoscore_trades (
+  transaction_id BYTEA       PRIMARY KEY CHECK (octet_length(transaction_id) = 32),
+  asked_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  asks           INTEGER     NOT NULL DEFAULT 0 CHECK (asks >= 0),
+  done           BOOLEAN     NOT NULL DEFAULT false,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+COMMENT ON TABLE  anoscore_trades                IS 'The marketplace transactions that a wallet has sent /confirm-chat-trade about, one row for each: when this server last took the transaction for a question to three validators, how often, and whether it is done with it. The two accounts and the amount that the wallet names are used for the question and written nowhere. In the clear, and handed out by no route. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anoscore_trades.transaction_id IS 'The id of the trade''s transfer: chat_room_trades.transaction_id.';
+COMMENT ON COLUMN anoscore_trades.asked_at       IS 'When the row was last taken for a question to three validators. A row is taken once in three seconds at the most, and once it was taken twenty times, once in ten minutes at the most, however often a wallet asks.';
+COMMENT ON COLUMN anoscore_trades.asks           IS 'How often the row was taken for a question to three validators. 0 for a transaction that this server was done with before it asked.';
+COMMENT ON COLUMN anoscore_trades.done           IS 'True once this server is done with the transaction: it has written the transaction''s points; or the transaction earns none, because it is older than anoscore_start''s moment, it has a dispute case in escrow_disputes, or three validators wrote its transfer before its row of chat_room_trades was written. Never set back.';
+COMMENT ON COLUMN anoscore_trades.created_at     IS 'When a wallet first sent /confirm-chat-trade about the transaction. Set by default, never changed.';
+
+CREATE TABLE IF NOT EXISTS anoscore_start (
+  only_row   BOOLEAN     PRIMARY KEY DEFAULT true CHECK (only_row),
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Written once. With the row there, ON CONFLICT drops the new one:
+-- nothing is written.
+INSERT INTO anoscore_start DEFAULT VALUES
+ON CONFLICT (only_row) DO NOTHING;
+
+COMMENT ON TABLE  anoscore_start            IS 'From when a marketplace transaction can earn points of the anoScore: one row, written once, by the first run of db/schema.sql that has this table, and never changed. /confirm-chat-trade writes no points for a transaction whose row of chat_room_trades is older than the row''s moment. Every other thing earns from the moment the code of the anoScore block runs, with no look here.';
+COMMENT ON COLUMN anoscore_start.only_row   IS 'Always true, and the primary key: the table holds one row.';
+COMMENT ON COLUMN anoscore_start.started_at IS 'When the row was written: the start of the run of db/schema.sql that made this table. Set by default, never changed.';

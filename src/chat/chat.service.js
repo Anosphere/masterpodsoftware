@@ -1,4 +1,5 @@
 import { findById } from '../anopods/anopods.queries.js';
+import { addChatDay, addPoints, removePoints } from '../anoscore/anoscore.queries.js';
 import { REVIEW_STATUSES, findById as findTrade } from '../attesting/assisted-trades.queries.js';
 import { findById as findDispute } from '../attesting/escrow-disputes.queries.js';
 import { isAttestorPod } from '../auth/require-attestor.js';
@@ -353,7 +354,8 @@ export async function requestToJoin(anopod, body) {
 
 /**
  * The join request named in `body`, checked to exist and to be on a room the
- * caller created: { request } or { result }.
+ * caller created: { request, room }, the room in findRoom's form, or
+ * { result }.
  */
 async function ownJoinRequest(anopod, body) {
   if (!isObject(body) || typeof body.joinRequestId !== 'string') return { result: refuse(400, BAD_SHAPE) };
@@ -364,12 +366,19 @@ async function ownJoinRequest(anopod, body) {
   if (room === null || !room.creatorAnopodId.equals(anopod.anopodId)) {
     return { result: refuse(403, 'only the creator approves') };
   }
-  return { request };
+  return { request, room };
 }
 
-/** POST /approve-join. Body { joinRequestId, hpkeKey }, the room key wrapped to the requester. */
+/**
+ * POST /approve-join. Body { joinRequestId, hpkeKey }, the room key wrapped
+ * to the requester. In a public room the approval earns the caller, who
+ * made the room, the points of a room member of the anoScore
+ * (src/anoscore/anoscore.queries.js), as the last statement of the
+ * transaction that lets the requester in. An old marketplace room earns
+ * nothing.
+ */
 export async function approveJoin(anopod, body) {
-  const { request, result } = await ownJoinRequest(anopod, body);
+  const { request, room, result } = await ownJoinRequest(anopod, body);
   if (result) return result;
   const hpkeKey = isObject(body) ? decodeHpkeKey(body.hpkeKey) : null;
   if (hpkeKey === null) return refuse(400, 'invalid hpkeKey');
@@ -379,6 +388,7 @@ export async function approveJoin(anopod, body) {
       await insertMember(client, request.chatRoomId, request.anopodId, hpkeKey);
       await deleteJoinRequest(client, request.joinRequestId);
       await notify(client, request.anopodId, 'joinApproved', request.chatRoomId);
+      if (room.type === 'public') await addPoints(client, anopod.anopodId, 'roomMember', request.chatRoomId, request.anopodId);
     });
   } catch (err) {
     if (isUniqueViolation(err)) return refuse(409, 'already a member');
@@ -415,6 +425,11 @@ export async function declineJoin(anopod, body) {
  * never changes again, so it is read before the write and not locked.
  * The write takes the lock on chat_rooms first (lockChatRoomsForWrite,
  * src/help/help.queries.js).
+ *
+ * A member who leaves a public room takes the points of the anoScore
+ * with it that its approval earned the room's creator
+ * (src/anoscore/anoscore.queries.js), in the same transaction; a member
+ * who was invited earned the creator none.
  */
 export async function leave(anopod, body) {
   if (!isObject(body) || typeof body.chatRoomId !== 'string') return refuse(400, BAD_SHAPE);
@@ -433,7 +448,10 @@ export async function leave(anopod, body) {
   if (room !== null && room.creatorAnopodId.equals(anopod.anopodId)) return refuse(409, 'the creator cannot leave');
   if (room !== null && room.type === 'private' && room.listingId !== null) return refuse(409, 'nobody leaves a marketplace chat');
 
-  await withTransaction((client) => deleteMember(client, chatRoomId, anopod.anopodId));
+  await withTransaction(async (client) => {
+    await deleteMember(client, chatRoomId, anopod.anopodId);
+    if (room !== null && room.type === 'public') await removePoints(client, room.creatorAnopodId, 'roomMember', chatRoomId, anopod.anopodId);
+  });
   return ok(200, { chatRoomId: toHex(chatRoomId) });
 }
 
@@ -622,6 +640,12 @@ export async function listRoomMessages(anopod, body) {
  * is written (lockChatRoomsForWrite, src/help/help.queries.js). A help
  * chat that the timer of the help chats deletes while a message is on its
  * way takes none: its room is gone, and the answer is 403 not a member.
+ *
+ * A message into a public room earns its sender the anoScore's point of
+ * a day of chatting, once for a day of UTC: the statement that writes it
+ * is the last of the message's transaction, and writes nothing when the
+ * sender has that day's row (addChatDay in
+ * src/anoscore/anoscore.queries.js).
  */
 export async function sendMessage(anopod, body) {
   if (!isObject(body) || typeof body.chatRoomId !== 'string' || typeof body.message !== 'string') {
@@ -648,9 +672,11 @@ export async function sendMessage(anopod, body) {
     if (written === null) return refuse(409, 'chat closed');
     return ok(201, { messageId: toHex(messageId), position: written });
   }
-  const position = await withTransaction((client) =>
-    insertMessage(client, { messageId, chatRoomId, senderAnopodId: anopod.anopodId, message }),
-  );
+  const position = await withTransaction(async (client) => {
+    const written = await insertMessage(client, { messageId, chatRoomId, senderAnopodId: anopod.anopodId, message });
+    if (room.isPublic) await addChatDay(client, anopod.anopodId);
+    return written;
+  });
   return ok(201, { messageId: toHex(messageId), position });
 }
 
@@ -667,7 +693,9 @@ export async function sendMessage(anopod, body) {
  * twice. 403 not a chat about a listing; 403 only the seller records a
  * trade; 409 trade recorded in another chat, since one trade stands on
  * one chat; 409 too many trades in this chat at ROOM_TRADES_MAX. This
- * server does not ask the validators about the id. A stored id gives the
+ * route does not ask the validators about the id: /confirm-chat-trade
+ * does, once a trader's wallet says that the trade's anos were released
+ * (src/anoscore/anoscore.service.js). A stored id gives the
  * room its next people_seq, so /list-chat-rooms hands the room whole,
  * with its `trades`, to the wallets of its members.
  *

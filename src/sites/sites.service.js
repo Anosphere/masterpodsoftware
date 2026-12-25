@@ -1,3 +1,4 @@
+import { addPoints, removePoints } from '../anoscore/anoscore.queries.js';
 import { findBusinessPod } from '../business/business-pods.queries.js';
 import { withTransaction } from '../db/transaction.js';
 import { findPayAccount, listPayButtons } from '../site-payments/site-payments.queries.js';
@@ -244,13 +245,18 @@ async function namedSite(anopod, body) {
  * the follow begins. A post of before it does not arrive, also not when
  * the caller followed the site once before. A personal site (spec section
  * 43) is not followed this way: 403 follow by request, and
- * /request-site-follow asks its owner.
+ * /request-site-follow asks its owner. A follow that is written earns the
+ * business pod the points of a follower of the anoScore
+ * (src/anoscore/anoscore.queries.js), in the same transaction; a caller
+ * who follows the site already earns it nothing.
  */
 export async function follow(anopod, body) {
   const { siteId, kind, result } = await namedSite(anopod, body);
   if (result) return result;
   if (kind === 'personal') return refuse(403, 'follow by request');
-  await withTransaction((client) => insertFollow(client, siteId, anopod.anopodId));
+  await withTransaction(async (client) => {
+    if (await insertFollow(client, siteId, anopod.anopodId)) await addPoints(client, siteId, 'follower', siteId, anopod.anopodId);
+  });
   return ok(200, { anopodId: toHex(siteId), following: true, followers: await countFollowers(siteId) });
 }
 
@@ -262,11 +268,15 @@ export async function follow(anopod, body) {
  * Since spec section 43 the same route ends the follow of a personal
  * site: the row holds the caller's wrapped copy of the site's secret,
  * which is deleted with it, and from then on the caller is handed none
- * of that site's posts.
+ * of that site's posts. The points of the anoScore that the follow
+ * earned the site's pod are deleted in the same transaction.
  */
 export async function unfollow(anopod, body) {
   const { siteId, result } = await namedSite(anopod, body);
   if (result) return result;
-  await withTransaction((client) => deleteFollow(client, siteId, anopod.anopodId));
+  await withTransaction(async (client) => {
+    await deleteFollow(client, siteId, anopod.anopodId);
+    await removePoints(client, siteId, 'follower', siteId, anopod.anopodId);
+  });
   return ok(200, { anopodId: toHex(siteId), following: false, followers: await countFollowers(siteId) });
 }

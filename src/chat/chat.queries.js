@@ -88,23 +88,25 @@ export async function roomAboutListingBy(listingId, creatorAnopodId, db = pool) 
 
 /**
  * What /send-message has to know of a room before it writes a message
- * into it, as { closed, helpRequestId }, by one statement. `closed` is
- * true when the room is a closed marketplace chat: a private room about a
- * listing whose status is closed. It is false for every other room, an old
- * marketplace room among them. `helpRequestId` is the help request that
- * the room is the help chat of, a Buffer, and null on every other room.
+ * into it, as { closed, helpRequestId, isPublic }, by one statement.
+ * `closed` is true when the room is a closed marketplace chat: a private
+ * room about a listing whose status is closed. It is false for every
+ * other room, an old marketplace room among them. `helpRequestId` is the
+ * help request that the room is the help chat of, a Buffer, and null on
+ * every other room. `isPublic` is true for a public room: a message
+ * into one earns its sender the anoScore's point of a day of chatting.
  * Null for an id that names no room: a help chat that the timer of the
  * help chats has deleted is such a room.
  */
 export async function roomForMessage(chatRoomId, db = pool) {
   const { rows } = await db.query(
-    `SELECT r.help_request_id, (r.type = 'private' AND l.status IS NOT DISTINCT FROM 'closed') AS closed
+    `SELECT r.help_request_id, (r.type = 'private' AND l.status IS NOT DISTINCT FROM 'closed') AS closed, (r.type = 'public') AS is_public
      FROM chat_rooms r
      LEFT JOIN listings l ON l.listing_id = r.listing_id
      WHERE r.chat_room_id = $1`,
     [chatRoomId],
   );
-  return rows.length === 0 ? null : { closed: rows[0].closed, helpRequestId: rows[0].help_request_id };
+  return rows.length === 0 ? null : { closed: rows[0].closed, helpRequestId: rows[0].help_request_id, isPublic: rows[0].is_public };
 }
 
 // ---------------------------------------------------------------------------

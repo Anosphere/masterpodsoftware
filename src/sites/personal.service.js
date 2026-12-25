@@ -1,3 +1,4 @@
+import { addPoints, removePoints } from '../anoscore/anoscore.queries.js';
 import { decodeBytes } from '../crypto/bytes.js';
 import { ML_KEM_1024_PUBLIC_BYTES, X25519_PUBLIC_BYTES, isHybridPublicKey } from '../crypto/hybrid.js';
 import { isUniqueViolation, withTransaction } from '../db/transaction.js';
@@ -169,6 +170,9 @@ export async function listRequests(anopod) {
  * (spec section 42); on the site's own page it reads the earlier posts
  * too. The three writes come in the order of db/schema.sql, the
  * notification, the follow, the request (personal.queries.js says why).
+ * After them the number of followers is read for the answer, and then
+ * the points of a follower of the anoScore are written for the caller,
+ * as the transaction's last statement (src/anoscore/anoscore.queries.js).
  */
 export async function approve(anopod, body) {
   if (!isObject(body) || typeof body.requestId !== 'string' || typeof body.siteKey !== 'string') return refuse(400, BAD_SHAPE);
@@ -184,7 +188,9 @@ export async function approve(anopod, body) {
       await notify(client, requesterId, 'siteFollowApproved', anopod.anopodId);
       await insertApprovedFollow(client, anopod.anopodId, requesterId, siteKey);
       await deleteFollowRequest(client, requestId);
-      return ok(200, { anopodId: toHex(requesterId), followers: await countFollowers(anopod.anopodId, client) });
+      const followers = await countFollowers(anopod.anopodId, client);
+      await addPoints(client, anopod.anopodId, 'follower', anopod.anopodId, requesterId);
+      return ok(200, { anopodId: toHex(requesterId), followers });
     });
   } catch (err) {
     // The pod follows the site already: nothing is written. One order of two requests of one pod at the same moment brings that about (spec 43.7).
@@ -237,7 +243,9 @@ export async function listFollowers(anopod, body) {
  * follows the caller's own personal site. Its row is deleted, and its
  * wrapped copy of the site's secret with it: what its own Unfollow
  * deletes, done by the owner. From then on this server hands it no post
- * of the site. Nobody is notified. The pod can ask to follow again.
+ * of the site. Nobody is notified. The pod can ask to follow again. The
+ * points of the anoScore that the follower earned the caller are
+ * deleted in the same transaction.
  */
 export async function removeFollower(anopod, body) {
   if (!isObject(body) || typeof body.anopodId !== 'string') return refuse(400, BAD_SHAPE);
@@ -245,7 +253,11 @@ export async function removeFollower(anopod, body) {
   if (followerId === null) return refuse(400, 'invalid anopodId');
   if ((await findPersonalSite(anopod.anopodId)) === null) return refuse(403, 'no personal site');
 
-  const removed = await withTransaction((client) => deleteFollower(client, anopod.anopodId, followerId));
+  const removed = await withTransaction(async (client) => {
+    const followed = await deleteFollower(client, anopod.anopodId, followerId);
+    if (followed) await removePoints(client, anopod.anopodId, 'follower', anopod.anopodId, followerId);
+    return followed;
+  });
   if (!removed) return refuse(404, 'not a follower');
   return ok(200, { anopodId: toHex(followerId), removed: true, followers: await countFollowers(anopod.anopodId) });
 }
