@@ -16,6 +16,13 @@ import { isObject } from '../util/is-object.js';
  * converted file. readPicture fetches one picture. deleteUpload has the
  * converting server delete an upload's files.
  *
+ * The converting server also takes pictures from a video that is
+ * converted already, with no conversion: the check of a shared video
+ * keeper passes that video on with addPart and `converted`
+ * (src/anoshare/anoshare.checks.js). The converting server deletes such a
+ * file as soon as its pictures are taken, and has no converted file of
+ * it to hand out.
+ *
  * As in src/keepers/keepers.servers.js: fetch, Node's own, each call made
  * once, and the converting server not believed. An answer is read only
  * up to the length that a right answer can have, and it is taken only in
@@ -99,14 +106,16 @@ function wholeOf(value, max) {
  * whole file, `pictures` how many pictures are wanted of the video,
  * `still` the moment of the still picture in thousandths of a second, or
  * null when it comes from the video's first second, and
- * `bytes` the part. Returns { received }, how many bytes of the file the
+ * `bytes` the part. With `converted`, the file is a video that is
+ * converted already: the converting server takes the pictures from it
+ * and converts nothing. Returns { received }, how many bytes of the file the
  * converting server has after it; { place }, the same number, when the
  * part does not begin where the file ends there; { full: true } when the
  * converting server has no room for one more upload; or { failed: true }
  * for anything else, after one line in the log.
  */
-export async function addPart(uploadId, at, of, pictures, still, bytes, timeoutMs) {
-  const answer = await call('POST', `/add-part?upload=${uploadId}&at=${at}&of=${of}&pictures=${pictures}${still === null ? '' : `&still=${still}`}`, { body: bytes, maxBytes: JSON_ANSWER_MAX_BYTES, timeoutMs });
+export async function addPart(uploadId, at, of, pictures, still, bytes, timeoutMs, converted = false) {
+  const answer = await call('POST', `/add-part?upload=${uploadId}&at=${at}&of=${of}&pictures=${pictures}${still === null ? '' : `&still=${still}`}${converted ? '&converted=1' : ''}`, { body: bytes, maxBytes: JSON_ANSWER_MAX_BYTES, timeoutMs });
   if (typeof answer === 'string') return unavailable('a part', answer);
   const body = jsonOf(answer);
   const received = isObject(body) ? wholeOf(body.received, of) : null;

@@ -1,4 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { isSharedWith } from '../anoshare/anoshare.queries.js';
 import { findRoom, isMember } from '../chat/chat.queries.js';
 import { env } from '../config/env.js';
 import { decodeDigest, sha256 } from '../crypto/hash.js';
@@ -78,7 +79,8 @@ import {
  *
  * A video is played by the player that is built into the member's
  * browser, which sends no signature. So the wallet starts a play, which
- * this server checks: a video keeper is its pod's alone, a post's video
+ * this server checks: a video keeper is its pod's, and the people's in
+ * a circle that its pod shares it with (src/anoshare/), a post's video
  * is for whoever may read the post, and a chat's video is for the
  * members of its chat. For an encrypted video the
  * wallet works the video's key out and hands it over for this one play.
@@ -497,7 +499,11 @@ export async function addPart(anopod, body, part) {
 
 /**
  * Whether the pod `anopod` is handed the saved video `video` (what
- * findVideo returns): a video keeper is its own pod's alone. A post's
+ * findVideo returns): a video keeper is its own pod's, and it is handed
+ * to a pod that is in a circle which its own pod shares the keeper with,
+ * at this moment (isSharedWith, src/anoshare/anoshare.queries.js): a pod
+ * that was taken out of the circle is not handed it, and neither is one
+ * that holds the video's key from the time when it was in it. A post's
  * video is for whoever is handed the post: the site's own pod; for a
  * business site every pod with a finished setup, which every caller of
  * these routes has; for a personal site the site's followers. And only
@@ -509,7 +515,7 @@ export async function addPart(anopod, body, part) {
  */
 async function isHandedVideo(anopod, video) {
   if (video.chatRoomId !== null) return isMember(video.chatRoomId, anopod.anopodId);
-  if (video.postId === null) return video.anopodId.equals(anopod.anopodId);
+  if (video.postId === null) return video.anopodId.equals(anopod.anopodId) || isSharedWith(video.keeperId, anopod.anopodId);
   if (!video.stands) return false;
   if (!video.personal || video.siteId.equals(anopod.anopodId)) return true;
   return isFollower(video.siteId, anopod.anopodId);
@@ -522,7 +528,10 @@ async function isHandedVideo(anopod, video) {
  * height, head }: `state` is `saved`; the keeper that the video is; how
  * many bytes the video has, how long it is in thousandths of a second,
  * and its picture's width and height; and `head`, as base64, the 1,601
- * bytes from which the pod's wallet works the video's key out.
+ * bytes from which the pod's wallet works the video's key out. A pod in
+ * a circle that the keeper is shared with is answered the same: its
+ * wallet has the video's key from the shared keeper's row, and does not
+ * need the head.
  *
  * For a post's video that is saved, to whoever is handed the post,
  * { videoId, state, postId, bytes, milliseconds, width, height, head,

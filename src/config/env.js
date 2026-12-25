@@ -538,6 +538,21 @@ function readAnostore() {
   });
 }
 
+/**
+ * The two numbers of anoShare (src/anoshare/), with which a member
+ * shares keepers with their anoCircles: how many people one circle
+ * takes, an invitation that waits for its answer counted
+ * (ANOSHARE_PEOPLE_PER_CIRCLE, 5,000), and how many circles one anoPod has
+ * at the most (ANOSHARE_CIRCLES, 20). anoShare has no switch of its own:
+ * it is on while keepers are.
+ */
+function readAnoshare() {
+  return Object.freeze({
+    peoplePerCircle: optionalInteger('ANOSHARE_PEOPLE_PER_CIRCLE', 5000),
+    circles: optionalInteger('ANOSHARE_CIRCLES', 20),
+  });
+}
+
 export const env = Object.freeze({
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT) || 3100,
@@ -722,6 +737,11 @@ export const env = Object.freeze({
   // is set.
   anotools: readAnotools(),
   anostore: readAnostore(),
+
+  // anoShare (src/anoshare/): how many people one anoCircle takes and
+  // how many anoCircles one anoPod has at the most. It is on while
+  // keepers are.
+  anoshare: readAnoshare(),
 
   // The help chats (src/help/): for how many days, of 24 hours each, a
   // help chat can still be read after a moderator has ended it. The

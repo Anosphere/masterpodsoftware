@@ -8,9 +8,10 @@ import { randomId, toHex } from '../util/ids.js';
 
 /**
  * Writes one notification for `anopodId` on `client`, inside the
- * transaction of the event it reports: `kind` is one of the forty-six kinds
+ * transaction of the event it reports: `kind` is one of the fifty-four kinds
  * (notifications.service.js), `referenceId` the thing it is about. The five
- * kinds of the anoCloudTools are written by notifyOfTool.
+ * kinds of the anoCloudTools are written by notifyOfTool, and the eight of
+ * anoShare by notifyOfShare (src/anoshare/anoshare.queries.js).
  */
 export async function notify(client, anopodId, kind, referenceId) {
   await client.query(
@@ -96,8 +97,9 @@ export async function numbersFor(anopodId) {
  * (2026-11-25, spec section 34). For the rows of before that day the order
  * of `seq` is the order of before, created_at DESC and then the id. Each
  * in its wire form:
- * { notificationNumber, kind, referenceId, read, createdAt, seq }, and for
- * the five kinds of the anoCloudTools also { username, title }.
+ * { notificationNumber, kind, referenceId, read, createdAt, seq }, for
+ * the five kinds of the anoCloudTools also { username, title }, and for a
+ * kind of anoShare that names a member also { username }.
  */
 export async function listFor(anopodId, { unreadOnly, limit, highest, since, before, kinds }) {
   const { rows } = await query(
@@ -118,7 +120,8 @@ export async function listFor(anopodId, { unreadOnly, limit, highest, since, bef
     read: row.read_at !== null,
     createdAt: row.created_at.toISOString(),
     seq: Number(row.seq),
-    ...(row.tool_title === null ? {} : { username: row.username, title: row.tool_title }),
+    ...(row.username === null ? {} : { username: row.username }),
+    ...(row.tool_title === null ? {} : { title: row.tool_title }),
   }));
 }
 

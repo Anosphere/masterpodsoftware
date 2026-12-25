@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { carryChecks } from '../anoshare/anoshare.checks.js';
 import { lockBusinessPod } from '../business/business-pods.queries.js';
 import { env } from '../config/env.js';
 import { VIDEO_PIECE_BYTES, beginVideoEncryption, piecesOf, storedBytesOf, storedPlaceOf } from '../crypto/video-pieces.js';
@@ -51,7 +52,10 @@ import { PICTURES_OF, videosAreOn } from './videos.service.js';
  *   - it deletes the rows of uploads that ended more than seven days
  *     ago;
  *   - it deletes the plays whose time is over: five minutes after the
- *     last request, thirty minutes after the start.
+ *     last request, thirty minutes after the start;
+ *   - it carries the check of a shared video keeper to its end: the
+ *     video's six pictures are judged before the keeper is shared with a
+ *     circle (carryChecks, src/anoshare/anoshare.checks.js).
  *
  * Three masterpods run it against one database. A row that one server's
  * timer has taken is passed over by the other two until its hold runs
@@ -587,6 +591,7 @@ export async function tick() {
     await step('the ended uploads', async () => {
       for (const upload of await takeUploads('ended', DELETED_A_RUN, DELETE_HOLD_SECONDS)) await step('an ended upload', () => clearAway(upload));
     });
+    await step('the shared videos', carryChecks);
   } finally {
     ticking = false;
   }

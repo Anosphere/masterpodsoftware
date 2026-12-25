@@ -14,8 +14,9 @@
 -- of the anoTools' script, of the help block, of the block of the
 -- anoTools' readable copies, of the block of the anoCloudTools, of the
 -- block of the anoTools' libraries, of the videos block, of the block of
--- the anoStore and of the block of a video keeper's chosen still picture
--- further down. The blocks between the last ten of those alter no table.
+-- the anoStore, of the block of a video keeper's chosen still picture and
+-- of the block of anoShare further down. The blocks between the last
+-- eleven of those alter no table.
 -- After changing this file, rebuild the local database from scratch with
 --
 --   npm run db:reset
@@ -395,7 +396,10 @@ CREATE TABLE IF NOT EXISTS notifications (
                         'anocloudtoolRemoved', 'anocloudtoolDeleted',
                         'toolMakerAnswered',
                         'videoKeeperSaved', 'videoKeeperRefused',
-                        'videoPostSaved', 'videoPostRefused')),
+                        'videoPostSaved', 'videoPostRefused',
+                        'anoshareInvite', 'anoshareAccepted', 'anoshareDeclined',
+                        'anoshareShared', 'anoshareCommented',
+                        'anoshareVideoShared', 'anoshareVideoStopped', 'anoshareVideoFailed')),
   reference_id        BYTEA       NOT NULL CHECK (octet_length(reference_id) = 32),
   read_at             TIMESTAMPTZ,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -414,8 +418,8 @@ CREATE OR REPLACE TRIGGER notifications_set_updated_at
 COMMENT ON TABLE  notifications                     IS 'One row per event a pod should hear about, written inside the transaction of the event it reports. Read, never deleted.';
 COMMENT ON COLUMN notifications.notification_number IS 'Random id, 32 raw bytes.';
 COMMENT ON COLUMN notifications.anopod_id           IS 'The pod notified.';
-COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected, or, for the comments of a site''s post (spec section 44), sitePostCommented or siteCommentAnswered, or, for a payment on a business site (spec section 45), sitePaymentReceived, or, for the entries of an anoTool that come within 30 days of their end, anotoolEntriesEnding, or, for a member whose help chat a moderator has started, helpChatStarted, or, for an anoCloudTool, anocloudtoolInvite, anocloudtoolAccepted, anocloudtoolDeclined, anocloudtoolRemoved or anocloudtoolDeleted, or, for a message in the tool maker that Joy answered, or made a tool for, after the wallet had gone, toolMakerAnswered, or, for a video (the videos block), videoKeeperSaved or videoKeeperRefused for a video keeper, and videoPostSaved or videoPostRefused for the video of a post on a site.';
-COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected), or, for the comments of a site''s post (spec section 44), the post_id of the site_posts row that has new comments (sitePostCommented), or the id of the pod whose site answered a comment (siteCommentAnswered), or, for a payment on a business site (spec section 45), the business pod''s own anopod_id (sitePaymentReceived), or, for the entries of an anoTool that come within 30 days of their end, the tool_id of the anotools row (anotoolEntriesEnding), or, for a help chat that a moderator has started, the help_request_id of the member''s help_requests row (helpChatStarted), or, for an anoCloudTool, the tool_id of its anotools row, which can be gone (the five kinds that begin with anocloudtool), or, for an answer of Joy''s in the tool maker, the pod''s own anopod_id (toolMakerAnswered), or, for a video, the upload_id of its video_uploads row, which is the video''s id (the four kinds that begin with video).';
+COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected, or, for the comments of a site''s post (spec section 44), sitePostCommented or siteCommentAnswered, or, for a payment on a business site (spec section 45), sitePaymentReceived, or, for the entries of an anoTool that come within 30 days of their end, anotoolEntriesEnding, or, for a member whose help chat a moderator has started, helpChatStarted, or, for an anoCloudTool, anocloudtoolInvite, anocloudtoolAccepted, anocloudtoolDeclined, anocloudtoolRemoved or anocloudtoolDeleted, or, for a message in the tool maker that Joy answered, or made a tool for, after the wallet had gone, toolMakerAnswered, or, for a video (the videos block), videoKeeperSaved or videoKeeperRefused for a video keeper, and videoPostSaved or videoPostRefused for the video of a post on a site, or, for anoShare (the block of anoShare), anoshareInvite, anoshareAccepted, anoshareDeclined, anoshareShared, anoshareCommented, anoshareVideoShared, anoshareVideoStopped or anoshareVideoFailed.';
+COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected), or, for the comments of a site''s post (spec section 44), the post_id of the site_posts row that has new comments (sitePostCommented), or the id of the pod whose site answered a comment (siteCommentAnswered), or, for a payment on a business site (spec section 45), the business pod''s own anopod_id (sitePaymentReceived), or, for the entries of an anoTool that come within 30 days of their end, the tool_id of the anotools row (anotoolEntriesEnding), or, for a help chat that a moderator has started, the help_request_id of the member''s help_requests row (helpChatStarted), or, for an anoCloudTool, the tool_id of its anotools row, which can be gone (the five kinds that begin with anocloudtool), or, for an answer of Joy''s in the tool maker, the pod''s own anopod_id (toolMakerAnswered), or, for a video, the upload_id of its video_uploads row, which is the video''s id (the four kinds that begin with video), or, for anoShare, the id of the member who invited the pod or who shared keepers with it (anoshareInvite, anoshareShared), the id of the pod that answered the invitation (anoshareAccepted, anoshareDeclined), the shared_id of the shared_keepers row that has new comments (anoshareCommented), or the keeper_id of the video keeper whose check ended (the three kinds that begin with anoshareVideo).';
 COMMENT ON COLUMN notifications.read_at             IS 'When the phone marked it read; null while unread.';
 COMMENT ON COLUMN notifications.created_at          IS 'When the row was inserted. Set by default, never changed.';
 COMMENT ON COLUMN notifications.updated_at          IS 'When the row last changed. Maintained by the notifications_set_updated_at trigger.';
@@ -1101,7 +1105,7 @@ COMMENT ON COLUMN attestor_events.created_at IS 'When the row was inserted: the 
 -- /ask-tool-maker writes (the block of the tool maker's last message).
 -- And to videoKeeperSaved, videoKeeperRefused, videoPostSaved and
 -- videoPostRefused, which the timer of the videos writes (the videos
--- block).
+-- block). And to the eight kinds of anoShare (the block of anoShare).
 -- Idempotent: a
 -- drop-and-add of the check under its one name, as the challenges check
 -- above.
@@ -1128,7 +1132,10 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check
                   'anocloudtoolRemoved', 'anocloudtoolDeleted',
                   'toolMakerAnswered',
                   'videoKeeperSaved', 'videoKeeperRefused',
-                  'videoPostSaved', 'videoPostRefused'));
+                  'videoPostSaved', 'videoPostRefused',
+                  'anoshareInvite', 'anoshareAccepted', 'anoshareDeclined',
+                  'anoshareShared', 'anoshareCommented',
+                  'anoshareVideoShared', 'anoshareVideoStopped', 'anoshareVideoFailed'));
 
 
 -- The marketplace block (2026-11-06): chat_rooms.listing_id, the listing a
@@ -3336,7 +3343,7 @@ CREATE TABLE IF NOT EXISTS keepers (
   UNIQUE (anopod_id, created_at, keeper_id)
 );
 
-COMMENT ON TABLE  keepers                 IS 'The keepers, one row per keeper: a photo that a member keeps on their anoPod, or a video, whose row is written by the timer of the videos with the video''s still picture as its three sizes (the videos block; the video itself is the keeper''s row of videos). A photo''s row is written by /add-keeper, by the pod itself, after the photo''s three sizes were drawn again, encrypted to the pod''s own public key and written as one file to the bucket at Cloudflare and to the bucket at Google; and by a press of an anoTool''s button of the anoSkill make_keeper (/press-anotool-button), which makes a keeper of a photo that the tool saved: the photo''s sizes, opened with keys that the pod''s wallet handed over, are encrypted again and written to the same two buckets, and such a keeper has no tags of the member''s. The photo is not here: this server reads a size back from Cloudflare by the file''s name and the three lengths. Everything in a row is in the clear. /list-keepers, /get-keeper and /search-keepers hand a pod its own rows and nobody else''s; the place and the numbers are handed to nobody, and the model''s tags and text only to the AI server, which reads them at a search. No row is ever changed or deleted. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  keepers                 IS 'The keepers, one row per keeper: a photo that a member keeps on their anoPod, or a video, whose row is written by the timer of the videos with the video''s still picture as its three sizes (the videos block; the video itself is the keeper''s row of videos). A photo''s row is written by /add-keeper, by the pod itself, after the photo''s three sizes were drawn again, encrypted to the pod''s own public key and written as one file to the bucket at Cloudflare and to the bucket at Google; and by a press of an anoTool''s button of the anoSkill make_keeper (/press-anotool-button), which makes a keeper of a photo that the tool saved: the photo''s sizes, opened with keys that the pod''s wallet handed over, are encrypted again and written to the same two buckets, and such a keeper has no tags of the member''s. The photo is not here: this server reads a size back from Cloudflare by the file''s name and the three lengths. Everything in a row is in the clear. /list-keepers, /get-keeper and /search-keepers hand a pod its own rows and nobody else''s; the place and the numbers are handed to nobody, and the model''s tags and text only to the AI server, which reads them at a search. The routes of anoShare hand the people in a circle that the pod shares a keeper with one size of the keeper''s file at a time, and of this row nothing but the keeper''s id (the block of anoShare). No row is ever changed or deleted. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN keepers.keeper_id       IS 'The keeper''s id: 32 random bytes that the pod''s wallet makes before it sends the photo, so that a photo which is sent a second time is stored once. An id that another pod holds is refused.';
 COMMENT ON COLUMN keepers.anopod_id       IS 'The pod whose keeper it is: the session that sent /add-keeper or, for a video keeper, /start-video-upload, never a value of the request. A personal anoPod; a business pod has no keepers.';
 COMMENT ON COLUMN keepers.file_name       IS 'The name of the keeper''s file, the same in both buckets: the pod''s id, a slash, the keeper''s id, a hyphen and 8 random bytes that this server makes at each try, all in hex. The random bytes keep a second try from writing over a file at Google, where this server''s key can only add.';
@@ -5056,7 +5063,7 @@ CREATE TABLE IF NOT EXISTS videos (
   UNIQUE (anopod_id, created_at, video_id)
 );
 
-COMMENT ON TABLE  videos              IS 'The videos that are saved, one row per video: a video keeper, which a member keeps on their anoPod, the video of a post on a site, or a video that a member sent into a chat. Written by the timer of the videos, in the transaction that writes the keeper''s row or the post''s, and for a chat''s video in a transaction of its own. A keeper''s video is encrypted in pieces to the pod''s own public key (src/crypto/video-pieces.js) and lies as one file in the bucket at Cloudflare and in the bucket at Google: this server reads its pieces back from Cloudflare by the file''s name, for a play. A post''s video lies in video_pieces: not encrypted for a business site, and for a personal site encrypted in pieces to a public key that the owner''s wallet made for that one video. A chat''s video lies in video_pieces too, encrypted in pieces to a public key that its sender''s wallet made for that one video. /get-video and /start-video-play hand a keeper''s video to its pod and to nobody else, a post''s video to whoever may read the post: the site''s own pod, every pod with a finished setup for a business site, and the followers for a personal site; and a chat''s video to the pods that are members of its chat at that moment. No row is ever changed. A keeper''s row is never deleted; a post''s is deleted with its post by the post''s owner (/delete-site-post), and a chat''s by its sender (/delete-video). It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  videos              IS 'The videos that are saved, one row per video: a video keeper, which a member keeps on their anoPod, the video of a post on a site, or a video that a member sent into a chat. Written by the timer of the videos, in the transaction that writes the keeper''s row or the post''s, and for a chat''s video in a transaction of its own. A keeper''s video is encrypted in pieces to the pod''s own public key (src/crypto/video-pieces.js) and lies as one file in the bucket at Cloudflare and in the bucket at Google: this server reads its pieces back from Cloudflare by the file''s name, for a play. A post''s video lies in video_pieces: not encrypted for a business site, and for a personal site encrypted in pieces to a public key that the owner''s wallet made for that one video. A chat''s video lies in video_pieces too, encrypted in pieces to a public key that its sender''s wallet made for that one video. /get-video and /start-video-play hand a keeper''s video to its pod and to the pods that are at that moment in a circle which the pod shares the keeper with (the block of anoShare), a post''s video to whoever may read the post: the site''s own pod, every pod with a finished setup for a business site, and the followers for a personal site; and a chat''s video to the pods that are members of its chat at that moment. No row is ever changed. A keeper''s row is never deleted; a post''s is deleted with its post by the post''s owner (/delete-site-post), and a chat''s by its sender (/delete-video). It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN videos.video_id     IS 'The video''s id: the id of the upload that it came from (video_uploads.upload_id), 32 random bytes that the pod''s wallet made.';
 COMMENT ON COLUMN videos.anopod_id    IS 'The pod whose video it is: the pod of the upload. For a post''s video that is the pod whose site the post is on, and for a chat''s video the pod that sent it, which alone deletes it.';
 COMMENT ON COLUMN videos.keeper_id    IS 'For a video keeper, the keeper that the video is: keepers.keeper_id, which is the video''s own id. A keeper has one video at the most (the UNIQUE), and a keeper with no row here is a photo. Null for a post''s video and for a chat''s: a video is a keeper''s, a post''s or a chat''s, exactly one of the three (videos_place_check).';
@@ -5098,7 +5105,7 @@ CREATE UNLOGGED TABLE IF NOT EXISTS video_plays (
 ALTER TABLE video_plays
   ALTER COLUMN video_key SET STATISTICS 0;
 
-COMMENT ON TABLE  video_plays            IS 'The plays that are under way, one row per play: a member watches a video, and this server sends it, decrypting it as it sends it when the video is encrypted. Written by /start-video-play, which ends the pod''s other plays first, so that a pod has one. GET /video-play reads the row at every request of the member''s player, which names the play in a header. Deleted by /end-video-play, and by the timer of the videos five minutes after the play''s last request and thirty minutes after its start, whichever comes first; the plays of a post''s video are deleted with the post by the post''s owner, and the plays of a chat''s video with the video by its sender. UNLOGGED: on the leading database server alone, in no backup, and empty after a crash (the block''s head says more). Handed to nobody. It has no index by a statement of its own, no trigger and no updated_at. Stand-alone; no foreign keys.';
+COMMENT ON TABLE  video_plays            IS 'The plays that are under way, one row per play: a member watches a video, and this server sends it, decrypting it as it sends it when the video is encrypted. Written by /start-video-play, which ends the pod''s other plays first, so that a pod has one. GET /video-play reads the row at every request of the member''s player, which names the play in a header. Deleted by /end-video-play, and by the timer of the videos five minutes after the play''s last request and thirty minutes after its start, whichever comes first; the plays of a post''s video are deleted with the post by the post''s owner, the plays of a chat''s video with the video by its sender, and a play of a shared video keeper when the pod that plays it is no longer in a circle that the keeper is shared with (the block of anoShare). UNLOGGED: on the leading database server alone, in no backup, and empty after a crash (the block''s head says more). Handed to nobody. It has no index by a statement of its own, no trigger and no updated_at. Stand-alone; no foreign keys.';
 COMMENT ON COLUMN video_plays.play_id    IS 'The play''s address: 32 random bytes that this server makes for the play and hands to the wallet that started it. A request that names them is sent the video, with no other check: the player that is built into a browser can send no signature.';
 COMMENT ON COLUMN video_plays.video_id   IS 'The video that is played: videos.video_id.';
 COMMENT ON COLUMN video_plays.anopod_id  IS 'The pod whose wallet started the play: the session that sent /start-video-play. Only that pod ends the play with /end-video-play.';
@@ -5467,3 +5474,273 @@ COMMENT ON TABLE  chat_room_call_removals            IS 'The people who were tak
 COMMENT ON COLUMN chat_room_call_removals.call_id    IS 'The call: chat_room_calls.call_id of a call whose end was not written when the row was.';
 COMMENT ON COLUMN chat_room_call_removals.anopod_id  IS 'The pod that was taken out of the call: the pod that the request of the person in charge named. A pod has one row for a call, however often it is taken out (the primary key).';
 COMMENT ON COLUMN chat_room_call_removals.removed_at IS 'When the pod was first taken out of the call. Set by default, never changed.';
+
+-- ---------------------------------------------------------------------------
+-- The block of anoShare: a member shares keepers with their anoCircles,
+-- in seven new tables and two counters, with eight new kinds of
+-- notification. It alters one check of notifications and the one column
+-- of its own sixth table that CREATE TABLE has no words for. It alters
+-- no other table of before. The design is in
+-- forclaude/anoshare-plan-1.md.
+--
+-- An anoCircle, a circle for short, is a list of people that belongs to
+-- one member, its owner. anocircles is one row for each circle: whose it
+-- is, the owner's own copy of the circle's secret, and the circle's
+-- name. A circle's secret is 96 random bytes that the owner's wallet
+-- makes; this server never has it. Each copy of it is encrypted by the
+-- owner's wallet to one pod's chat public keys, and the name is
+-- ciphertext that the owner's wallet made with a key of the owner's
+-- anoPod: this server can decrypt neither.
+--
+-- anocircle_people is one row for each person in a circle, and for each
+-- invitation to one that waits for its answer: the circle, the person's
+-- anoPod, the circle's owner, and the person's copy of the circle's
+-- secret. Who is in which circle, and who is invited, is in the clear
+-- here. Only the owner is handed it: a person in a circle is told that
+-- the owner shares with them, and a circle is named to them by its id
+-- alone. A person says yes to an owner once: while they are in none of
+-- the owner's circles, a new row is an invitation; once they are in
+-- one, the owner puts them into further circles with no question.
+--
+-- shared_keepers is one row for each keeper in each circle that it is
+-- shared with: the circle, the keeper, and the keeper's keys, encrypted
+-- by the owner's wallet with a key that it derives from the circle's
+-- secret. A shared keeper is not copied: its file stays the one file
+-- that it is in the keepers' two buckets, and for a video keeper the
+-- two files. This server reads a size from that file for the owner and
+-- for the people in the circle, and a wallet that has the circle's
+-- secret decrypts the keys and with them the size. Which keeper is
+-- shared with which circle, and when, is in the clear. The row also
+-- keeps the keeper's two numbers in that circle: how many like it, and
+-- how many comments stand under it.
+--
+-- shared_keeper_likes is one row for each pod that likes a shared
+-- keeper, in the clear, and shared_keeper_comments one row for each
+-- comment under one: its writer and its time in the clear, and its text
+-- as ciphertext that the writer's wallet made with a second key from the
+-- circle's secret. Both belong to one row of shared_keepers, which is
+-- one keeper in one circle: a keeper that is shared with two circles
+-- has two lists of comments, and a pod is handed the list of a circle
+-- that it is in.
+--
+-- A keeper is put through the picture check when it is first shared:
+-- the owner's wallet hands this server the key of the keeper's
+-- 720-pixel size in the request, and this server decrypts that size in
+-- its memory and has the AI server judge it. Nothing of that is written
+-- here. A video keeper's video is checked after that, by six pictures
+-- from inside it, with no request waiting for it. shared_video_checks is
+-- one row for each such check that is under way: the keeper, the
+-- video's key as the owner's wallet handed it over, and the circles of
+-- the request with the keeper's keys for each. The timer of the videos
+-- (src/anoshare/anoshare.checks.js) decrypts the video with the key,
+-- passes it to the converting server, which takes six pictures from it
+-- with no conversion, has those pictures drawn again and judged, and
+-- then deletes the row and writes the keeper's rows of shared_keepers.
+--
+-- shared_video_checks is UNLOGGED, and it has to stay so, for the
+-- reasons that the videos block gives for video_plays: the key is on
+-- the leading database server alone and in no backup. After a crash of
+-- PostgreSQL, and on a server that becomes the leader, the table is
+-- empty: a check that was under way ends there with nothing shared and
+-- nobody told, and the owner shares the video again. The column that
+-- holds the key has SET STATISTICS 0 and no check, and what the videos
+-- block says of PostgreSQL's own log and of pg_dump holds for this
+-- table too. Never a table that has to survive a crash may be tied to
+-- it.
+--
+-- anoshare_numbers is one row for each pod that anoShare has touched:
+-- its number of changes. Every write here raises the number of each pod
+-- that the change concerns, and /check-anopod-status hands a pod its
+-- number: a wallet that shows something of anoShare reads it again when
+-- the number has risen. The number says that something changed, and
+-- nothing of what.
+--
+-- What the seven tables do not have, and why: no index by a statement
+-- of its own, no trigger and no updated_at. Each of those would make
+-- this file lock the table against writers at every update. The indexes
+-- are made with the tables, by the primary keys and by the UNIQUEs.
+-- anocircles (anopod_id, created_at, circle_id) is a pod's circles in
+-- the order in which they were made. anocircle_people (circle_id,
+-- anopod_id) is the people of a circle, and (anopod_id, owner_id,
+-- circle_id) the circles of one owner that a pod is in, and the owners
+-- who share with a pod. shared_keepers (circle_id, keeper_id) keeps a
+-- keeper to one row in a circle, (keeper_id, circle_id) is the circles
+-- that a keeper is shared with, and (circle_id, seq) a circle's keepers
+-- in the order in which they were shared. shared_keeper_likes
+-- (shared_id, anopod_id) is whether a pod likes a shared keeper.
+-- shared_keeper_comments (shared_id, seq) is a shared keeper's comments
+-- in their order, and (anopod_id, created_at, comment_id) a writer's
+-- comments of the last 24 hours. The timer's own reads go through the
+-- whole of shared_video_checks, which holds the checks of this minute.
+--
+-- The locks. Everything that changes the circles of one owner, who is
+-- in them and which keepers are shared with them takes that owner's
+-- advisory lock first (lockOwner, src/anoshare/anoshare.queries.js),
+-- which locks no row and no table. A like and a comment take the row of
+-- shared_keepers that they belong to, and a comment takes its writer's
+-- advisory lock before that. The number of every pod that a change
+-- concerns is raised last, in one statement that takes the pods in the
+-- order of their ids. So no two writes here wait for each other in a
+-- ring. A run of this file locks notifications far above, and anopods
+-- whole after that. It never locks one of the seven tables against a
+-- reader or a writer: its one ALTER here, of the key's column, lets
+-- both through. So a transaction here writes its own tables and
+-- notifications in whatever order it needs, and none reads anopods: a
+-- reader of anopods that then waited for notifications would close a
+-- ring with a run of this file.
+--
+-- The check on notifications.kind is widened by eight kinds:
+-- anoshareInvite tells a pod that a member wants to share keepers with
+-- it, and anoshareAccepted and anoshareDeclined tell that member the
+-- pod's answer; anoshareShared tells a pod that a member has shared new
+-- keepers with it, once while it has not read that; anoshareCommented
+-- tells a keeper's owner that a keeper which they shared has new
+-- comments, once for a shared keeper while it has not read that; and
+-- anoshareVideoShared, anoshareVideoStopped and anoshareVideoFailed tell
+-- an owner how the check of a shared video ended. All eight are in the
+-- one drop-and-add above and in the CREATE TABLE. The first four keep
+-- the username of the member who did what is told, in
+-- notifications.username.
+--
+-- The code of before this block reads none of the seven tables, so it
+-- runs on a database that has the block. The code of this block reads
+-- anoshare_numbers at every /check-anopod-status and shared_keepers at
+-- every start of a play of a video keeper by another pod than its own,
+-- so the block goes onto a database before that code runs. Stand-alone:
+-- no foreign keys. Idempotent: IF NOT EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS anocircles (
+  circle_id  BYTEA       PRIMARY KEY CHECK (octet_length(circle_id) = 32),
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  secret     BYTEA       NOT NULL CHECK (octet_length(secret) = 1725),
+  name       BYTEA       NOT NULL CHECK (octet_length(name) BETWEEN 29 AND 188),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (anopod_id, created_at, circle_id)
+);
+
+COMMENT ON TABLE  anocircles            IS 'The anoCircles, one row per circle: a list of people that belongs to one member, who shares keepers with it. Written by /create-anocircle; /rename-anocircle writes another name; /delete-anocircle deletes the row, with the circle''s rows of anocircle_people and of shared_keepers. /list-anoshare hands a pod its own circles, and no route hands a circle''s row to anybody else: a person in a circle is told the circle''s id and nothing more of it. A pod has ANOSHARE_CIRCLES circles at the most. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anocircles.circle_id  IS 'The circle''s id: 32 random bytes that its owner''s wallet makes. The wallet binds it into what it encrypts for the circle.';
+COMMENT ON COLUMN anocircles.anopod_id  IS 'The pod whose circle it is, its owner: the session that sent /create-anocircle, never a value of the request. A personal anoPod; a business pod has no keepers and no circles.';
+COMMENT ON COLUMN anocircles.secret     IS 'The owner''s own copy of the circle''s secret: the 96 random bytes that the owner''s wallet made for the circle, encrypted by that wallet to the owner''s own chat public keys, 1,725 bytes. This server cannot decrypt it. The owner''s wallet derives from the secret the key with which it encrypts a shared keeper''s keys for the circle, and the key of the comments.';
+COMMENT ON COLUMN anocircles.name       IS 'The circle''s name, as ciphertext: iv (12), ciphertext and tag (16), made by the owner''s wallet with a key that it derives from the anoPod''s encryption key, with the circle''s id as authenticated data. A name has 1 to 40 characters, which the wallet keeps. This server cannot read it, and only the owner is handed it.';
+COMMENT ON COLUMN anocircles.created_at IS 'When the circle was made, by this server''s clock. Set by default, never changed. A pod''s circles are listed in this order.';
+
+CREATE TABLE IF NOT EXISTS anocircle_people (
+  circle_id   BYTEA       NOT NULL CHECK (octet_length(circle_id) = 32),
+  anopod_id   BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  owner_id    BYTEA       NOT NULL CHECK (octet_length(owner_id) = 32),
+  secret      BYTEA       NOT NULL CHECK (octet_length(secret) = 1725),
+  invited_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  accepted_at TIMESTAMPTZ,
+  PRIMARY KEY (circle_id, anopod_id),
+  UNIQUE (anopod_id, owner_id, circle_id),
+  CONSTRAINT anocircle_people_other_check CHECK (anopod_id <> owner_id)
+);
+
+COMMENT ON TABLE  anocircle_people             IS 'The people in the anoCircles and the invitations to them that wait for their answer, one row per circle and pod. Written by /invite-to-anocircle: as an invitation for a pod that is in none of the owner''s circles, and as a place in the circle at once for a pod that is in one. /answer-anocircle-invite writes a pod''s yes into every invitation of that owner to it, or deletes them at a no; /withdraw-anocircle-invite and /remove-from-anocircle delete one row, /leave-anocircles a pod''s rows in all of one owner''s circles, and /delete-anocircle a circle''s rows. In the clear: this server can read who is in which circle. /list-anocircle-people hands a circle''s rows to its owner alone. A pod is handed its own copy of a circle''s secret with what is shared with that circle, and nothing of the other people in it. A circle takes ANOSHARE_PEOPLE_PER_CIRCLE rows. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anocircle_people.circle_id   IS 'The circle: anocircles.circle_id.';
+COMMENT ON COLUMN anocircle_people.anopod_id   IS 'The pod that is in the circle, or is invited to it: a personal anoPod with a finished setup, never the circle''s owner (anocircle_people_other_check).';
+COMMENT ON COLUMN anocircle_people.owner_id    IS 'The circle''s owner: anocircles.anopod_id of the circle, written with the row and never changed. A pod''s rows are found by it: the circles of one owner that the pod is in, and the owners who share with the pod.';
+COMMENT ON COLUMN anocircle_people.secret      IS 'This pod''s copy of the circle''s secret: the circle''s 96 secret bytes, encrypted by the owner''s wallet to this pod''s chat public keys, 1,725 bytes. This server cannot decrypt it. It is handed to the pod once the pod is in the circle, with the keepers that are shared with the circle, and never while the row is an invitation. It goes with the row when the pod is taken out or leaves.';
+COMMENT ON COLUMN anocircle_people.invited_at  IS 'When the owner put the pod into the circle or invited it, by this server''s clock. Set by default, never changed.';
+COMMENT ON COLUMN anocircle_people.accepted_at IS 'When the pod came to be in the circle: when it said yes to the owner''s invitation, or, for a pod that was in another of the owner''s circles already, when the row was written. Null while the row is an invitation that waits for its answer.';
+
+CREATE SEQUENCE IF NOT EXISTS shared_keeper_seq;
+
+COMMENT ON SEQUENCE shared_keeper_seq IS 'The counter of the shared keepers of all circles. shared_keepers.seq takes its next value, by the column''s default, when a keeper is shared with a circle. No route reads the counter itself.';
+
+CREATE TABLE IF NOT EXISTS shared_keepers (
+  shared_id BYTEA       PRIMARY KEY CHECK (octet_length(shared_id) = 32),
+  circle_id BYTEA       NOT NULL CHECK (octet_length(circle_id) = 32),
+  keeper_id BYTEA       NOT NULL CHECK (octet_length(keeper_id) = 32),
+  anopod_id BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  keys      BYTEA       NOT NULL CHECK (octet_length(keys) IN (124, 156)),
+  likes     INTEGER     NOT NULL DEFAULT 0 CHECK (likes >= 0),
+  comments  INTEGER     NOT NULL DEFAULT 0 CHECK (comments >= 0),
+  seq       BIGINT      NOT NULL DEFAULT nextval('shared_keeper_seq'),
+  shared_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (circle_id, keeper_id),
+  UNIQUE (keeper_id, circle_id),
+  UNIQUE (circle_id, seq)
+);
+
+COMMENT ON TABLE  shared_keepers           IS 'The shared keepers, one row per keeper and circle that it is shared with. Written by /share-keeper for a photo, once the picture check has taken the keeper''s 720-pixel size, and for a keeper that is shared with a circle already; and by the timer of the videos for a video keeper, once the check of the video has ended (src/anoshare/anoshare.checks.js). The keeper itself is not copied: its file stays where it lies among its owner''s keepers. /list-shared-keepers and /get-shared-keeper hand a row to the keeper''s owner and to the pods that are in the row''s circle at that moment, with a size of the keeper read from the owner''s own file. A like and a comment write the row''s two numbers. /unshare-keeper deletes a row, with its likes and its comments, and /delete-anocircle the rows of a circle. In the clear but for keys: this server can read which keeper is shared with which circle, and when. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN shared_keepers.shared_id IS 'The row''s id: 32 random bytes that this server makes. A like, a comment and a notification name a shared keeper by it: one keeper in one circle.';
+COMMENT ON COLUMN shared_keepers.circle_id IS 'The circle that the keeper is shared with: anocircles.circle_id. A keeper has one row for a circle (the UNIQUE).';
+COMMENT ON COLUMN shared_keepers.keeper_id IS 'The keeper: keepers.keeper_id, a photo or a video keeper of the circle''s owner.';
+COMMENT ON COLUMN shared_keepers.anopod_id IS 'The pod whose keeper and whose circle it is: the session that sent /share-keeper.';
+COMMENT ON COLUMN shared_keepers.keys      IS 'The keeper''s keys for this circle: the keys of its three sizes, 32 bytes each, in the order in which the sizes lie in the keeper''s file, and for a video keeper the video''s key behind them, encrypted by the owner''s wallet with AES-256-GCM under a key that it derives from the circle''s secret, with the circle''s id and the keeper''s id as authenticated data: iv (12), ciphertext and tag (16), 124 bytes for a photo and 156 for a video. This server cannot decrypt it. A key of a size decrypts that one size of that one keeper and nothing else.';
+COMMENT ON COLUMN shared_keepers.likes     IS 'How many pods like the keeper in this circle: the row''s rows of shared_keeper_likes. Never below 0.';
+COMMENT ON COLUMN shared_keepers.comments  IS 'How many comments stand under the keeper in this circle: the row''s rows of shared_keeper_comments. Never below 0.';
+COMMENT ON COLUMN shared_keepers.seq       IS 'The row''s running number, from shared_keeper_seq: a list hands the shared keepers out with the highest number first, and reads on below a number.';
+COMMENT ON COLUMN shared_keepers.shared_at IS 'When the keeper was shared with the circle, by this server''s clock: when the row was written. Set by default, never changed.';
+
+CREATE TABLE IF NOT EXISTS shared_keeper_likes (
+  shared_id  BYTEA       NOT NULL CHECK (octet_length(shared_id) = 32),
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (shared_id, anopod_id)
+);
+
+COMMENT ON TABLE  shared_keeper_likes            IS 'Who likes which shared keeper, one row per shared keeper and pod. Written by /like-shared-keeper and deleted by /unlike-shared-keeper; no route updates a row, and no route hands out who likes a shared keeper: the keeper''s owner and the people in its circle are told how many do (shared_keepers.likes) and whether they do themselves. In the clear. The rows of a shared keeper are deleted with it. A row stays when its pod is taken out of the circle. It has no index by a statement of its own and no trigger. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN shared_keeper_likes.shared_id  IS 'The shared keeper that is liked: shared_keepers.shared_id, one keeper in one circle.';
+COMMENT ON COLUMN shared_keeper_likes.anopod_id  IS 'The pod that likes it: the keeper''s owner, or a pod that was in the circle when it liked. A pod likes a shared keeper once (the primary key).';
+COMMENT ON COLUMN shared_keeper_likes.created_at IS 'When the pod liked the shared keeper. Set by default, never changed.';
+
+CREATE SEQUENCE IF NOT EXISTS shared_keeper_comment_seq;
+
+COMMENT ON SEQUENCE shared_keeper_comment_seq IS 'The counter of the comments under all shared keepers. shared_keeper_comments.seq takes its next value, by the column''s default, when a comment is written. No route reads the counter itself.';
+
+CREATE TABLE IF NOT EXISTS shared_keeper_comments (
+  comment_id BYTEA       PRIMARY KEY CHECK (octet_length(comment_id) = 32),
+  shared_id  BYTEA       NOT NULL CHECK (octet_length(shared_id) = 32),
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  seq        BIGINT      NOT NULL DEFAULT nextval('shared_keeper_comment_seq'),
+  sealed     BYTEA       NOT NULL CHECK (octet_length(sealed) BETWEEN 29 AND 4028),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (shared_id, seq),
+  UNIQUE (anopod_id, created_at, comment_id)
+);
+
+COMMENT ON TABLE  shared_keeper_comments            IS 'The comments under the shared keepers, one row per comment. Written by /create-shared-keeper-comment, by the keeper''s owner or a pod in the circle that the keeper is shared with. /list-shared-keeper-comments hands a shared keeper''s comments to the keeper''s owner and to the pods that are in its circle at that moment. /delete-shared-keeper-comment deletes a row, for the comment''s writer and for the keeper''s owner; the rows of a shared keeper are deleted with it. No route changes a row. A comment has no reply. Its writer and its time are in the clear; its text is ciphertext. A pod writes 200 comments in any 24 hours at the most. It has no index by a statement of its own and no trigger. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN shared_keeper_comments.comment_id IS 'The comment''s id: 32 random bytes that this server makes.';
+COMMENT ON COLUMN shared_keeper_comments.shared_id  IS 'The shared keeper that the comment stands under: shared_keepers.shared_id, one keeper in one circle.';
+COMMENT ON COLUMN shared_keeper_comments.anopod_id  IS 'The pod that wrote the comment: the session that sent it. The keeper''s owner and the people in the circle are handed its name with the comment.';
+COMMENT ON COLUMN shared_keeper_comments.seq        IS 'The comment''s running number, from shared_keeper_comment_seq: a list hands the comments out with the highest number first, and reads older ones below a number.';
+COMMENT ON COLUMN shared_keeper_comments.sealed     IS 'The comment''s text, as ciphertext: iv (12), ciphertext and tag (16), made by the writer''s wallet with AES-256-GCM under a key that it derives from the circle''s secret, with the shared keeper''s id as authenticated data. The text has 1 to 1000 characters, which the wallet keeps, or is a sticker''s code. This server cannot read it: the wallets of the keeper''s owner and of the people in the circle derive the same key.';
+COMMENT ON COLUMN shared_keeper_comments.created_at IS 'When the comment was written, by this server''s clock. Set by default, never changed. A pod''s comments of the last 24 hours are counted from here.';
+
+CREATE UNLOGGED TABLE IF NOT EXISTS shared_video_checks (
+  check_id   BYTEA       PRIMARY KEY CHECK (octet_length(check_id) = 32),
+  keeper_id  BYTEA       NOT NULL UNIQUE CHECK (octet_length(keeper_id) = 32),
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  username   TEXT        NOT NULL,
+  video_key  BYTEA,
+  circles    JSONB       NOT NULL,
+  due_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- No samples of the key: the block's head says why.
+ALTER TABLE shared_video_checks
+  ALTER COLUMN video_key SET STATISTICS 0;
+
+COMMENT ON TABLE  shared_video_checks            IS 'The checks of shared videos that are under way, one row per video keeper that is being checked before it is shared with its first circle. Written by /share-keeper, once the video''s still picture has passed the picture check. The timer of the videos (src/anoshare/anoshare.checks.js) decrypts the video with the row''s key, passes it to the converting server, which takes six pictures from it with no conversion, has those pictures drawn again and judged, and then deletes the row and writes the keeper''s rows of shared_keepers, or writes that the video is not shared; a check that has not ended an hour after its request is given up and its row deleted. /unshare-keeper takes circles out of a row and deletes a row that is left with none. /list-keeper-circles tells the keeper''s owner that a check is under way. UNLOGGED: on the leading database server alone, in no backup, and empty after a crash (the block''s head says more). Handed to nobody. It has no index by a statement of its own, no trigger and no updated_at. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN shared_video_checks.check_id   IS 'The check''s id: 32 random bytes that this server makes. The converting server knows the video of this check by it and by nothing else.';
+COMMENT ON COLUMN shared_video_checks.keeper_id  IS 'The video keeper that is checked: keepers.keeper_id, which is the video''s id (videos.video_id). A keeper has one check at a time (the UNIQUE).';
+COMMENT ON COLUMN shared_video_checks.anopod_id  IS 'The pod whose keeper it is: the session that sent /share-keeper.';
+COMMENT ON COLUMN shared_video_checks.username   IS 'That pod''s username at the request, for the notifications of the people in the circles when the keeper is shared.';
+COMMENT ON COLUMN shared_video_checks.video_key  IS 'The key of the one video, 32 bytes, as the owner''s wallet handed it over for this check. It decrypts that video and nothing else. It has no check, so that PostgreSQL never writes it into its own log, and no statistics (SET STATISTICS 0). It goes with the row when the check has ended.';
+COMMENT ON COLUMN shared_video_checks.circles    IS 'The circles that the keeper is shared with once the check has ended, as the request named them: a list of { circleId, keys }, both as hex, the circle''s id and the keeper''s keys as the owner''s wallet encrypted them for that circle. They become rows of shared_keepers.';
+COMMENT ON COLUMN shared_video_checks.due_at     IS 'From when on the timer takes the check: the timer of the server that takes it sets the moment ahead in the same statement, so that the timers of the other two servers pass the row over, and far enough ahead for the work that it begins.';
+COMMENT ON COLUMN shared_video_checks.created_at IS 'When the check was asked for, by this server''s clock. A check that has not ended an hour later is given up.';
+
+CREATE TABLE IF NOT EXISTS anoshare_numbers (
+  anopod_id BYTEA  PRIMARY KEY CHECK (octet_length(anopod_id) = 32),
+  number    BIGINT NOT NULL DEFAULT 0 CHECK (number >= 0)
+);
+
+COMMENT ON TABLE  anoshare_numbers           IS 'Each pod''s number of changes in anoShare, one row per pod that anoShare has touched. Every write of the block''s tables raises the number of each pod that the change concerns, as its last statement: the owner of a circle and the people in it. /check-anopod-status hands a pod its number, 0 for a pod that has no row, and a wallet that shows something of anoShare reads it again when the number has risen. The number tells that something changed and nothing of what. It has no index by a statement of its own, no trigger and no times. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anoshare_numbers.anopod_id IS 'The pod.';
+COMMENT ON COLUMN anoshare_numbers.number    IS 'How often something has changed in what the pod shares or is shown: its own circles and who is in them, an invitation to it or its answer, a keeper shared with a circle that it is in or taken out of one, and a like or a comment under a keeper that it shared or is shown. It only rises.';

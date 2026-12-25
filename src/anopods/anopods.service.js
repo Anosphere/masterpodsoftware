@@ -1,4 +1,5 @@
 import { countNewPosts } from '../anobox/anobox.service.js';
+import { findNumber as findShareNumber } from '../anoshare/anoshare.queries.js';
 import { findNews } from '../anotools/anocloudtools.queries.js';
 import { findLiveRole } from '../appointments/appointments.queries.js';
 import { countPendingHelpRequests } from '../help/help.queries.js';
@@ -360,7 +361,15 @@ export async function checkUsername(body) {
  * counted to 100 at the most: the number on the wallet's menu. A post
  * that the caller moved or deleted counts as seen with every post before
  * it, so the number is exactly how many posts of the anoBox have a
- * running number above the caller's mark. helpPending is there for a
+ * running number above the caller's mark. anoShare is the caller's
+ * number of changes in what members share with each other
+ * (src/anoshare/): it rises whenever something changes in the caller's
+ * own circles, in who shares with the caller, in the keepers that the
+ * caller shares or is shown, or in their likes and comments, and it says
+ * nothing else. A wallet that shows something of anoShare reads it again
+ * when the number is another one than before; it is one more read beside
+ * the six, and 0 for a pod that nothing of anoShare has touched.
+ * helpPending is there for a
  * moderator alone, and no other caller's answer has the field: how many
  * help requests are pending, which is how many members wait for a
  * moderator (src/help/help.service.js). It is the number on the
@@ -394,7 +403,7 @@ export async function checkUsername(body) {
  * with no request of its own.
  */
 export async function status(anopod, body) {
-  const [vouchCount, seeds, buckets, role, business, anoBoxNew, live] = await Promise.all([
+  const [vouchCount, seeds, buckets, role, business, anoBoxNew, live, anoShare] = await Promise.all([
     countVouches(anopod.anopodId),
     seedStatus(anopod.anopodId),
     countBucketRows(anopod.anopodId),
@@ -402,6 +411,7 @@ export async function status(anopod, body) {
     businessStatusOf(anopod),
     countNewPosts(anopod),
     statusOfLive(anopod, body),
+    findShareNumber(anopod.anopodId),
   ]);
   const help = role === 'moderator' ? { helpPending: await countPendingHelpRequests() } : {};
   const shownTool = isObject(body) && body.anocloudtool !== undefined && body.anocloudtool !== null ? decodeId(body.anocloudtool) : undefined;
@@ -419,6 +429,7 @@ export async function status(anopod, body) {
     bucketTwoInfos: buckets.bucketTwoInfos,
     business,
     anoBoxNew,
+    anoShare,
     ...help,
     ...news,
     ...live,

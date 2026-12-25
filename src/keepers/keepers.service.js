@@ -35,9 +35,12 @@ import { DESCRIBE_MAX_BYTES, describeKeeper, redrawPhoto, redrawPicture } from '
  * same. This server writes
  * that file to the bucket at Cloudflare and then to the bucket at Google
  * (keepers.buckets.js), and last it writes the keeper's row. From then on
- * this server cannot open the photo: only the pod's wallet can. The
- * rules of the picture check are not asked for a keeper, which nobody
- * but its own pod is handed.
+ * this server cannot open the photo: the pod's wallet can, and so can
+ * the wallets of the people in a circle that the pod shares the keeper
+ * with, which the pod's wallet sends the keeper's keys (src/anoshare/).
+ * The rules of the picture check are not asked when a keeper is saved,
+ * since nobody but its own pod is handed it then; they are asked when
+ * the pod shares it (src/anoshare/anoshare.keepers.js).
  *
  * This server keeps no photo. The photo's file and the three pictures
  * are in its memory while the request runs, and what stays is the row:
