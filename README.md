@@ -10,7 +10,7 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 
 | What | How the server holds it | Who is handed it |
 | --- | --- | --- |
-| A pod's username, first and last name, selfie, and whether it is vouched or can vouch | in the clear | every pod with a session |
+| A pod's username, first and last name, selfie, whether it is vouched or can vouch, and the level that its anoScore gives it | in the clear | every pod with a session |
 | A pod's id for its username, its session public keys, the credential ids of its passkeys | in the clear | anybody who asks, with no login; the credential ids to whoever knows the pod's id |
 | A pod's chat public keys | in the clear | every pod that has finished its setup |
 | A pod's notifications: what kind each is, what it is about, whether it is read, and for an anoCloudTool a username and the tool's title | in the clear | the pod itself |
@@ -21,6 +21,8 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | Who is in which room, who wrote when and how much, how far each member has read | in the clear | the members of the room |
 | A public room's name, creator, number of members and picture | in the clear | every pod that has finished its setup |
 | Which escrow trade belongs to which marketplace chat | in the clear | the members of that chat |
+| The points of a pod's anoScore: which like, which follower, which approved member of which public room, which day of chatting in a public room and which marketplace chat's trade earned the pod how many points, from which pod and when; and the anoScore that they add up to | in the clear | nobody: no route answers them, the pod's own included. The level that the anoScore gives is in the pod's profile |
+| That a marketplace chat's trade was released with no dispute, or that it earns no points; and the trade's two anos accounts and its amount, which a trader's wallet names | the first in the clear; the two accounts and the amount go into one question and are stored nowhere | three validators, picked by chance, are asked whether that one transfer is written; nobody else |
 | A help request: who asked the moderators for help and when, where it stands, and which moderators started and ended the chat | in the clear, and an ended one for good | the pending and the current ones to every moderator, with how many are pending; a member's own, until it is ended, to that member; an ended one's id, state and member to the people in its chat |
 | Which room is the help chat of which help request | in the clear | the people in that chat; every moderator while the help request is current |
 | Which moderators have a help invite to a help chat, and the room key wrapped for each | the names in the clear, the key as ciphertext that the server cannot open | each moderator is told of its own invite alone, and takes its key when it joins |
@@ -243,7 +245,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/get-anopod-id` | none | The id of the anoPod with a username, with no login: the wallet's page for a lost passkey asks it. |
 | `/get-anopod-session-keys` | none | A pod's current session public keys and when they run out, for the keyholders' check of who is asking. |
 | `/check-anopod-status` | session | The caller's state: vouched, setup, role, buckets, business facts, new anoBox posts, what is live, its anoShare number, a moderator's pending help requests. |
-| `/get-anopod-profile` | session | A pod's public profile with its selfie. |
+| `/get-anopod-profile` | session | A pod's public profile with its selfie and the level that its anoScore gives it. |
 | `/search-anopods` | session or setup | The pods whose name or username holds a typed text, with no selfie: with `canVouch` the pods that can vouch, without it the pods with a finished setup. |
 | `/complete-setup` | vouched | Stores the pod's key blobs, its backup code keys, its chat keys and its identity blob, once. |
 
@@ -423,6 +425,12 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/close-listing` | setup | The owner closes its listing; the chats about it stay, and take no new message. |
 | `/list-listings` | setup | The listings by side, currency, country and status, or the caller's own, sorted and paged. |
 | `/get-listing` | setup | One listing by its id, open or closed. |
+
+### anoscore/
+
+| Route | Level | What it does |
+| --- | --- | --- |
+| `/confirm-chat-trade` | setup | A trader's wallet says that the anos of a marketplace chat's trade were released; on three validators' yes both traders earn points. |
 
 ### anos-accounts/
 
@@ -658,6 +666,10 @@ The anoStore: tools that approved makers made, each one folder of files that `np
 | `chat_room_pictures` | one public room's picture, in the clear. |
 | `chat_room_trades` | one escrow trade of a marketplace chat: the id of the trade's transfer and the chat it belongs to. |
 | `chat_trade_text_cut` | the table's one row: the message position up to which a chat's trade is still found by an id in a message's text. |
+| `anoscore_points` | one thing that earned a pod points of its anoScore: a like, a follower, a room member, a day of chatting or a trade. |
+| `anoscore_levels` | one pod's anoScore, the sum of its points that are older than 48 hours under the daily cap, and its level. |
+| `anoscore_trades` | one marketplace chat's trade that a wallet asked about: when the validators were last asked, and whether this server is done. |
+| `anoscore_start` | the table's one row: the moment from which a marketplace chat's trade can earn points. |
 | `help_requests` | one help request of a member to the moderators: who asked, where it stands, who started and ended its chat; never deleted. |
 | `help_invites` | one moderator's help invite to one help chat: the room key wrapped for it, until it joins, the chat ends or it is revoked. |
 | `chat_room_calls` | one video call in a chat: the chat, who started it, when it started and when it ended; never deleted. |
@@ -766,7 +778,7 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | --- | --- | --- |
 | `NODE_ENV` | `development` | Read at the start; nothing in this program acts on it. |
 | `PORT` | `3100` | The port that the server listens on. |
-| `WORKERS` | `0` | How many workers answer the requests. `0`, or not set: one process does everything. A number: a primary process starts that many workers and runs the eight timers itself. |
+| `WORKERS` | `0` | How many workers answer the requests. `0`, or not set: one process does everything. A number: a primary process starts that many workers and runs the nine timers itself. |
 | `PGHOST` | `127.0.0.1` | The host of PostgreSQL. |
 | `PGPORT` | `5432` | The port of PostgreSQL. |
 | `PGDATABASE` | none: required | The name of the database. |
@@ -884,7 +896,7 @@ inserts the `appointments` row with `appointed_by = 'operator'`, or ends the pod
 
 ```
 src/
-  server.js        starts the server, its workers when the setting WORKERS names a number, and its eight timers, and shuts down cleanly
+  server.js        starts the server, its workers when the setting WORKERS names a number, and its nine timers, and shuts down cleanly
   app.js           builds the Express app, sets the largest body and mounts the routers
   config/          the settings, read and checked once at the start
   db/              the shared connection pool, and the helper for a transaction
@@ -910,6 +922,7 @@ src/
   pictures/        the image scanner: the call to the redraw server and the call to the AI server; and the checks of a photo's file
   stickers/        the stickers: the list, a picture, and the rules of a set's name and of a sticker's number
   marketplace/     the listings
+  anoscore/        the anoScore: the points that a pod earns, the question to three validators about a released trade, and the timer that adds the points up into each pod's level
   anos-accounts/   the anos accounts that a pod made, and the validators' read of one
   wallet-memory/   what a wallet remembers for its pod: its notes on transactions and its settings
   joy/             Joy, the wallet's AI: her routes, the calls to Anthropic and to OpenAI, her memory, her pictures and her files
@@ -935,7 +948,7 @@ docs/              old papers, frozen: see the last part
 
 Each feature folder has its router (the paths and their levels), its handlers (HTTP in and out only), its service (the checks, in order, which answer `ok(status, body)` or `refuse(status, reason)`) and its queries (the SQL). Every write of more than one row is one transaction through `src/db/transaction.js`.
 
-Eight timers run in the process, each once at the start. Six then run every minute: the DAO clock (`src/dao/dao-clock.js`), the alert sender (`src/alerts/alert-sender.js`), the payment clock (`src/site-payments/payment-clock.js`), the timer of the anoTools (`src/anotools/anotools.timer.js`), the timer of the anoStore (`src/anostore/anostore.timer.js`) and the timer of the help chats (`src/help/help.timer.js`). The seventh, the timer of the calls (`src/calls/calls.timer.js`), runs every 15 seconds, and only while the three settings of the media server are set; the same run looks after the live streams of the sites (`src/live/live.timer.js`). The eighth, the timer of the videos (`src/videos/videos.timer.js`), runs every 10 seconds, and only while videos are on. With the setting `WORKERS` they run in the primary process alone; a worker runs none of them, and still sends at once a security alert that a request of its own raised. Three files call the validators: `src/dao/validators.client.js` for the DAO stakes, `src/license/fund-payments.client.js` for what an account paid into the fund, and `src/site-payments/confirm.client.js` for whether a transfer is written.
+Nine timers run in the process, each once at the start. Six then run every minute: the DAO clock (`src/dao/dao-clock.js`), the alert sender (`src/alerts/alert-sender.js`), the payment clock (`src/site-payments/payment-clock.js`), the timer of the anoTools (`src/anotools/anotools.timer.js`), the timer of the anoStore (`src/anostore/anostore.timer.js`) and the timer of the help chats (`src/help/help.timer.js`). The seventh, the timer of the calls (`src/calls/calls.timer.js`), runs every 15 seconds, and only while the three settings of the media server are set; the same run looks after the live streams of the sites (`src/live/live.timer.js`). The eighth, the timer of the videos (`src/videos/videos.timer.js`), runs every 10 seconds, and only while videos are on. The ninth, the timer of the anoScore (`src/anoscore/anoscore.timer.js`), runs every hour. With the setting `WORKERS` they run in the primary process alone; a worker runs none of them, and still sends at once a security alert that a request of its own raised. Three files call the validators: `src/dao/validators.client.js` for the DAO stakes, `src/license/fund-payments.client.js` for what an account paid into the fund, and `src/site-payments/confirm.client.js` for whether a transfer is written, which the payments on a site and the anoScore ask.
 
 ## Not built, by decision
 

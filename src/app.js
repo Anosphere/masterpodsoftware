@@ -4,6 +4,7 @@ import { alertsRouter } from './alerts/alerts.router.js';
 import { anoboxRouter } from './anobox/anobox.router.js';
 import { anopodsRouter } from './anopods/anopods.router.js';
 import { anosAccountsRouter } from './anos-accounts/anos-accounts.router.js';
+import { anoscoreRouter } from './anoscore/anoscore.router.js';
 import { anoshareRouter } from './anoshare/anoshare.router.js';
 import { anostoreRouter } from './anostore/anostore.router.js';
 import { anotoolsRouter } from './anotools/anotools.router.js';
@@ -78,6 +79,7 @@ export function createApp() {
   app.use(liveRouter); // owns the four routes of the live streams of the sites, /start-live-stream, /announce-live-stream, /watch-live-stream and /end-live-stream
   app.use(stickersRouter); // owns /list-stickers and GET /sticker-picture/:set/:number
   app.use(marketplaceRouter); // owns /create-listing, /close-listing, /list-listings, /get-listing
+  app.use(anoscoreRouter); // owns /confirm-chat-trade
   app.use(anosAccountsRouter); // owns /create-anos-account, /mark-anos-account-submitted, /list-anos-accounts, /store-first-key-blob, /get-anos-account
   app.use(walletMemoryRouter); // owns the six wallet memory routes, /add-noted-transaction to /set-wallet-settings
   app.use(joyRouter); // owns Joy's three routes, /ask-joy, /get-joy-memory and /set-joy-memory

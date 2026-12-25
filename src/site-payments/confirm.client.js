@@ -12,7 +12,10 @@ import { isObject } from '../util/is-object.js';
  * validator that answers. This one does not: a business acts on its
  * answer. It asks VALIDATORS_ASKED validators, picked by chance from
  * env.validatorUrls at each ask, and a transfer counts as written only
- * when every one of them says so.
+ * when every one of them says so. The anoScore asks the same question
+ * about the escrow transfer of a marketplace chat's trade
+ * (src/anoscore/anoscore.service.js): it names that type, and the
+ * moment its trade was recorded where a payment has the moment it began.
  *
  * Picked by chance: nobody can tell beforehand which validators are
  * asked, and the questions spread over all the doormen, each of which
@@ -56,6 +59,9 @@ const ASK_LIMIT_MS = 8_000;
 
 /** The type of a plain transfer on the validators' chain: what a payment on a site is. */
 const PLAIN_TRANSFER = 'anosTransfer';
+
+/** The type of an escrow transfer on the validators' chain: what the trade of a marketplace chat is, once its anos are released. */
+export const ESCROW_TRANSFER = 'escrowTransfer';
 
 /** How far a validator's clock may stand behind this server's database: a link that a validator wrote up to this long before the payment began still counts as written after it. Ten minutes, which is how far a transfer's own date may lie from a validator's clock (the validators' LOCK_OFFSET_MINUTES): a validator whose clock is further off than that takes no transfer from a phone either. */
 const CLOCK_SLACK_MS = 10 * 60_000;
@@ -157,8 +163,13 @@ async function askOne(url, question, deadline) {
  * complete, and only 'none' lets an old one be given up: a payment for
  * which one of the three asked has a plain transfer, at whatever time,
  * is not deleted by that ask.
+ *
+ * The third argument is given by a caller that asks about something
+ * else than a payment: { type, name }, the type of transfer that alone
+ * is a yes, in the place of a plain transfer, and the first word of this
+ * ask's log lines. The anoScore names ESCROW_TRANSFER and 'anoscore'.
  */
-export async function askValidators(question, begun) {
+export async function askValidators(question, begun, { type = PLAIN_TRANSFER, name = 'site payments' } = {}) {
   const order = shuffled(env.validatorUrls);
   const needed = Math.min(VALIDATORS_ASKED, order.length);
   const last = Math.min(order.length, needed + REPLACED_MAX);
@@ -170,13 +181,13 @@ export async function askValidators(question, begun) {
     next += asked.length;
     const outcomes = await Promise.all(asked.map((url) => askOne(url, question, deadline)));
     outcomes.forEach((outcome, i) => {
-      if (typeof outcome === 'string') console.log(`site payments: ${asked[i]}/confirm-transaction failed: ${forLog(outcome)}`);
+      if (typeof outcome === 'string') console.log(`${name}: ${asked[i]}/confirm-transaction failed: ${forLog(outcome)}`);
       else answers.push({ url: asked[i], written: outcome.written, type: outcome.type, position: outcome.position, writtenAt: outcome.writtenAt });
     });
   }
   if (needed === 0 || answers.length < needed) return { asked: false };
   const earliest = begun.getTime() - CLOCK_SLACK_MS;
-  const plain = answers.filter((answer) => answer.written === true && answer.type === PLAIN_TRANSFER);
+  const plain = answers.filter((answer) => answer.written === true && answer.type === type);
   const yes = plain.filter((answer) => Date.parse(answer.writtenAt) >= earliest);
   if (plain.length === 0) return { asked: true, written: 'none' };
   if (yes.length === answers.length && yes.every((answer) => answer.position === yes[0].position)) return { asked: true, written: 'all', position: yes[0].position };

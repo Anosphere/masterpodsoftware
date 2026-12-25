@@ -1,4 +1,5 @@
 import { countNewPosts } from '../anobox/anobox.service.js';
+import { levelOf } from '../anoscore/anoscore.queries.js';
 import { findNumber as findShareNumber } from '../anoshare/anoshare.queries.js';
 import { findNews } from '../anotools/anocloudtools.queries.js';
 import { findLiveRole } from '../appointments/appointments.queries.js';
@@ -454,13 +455,20 @@ export async function anopodIdOf(body) {
   return ok(200, { username, anopodId: toHex(anopod.anopodId) });
 }
 
-/** POST /get-anopod-profile. Body { anopodId }. */
+/**
+ * POST /get-anopod-profile. Body { anopodId }. The pod's profile with its
+ * selfie, and `level`: the level that the pod's anoScore gives it, a
+ * number from 1 on (src/anoscore/anoscore.queries.js). No other answer
+ * that holds a profile has the level, and nothing hands out the points
+ * behind it.
+ */
 export async function profile(body) {
   if (!isObject(body) || typeof body.anopodId !== 'string') return refuse(400, BAD_SHAPE);
   const anopodId = decodeId(body.anopodId);
   const anopod = anopodId === null ? null : await findById(anopodId);
   if (anopod === null) return refuse(404, 'anopod not found');
-  return ok(200, await profileWithSelfie(anopod));
+  const [found, level] = await Promise.all([profileWithSelfie(anopod), levelOf(anopod.anopodId)]);
+  return ok(200, { ...found, level });
 }
 
 /** A whole number from `value` within [min, max], `fallback` when absent; undefined when invalid. */
@@ -560,7 +568,7 @@ export async function sessionKeys(body) {
   });
 }
 
-/** A pod's profile with its selfie, as /get-anopod-profile and /search-usernames answer. */
+/** A pod's profile with its selfie, as /search-usernames answers, and /get-anopod-profile with the pod's level beside it. */
 export async function profileWithSelfie(anopod) {
   const [seeds, selfie] = await Promise.all([seedStatus(anopod.anopodId), findSelfie(anopod.anopodId)]);
   return { ...profileOf(anopod, seeds), selfie };

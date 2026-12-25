@@ -3,6 +3,7 @@ import { startAlertSender, stopAlertSender } from './alerts/alert-sender.js';
 import { whetherToolMakerIsOn } from './anotools/anotools.maker.js';
 import { whetherModelsAreOn } from './anotools/anotools.models.js';
 import { whetherPhotosAreOn } from './anotools/anotools.photos.js';
+import { startAnoscoreTimer, stopAnoscoreTimer } from './anoscore/anoscore.timer.js';
 import { startAnostoreTimer, stopAnostoreTimer } from './anostore/anostore.timer.js';
 import { startAnotoolsTimer, stopAnotoolsTimer } from './anotools/anotools.timer.js';
 import { createApp } from './app.js';
@@ -26,14 +27,14 @@ import { startVideosTimer, stopVideosTimer } from './videos/videos.timer.js';
  * (src/config/env.js) and Node.js's cluster module.
  *
  * WORKERS not set, or 0: one process does everything. It answers the
- * requests and runs the eight timers.
+ * requests and runs the nine timers.
  *
  * WORKERS a number: the process that is started is the primary process. It
  * answers no request. It starts that many workers, each a process of this
  * same file with the settings that the primary process read at its own
  * start, and the cluster module has it hold the port and hand each
  * connection that comes in to a worker, each worker in its turn. It runs
- * the eight timers. When a worker has ended, it starts a new one
+ * the nine timers. When a worker has ended, it starts a new one
  * WORKER_AGAIN_MS later.
  *
  * A worker answers requests and runs no timer. A security alert that one
@@ -156,6 +157,10 @@ function whenListening() {
   // and the plays whose time is over are deleted. With videos off it is
   // not started.
   startVideosTimer();
+  // And the timer of the anoScore (src/anoscore/anoscore.timer.js): once
+  // now, then every hour, every pod's anoScore and level are worked out
+  // again from the points that are older than 48 hours.
+  startAnoscoreTimer();
 }
 
 /** Starts one worker. */
@@ -229,6 +234,7 @@ async function shutdown(signal) {
   stopHelpTimer();
   stopCallsTimer();
   stopVideosTimer();
+  stopAnoscoreTimer();
   // One line for a shutdown, from the process that was started first.
   if (!isWorker) console.log(`\n${signal} received, shutting down...`);
 

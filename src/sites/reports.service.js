@@ -1,3 +1,4 @@
+import { removeLikePoints } from '../anoscore/anoscore.queries.js';
 import { findBusinessPod, lockBusinessPod, restartAnoCheck } from '../business/business-pods.queries.js';
 import { isUniqueViolation, withTransaction } from '../db/transaction.js';
 import { closeRoom, endLiveStreamOfPost } from '../live/live.ends.js';
@@ -123,7 +124,9 @@ export async function close(anopod, body) {
  * the post is the post of a running live stream, the live stream ends
  * with it: its end is written in the same transaction, and then LiveKit
  * is asked to close the room (src/live/live.ends.js). The business can
- * go live again at once, as it can post again.
+ * go live again at once, as it can post again. The points of the
+ * anoScore that the post's likes earned the business are deleted as the
+ * transaction's last statement (src/anoscore/anoscore.queries.js).
  */
 export async function takeDown(anopod, body) {
   if (!isObject(body) || typeof body.postId !== 'string') return refuse(400, BAD_SHAPE);
@@ -136,6 +139,7 @@ export async function takeDown(anopod, body) {
     if (siteId === null) return refuse(404, 'post not found');
     endedLiveStream = await endLiveStreamOfPost(client, postId, 'post taken down');
     await notify(client, siteId, 'sitePostTakenDown', postId);
+    await removeLikePoints(client, siteId, postId);
     return ok(200, { postId: toHex(postId), takenDown: true });
   });
   if (endedLiveStream !== null) await closeRoom(endedLiveStream);

@@ -158,13 +158,14 @@ export async function upsertAbout(client, anopodId, about) {
   );
 }
 
-/** `followerId` follows the site of `anopodId` from now on; a pod that follows it already stays as it is. The row's from_seq, where the follow begins for the follower's anoBox (spec section 42), is not named here: the trigger site_follows_set_from_seq sets it. */
+/** `followerId` follows the site of `anopodId` from now on; a pod that follows it already stays as it is. The row's from_seq, where the follow begins for the follower's anoBox (spec section 42), is not named here: the trigger site_follows_set_from_seq sets it. Returns true when the row was written, false when the pod followed the site already. */
 export async function insertFollow(client, anopodId, followerId) {
-  await client.query(
+  const { rowCount } = await client.query(
     `INSERT INTO site_follows (anopod_id, follower_anopod_id) VALUES ($1, $2)
      ON CONFLICT DO NOTHING`,
     [anopodId, followerId],
   );
+  return rowCount > 0;
 }
 
 /** `followerId` no longer follows the site of `anopodId`; nothing happens when it did not. */

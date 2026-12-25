@@ -1,3 +1,4 @@
+import { removeLikePoints } from '../anoscore/anoscore.queries.js';
 import { lockBusinessPod } from '../business/business-pods.queries.js';
 import { HYBRID_OVERHEAD_BYTES, encryptToHybrid } from '../crypto/hybrid.js';
 import { withTransaction } from '../db/transaction.js';
@@ -383,6 +384,10 @@ async function editPersonal(anopod, body) {
  * ends with it: its end is written in the same transaction, after the
  * post is removed, and then LiveKit is asked to close the room
  * (src/live/live.ends.js).
+ *
+ * The points of the anoScore that the post's likes earned the caller are
+ * deleted as the transaction's last statement
+ * (src/anoscore/anoscore.queries.js). The likes' own rows stay.
  */
 export async function remove(anopod, body) {
   if (!isObject(body) || typeof body.postId !== 'string') return refuse(400, BAD_SHAPE);
@@ -407,6 +412,7 @@ export async function remove(anopod, body) {
         await deletePostComments(client, postId);
       }
       endedLiveStream = await endLiveStreamOfPost(client, postId, 'post deleted');
+      await removeLikePoints(client, removed, postId);
     }
     return removed;
   });
