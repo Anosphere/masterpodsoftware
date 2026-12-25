@@ -483,7 +483,8 @@ async function savePost(upload, converted) {
  *      video's row, which names the chat.
  *
  * No message is written here: a chat's message is ciphertext under the
- * room's key, which this server never has. The sender's wallet sent the
+ * room's key, which this server has for no room but an event room. The
+ * sender's wallet sent the
  * message when the phone's file was whole, and the wallets of the
  * chat's members ask /get-video where the video stands. And nobody is
  * sent a notification. A video whose sender has left the chat in the

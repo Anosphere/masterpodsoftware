@@ -10,7 +10,8 @@ import { encodeImage } from '../util/images.js';
  * chat_room_join_requests, chat_room_messages, and chat_room_trades with
  * chat_trade_text_cut, which say which escrow trade belongs to which
  * marketplace chat. The list of a pod's rooms also reads chat_room_calls,
- * whose own SQL is in src/calls/calls.queries.js. Ids and keys are Buffers, matching the BYTEA columns.
+ * whose own SQL is in src/calls/calls.queries.js, and events, whose own
+ * SQL is in src/events/events.queries.js. Ids and keys are Buffers, matching the BYTEA columns.
  * Reads take an optional `db` (a client inside a transaction; the pool by
  * default); writes take the transaction's client first.
  */
@@ -25,23 +26,25 @@ import { encodeImage } from '../util/images.js';
  * `caseId` and `caseKind` are the attestor case a private room is about
  * and its kind ('trade', 'dispute' or 'recovery'), both null when absent;
  * `helpRequestId` is the help request that a private room is the help
- * chat of, null when absent (/start-help-chat alone names one).
+ * chat of, null when absent (/start-help-chat alone names one);
+ * `eventId` is the event that a private room is the event room of, null
+ * when absent (/create-event alone names one).
  */
 export async function insertRoom(
   client,
-  { chatRoomId, creatorAnopodId, type, name, listingId = null, caseId = null, caseKind = null, helpRequestId = null },
+  { chatRoomId, creatorAnopodId, type, name, listingId = null, caseId = null, caseKind = null, helpRequestId = null, eventId = null },
 ) {
   await client.query(
-    `INSERT INTO chat_rooms (chat_room_id, creator_anopod_id, type, name, listing_id, case_id, case_kind, help_request_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [chatRoomId, creatorAnopodId, type, name, listingId, caseId, caseKind, helpRequestId],
+    `INSERT INTO chat_rooms (chat_room_id, creator_anopod_id, type, name, listing_id, case_id, case_kind, help_request_id, event_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [chatRoomId, creatorAnopodId, type, name, listingId, caseId, caseKind, helpRequestId, eventId],
   );
 }
 
-/** The room with this id, as { chatRoomId, creatorAnopodId, type, name, listingId, caseId, caseKind, helpRequestId, createdAt }, or null. */
+/** The room with this id, as { chatRoomId, creatorAnopodId, type, name, listingId, caseId, caseKind, helpRequestId, eventId, createdAt }, or null. */
 export async function findRoom(chatRoomId, db = pool) {
   const { rows } = await db.query(
-    `SELECT chat_room_id, creator_anopod_id, type, name, listing_id, case_id, case_kind, help_request_id, created_at
+    `SELECT chat_room_id, creator_anopod_id, type, name, listing_id, case_id, case_kind, help_request_id, event_id, created_at
      FROM chat_rooms WHERE chat_room_id = $1`,
     [chatRoomId],
   );
@@ -56,6 +59,7 @@ export async function findRoom(chatRoomId, db = pool) {
     caseId: row.case_id,
     caseKind: row.case_kind,
     helpRequestId: row.help_request_id,
+    eventId: row.event_id,
     createdAt: row.created_at,
   };
 }
@@ -666,8 +670,8 @@ export async function listChangeNumbersFor(anopodId) {
  * private room made with a caseId), the case's id and its kind ('trade',
  * 'dispute' or 'recovery'), both null on any other room: { chatRoomId,
  * type, name, pictureAt, listingId, listing, caseId, caseKind, help, call,
- * creatorAnopodId, hpkeKey, members, invited, lastMessage, lastPosition,
- * createdAt }. `pictureAt` is when the room's picture was last set, null
+ * event, creatorAnopodId, hpkeKey, members, invited, lastMessage,
+ * lastPosition, createdAt }. `pictureAt` is when the room's picture was last set, null
  * for a room without one (2026-11-22). `chatRoomIds`, when it is not null,
  * keeps the rooms with one of these ids (Buffers) and leaves the others
  * out (2026-11-24, spec section 29); null keeps them all. A marketplace chat, which is a
@@ -688,6 +692,11 @@ export async function listChangeNumbersFor(anopodId) {
  * A room in which a video call is running carries `call`, which is null
  * on every other room: { callId, startedBy, startedAt }, the call's id,
  * the pod that started it and when (chat_room_calls, src/calls/).
+ * An event room carries `event`, which is null on every other room:
+ * { eventId, name, startsAt, cancelledAt, overAt }, the event that the
+ * room is the event room of, its name, the moment for which it is set,
+ * and when it was cancelled and when it was over, each null while it is
+ * not (events, src/events/). The room's `pictureAt` is the event's.
  */
 export async function listRoomsFor(anopodId, chatRoomIds, helpChatKeepDays) {
   const { rows } = await pool.query(
@@ -696,6 +705,7 @@ export async function listRoomsFor(anopodId, chatRoomIds, helpChatKeepDays) {
             r.help_request_id, hr.status AS help_status, hr.anopod_id AS help_anopod_id, ha.username AS help_username,
             hr.ended_at + make_interval(hours => $3::int * 24) AS help_deleted_after,
             rc.call_id, rc.started_by AS call_started_by, rc.started_at AS call_started_at,
+            r.event_id, ev.name AS event_name, ev.starts_at AS event_starts_at, ev.cancelled_at AS event_cancelled_at, ev.over_at AS event_over_at,
             ${LAST_MESSAGE_COLUMNS},
             CASE WHEN r.type = 'private' AND r.listing_id IS NOT NULL
                  THEN (SELECT COALESCE(json_agg(encode(t.transaction_id, 'hex') ORDER BY t.position), '[]'::json)
@@ -724,6 +734,7 @@ export async function listRoomsFor(anopodId, chatRoomIds, helpChatKeepDays) {
      LEFT JOIN help_requests hr ON hr.help_request_id = r.help_request_id
      LEFT JOIN anopods ha ON ha.anopod_id = hr.anopod_id
      LEFT JOIN chat_room_calls rc ON rc.chat_room_id = r.chat_room_id AND rc.ended_at IS NULL
+     LEFT JOIN events ev ON ev.event_id = r.event_id
      ${LAST_MESSAGE_JOINS}
      WHERE cm.anopod_id = $1
        AND ($2::bytea[] IS NULL OR r.chat_room_id = ANY($2::bytea[]))
@@ -752,6 +763,16 @@ export async function listRoomsFor(anopodId, chatRoomIds, helpChatKeepDays) {
       row.call_id === null
         ? null
         : { callId: toHex(row.call_id), startedBy: toHex(row.call_started_by), startedAt: row.call_started_at.toISOString() },
+    event:
+      row.event_id === null || row.event_name === null
+        ? null
+        : {
+            eventId: toHex(row.event_id),
+            name: row.event_name,
+            startsAt: row.event_starts_at.toISOString(),
+            cancelledAt: row.event_cancelled_at === null ? null : row.event_cancelled_at.toISOString(),
+            overAt: row.event_over_at === null ? null : row.event_over_at.toISOString(),
+          },
     creatorAnopodId: toHex(row.creator_anopod_id),
     hpkeKey: toHex(row.hpke_key),
     members: row.members,

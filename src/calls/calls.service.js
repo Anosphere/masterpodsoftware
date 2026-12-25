@@ -1,6 +1,8 @@
 import { findRoom, isMember, raiseRoomPeopleSeq } from '../chat/chat.queries.js';
 import { env } from '../config/env.js';
 import { withTransaction } from '../db/transaction.js';
+import { endEventOfRoom, findEvent } from '../events/events.queries.js';
+import { tellOfBegin } from '../events/events.service.js';
 import { decodeId, randomId, toHex } from '../util/ids.js';
 import { isObject } from '../util/is-object.js';
 import { ok, refuse } from '../util/result.js';
@@ -20,6 +22,15 @@ import { endCall, findCall, findRunningCall, insertCall, insertRemoval, isRemove
  * attestor case and is no help chat: a chat with one person, and a group
  * chat. Every member of such a chat can start a call, and every member
  * can join it. A chat has one running call at the most.
+ *
+ * An event room, which is the private room of an event (src/events/),
+ * is such a chat with one rule more: only the event's creator starts a
+ * call in it, which is how the event begins, and no call is started in
+ * the room of a cancelled event. Every member of the room joins a call
+ * that is running there. Right after the start is written, the room's
+ * other members are told that the event has begun (tellOfBegin in
+ * src/events/events.service.js), and the write of the end of the room's
+ * first call writes that the event is over.
  *
  * A start and an end of a call each give the chat's room its next
  * people_seq, so /list-chat-rooms hands the room whole, with its `call`,
@@ -75,12 +86,18 @@ function entry(anopod, call) {
  * written before. The calls' timer, a join and the request that ends a
  * call for everybody write an end by it. The rows of the people who were
  * taken out of the call are deleted in the same transaction (endCall).
+ * When the chat is an event room, the transaction's last statement
+ * writes that the event is over, unless that is written already or the
+ * event is cancelled (endEventOfRoom in src/events/events.queries.js):
+ * it stands after the write to chat_rooms, so the transaction still
+ * reads no table between chat_room_calls and chat_rooms.
  */
 export async function writeEnd(callId) {
   return withTransaction(async (client) => {
     const chatRoomId = await endCall(client, callId);
     if (chatRoomId === null) return false;
     await raiseRoomPeopleSeq(client, chatRoomId);
+    await endEventOfRoom(client, chatRoomId);
     return true;
   });
 }
@@ -124,19 +141,35 @@ async function join(anopod, call) {
  * stays empty, and LiveKit closes it by itself. 201 with { callId,
  * startedBy, startedAt, url, token }: the call, the media server's
  * address and the caller's access token.
+ *
+ * In an event room only the event's creator starts a new call: 403 only
+ * the creator begins the event for every other member, who joins a call
+ * that is running there as in every chat. 409 event cancelled in the
+ * room of a cancelled event. This server does not look at the event's
+ * moment: the creator begins when they begin. Once the new call's row
+ * is written, the room's other members are told that the event has
+ * begun, before the answer goes out (tellOfBegin).
  */
 export async function startCall(anopod, body) {
   if (!isObject(body) || typeof body.chatRoomId !== 'string') return refuse(400, BAD_SHAPE);
   const chatRoomId = decodeId(body.chatRoomId);
   if (chatRoomId === null) return refuse(400, 'invalid chatRoomId');
   if (!(await isMember(chatRoomId, anopod.anopodId))) return refuse(403, 'not a member');
-  if (!hasCalls(await findRoom(chatRoomId))) return refuse(403, 'no calls in this chat');
+  const room = await findRoom(chatRoomId);
+  if (!hasCalls(room)) return refuse(403, 'no calls in this chat');
   if (!callsAreOn()) return refuse(503, CALLS_OFF);
 
   const running = await findRunningCall(chatRoomId);
   if (running !== null) {
     const joined = await join(anopod, running);
     if (joined.ok || joined.reason !== 'call ended') return joined;
+  }
+
+  // An event room: only the event's creator begins, and not once the event is cancelled.
+  const event = room.eventId === null ? null : await findEvent(room.eventId);
+  if (event !== null) {
+    if (!event.anopodId.equals(anopod.anopodId)) return refuse(403, 'only the creator begins the event');
+    if (event.cancelled) return refuse(409, 'event cancelled');
   }
 
   const callId = randomId();
@@ -151,6 +184,7 @@ export async function startCall(anopod, body) {
     const first = await findRunningCall(chatRoomId);
     return first === null ? refuse(409, 'call ended') : join(anopod, first);
   }
+  if (event !== null) await tellOfBegin(event);
   return ok(201, entry(anopod, { callId, startedBy: anopod.anopodId, startedAt }));
 }
 

@@ -17,7 +17,7 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | An open request to a seed to vouch: who asks whom | in the clear | the seed that is asked, with the requester's profile |
 | A pod's key blobs, its identity blob, its chat key blob, each account's key blobs, an added passkey's locked copies | ciphertext that the server cannot open | the pod itself |
 | The images and the texts of the two security buckets | ciphertext that the server cannot open | the pod itself; a moderator or an attestor on a case of the pod, who gets the bucket's key from the keyholders |
-| Every chat message and every wrapped room key | ciphertext that the server cannot open | the members of the room |
+| Every chat message and every wrapped room key | ciphertext that the server cannot open, but for the messages of an event room, whose key it has | the members of the room |
 | Who is in which room, who wrote when and how much, how far each member has read | in the clear | the members of the room |
 | A public room's name, creator, number of members and picture | in the clear | every pod that has finished its setup |
 | Which escrow trade belongs to which marketplace chat | in the clear | the members of that chat |
@@ -29,6 +29,10 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | A video call in a chat: in which chat it runs or ran, who started it, when it started and when it ended | in the clear, and an ended one for good | the running one to the members of the chat. No picture and no sound of a call reaches this server: the wallets send them to the media server, a machine of its own that runs LiveKit, the open-source program that passes them on between the people in a call. This server writes no row for a person who joins |
 | A pod's access token for a video call: the call's id and the pod's id, signed with the media server's secret | made at each start and each join, and stored nowhere | the pod itself, which shows it to the media server. The media server so learns which pods are in which call, and never which chat a call belongs to |
 | Who was taken out of a running video call by the person who started it: the call's id and the pod's id | in the clear, until the call ends: its rows are then deleted | nobody. The media server is asked to put that pod out of the call, and this server refuses it that call from then on |
+| An event: its name, its description, the moment for which it is set, who made it, its picture, and when it was cancelled and when it was over | in the clear, and for good | every pod that has finished its setup |
+| Who is coming to an event: the members of its event room, which is the chat room of the people who are coming | in the clear, as the members of every room | the members of that room; every pod that has finished its setup is handed how many they are, and whether it is one of them |
+| The key of an event room | the key itself, as the creator's wallet sent it with the event, and for good. With it this server can read what is written in that room and can decrypt a video call there, which it can do in no other chat | every pod that has finished its setup and asks for it while the event is on the list of events. Nothing is written about who asked |
+| Which phones are to be told that an event has begun | in the clear, until the notification is sent, and for ten minutes at the most | nobody. A delivery service gets a notification that only the phone can open, which holds the event's name |
 | A live stream of a site: which site is or was live, its post, when it started and ended and how it ended, how many were watching at the timer's last run, and after the end how many different members watched | in the clear, and an ended one for good | with its post: to every pod that has finished its setup for a business's site, to the owner and the followers for a personal site. No picture and no sound of a live stream reaches this server, and nothing of one is recorded |
 | Who watches a running live stream: one row for each member, with the pod's id and a made-up id | in the clear, until the live stream ends: its rows are then counted and deleted | nobody. The media server and the wallets in a live stream are told the made-up id and the site's pod id, and never a viewer's pod id |
 | A pod's access token for a live stream: the live stream's id and, for the streamer, the site's pod id or, for a viewer, the made-up id, signed with the media server's secret | made at each start and each time a live picture starts, and stored nowhere | the pod itself, which shows it to the media server |
@@ -62,7 +66,7 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | A video in a post of a business site | the file arrives and is converted as a video keeper's is. Six pictures from the converted video are drawn again by the redraw server and judged by the AI server, as a post's pictures are. Then this server writes the converted video into the database in pieces of one megabyte, not encrypted, with its still picture, and writes the post; then the converting server deletes what it had | every pod with a finished setup, through a play, while the post stands; the redraw server and the AI server, which get the six pictures and keep nothing |
 | A video in a post of a personal site | as a business site's, up to the six pictures. Then this server encrypts the converted video in pieces, and its still picture, under a key that it makes for that one video and keeps no copy of, to a public key that the owner's wallet sent with the upload and whose private half the wallets of the owner and of the site's followers work out from the site's secret; the encrypted pieces and the encrypted still picture lie in the database | the site's owner and its followers, whose wallets can work the video's key out; and this server while one of them plays the video, as the row on the key tells; the redraw server and the AI server, which get the six pictures and keep nothing |
 | A video in a chat: in a chat with one person, in a group chat or in a public room | the file arrives and is converted as a video keeper's is, and six pictures from the converted video are checked as a post's video's are, in a chat with one person as in a public room. Then this server encrypts the converted video in pieces, and its still picture, under a key that it makes for that one video and keeps no copy of, to a public key that the sender's wallet sent with the upload and whose private half the wallets of the chat's members work out from the room's key; the encrypted pieces and the encrypted still picture lie in the database until the sender deletes the video | the members of the chat, whose wallets can work the video's key out; and this server while one of them plays the video, as the row on the key tells; the redraw server and the AI server, which get the six pictures and keep nothing |
-| Which chat a video was sent into, by which pod and when, how long it is and how many bytes it has | in the clear | the chat's members: the chat, the length and the bytes. Which message names the video only the message says, which this server cannot open |
+| Which chat a video was sent into, by which pod and when, how long it is and how many bytes it has | in the clear | the chat's members: the chat, the length and the bytes. Which message names the video only the message says, which this server cannot open, but for a message of an event room, whose key it has |
 | A search of a pod's keepers: the sentence that was typed | it passes through in the clear and is stored nowhere | Anthropic, with the pod's own tags and the phone's date; the AI server gets the English words, or the sentence as it was typed |
 | An anoTool, a small app of a member's own: its title, icon, page, fields and buttons with their instructions | in the clear | the pod itself; with each question that a button asks a model, Anthropic or OpenAI gets that button's instruction and, of the fields that its answer fills, the names, labels, kinds and choices |
 | A tool's script: the JavaScript that Joy writes for a tool when the parts of its page cannot do what the member asked for | in the clear, as a tool's page; this server never runs it | the tool's own pod; OpenAI, when Joy writes the tool or reads it |
@@ -137,7 +141,7 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | The waiting transfers that the validators report | in the clear | the pod that made the account, as an alert |
 | A picture for a public room or for a post, while the image scanner is on | in the clear, for the seconds of the check | the redraw server and the AI server, which keep nothing |
 | The lookup id of a person who asks for a challenge to open a recovery case | used for one question and not stored | nobody |
-| The key that a passkey gives, a pod's encryption key, its backup code, its chat private key, any room key, any bucket key, a site's secret | never sent to this server; a request that carries the passkey's key is refused | nobody |
+| The key that a passkey gives, a pod's encryption key, its backup code, its chat private key, any room key but an event room's, any bucket key, a site's secret | never sent to this server; a request that carries the passkey's key is refused | nobody |
 
 Who is asking is always taken from the checked signature, never from a field of the request.
 
@@ -360,17 +364,17 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | Route | Level | What it does |
 | --- | --- | --- |
 | `/create-chat-room` | setup | Makes a private or a public room, with the creator's own wrapped room key; a private one can be about a listing or an attestor case. |
-| `/invite-to-chat-room` | setup | Invites a pod into a room, with the room key wrapped to it; a help chat takes no invite. |
+| `/invite-to-chat-room` | setup | Invites a pod into a room, with the room key wrapped to it; a help chat and an event room take no invite. |
 | `/accept-invite` | setup | The invited pod joins the room and takes its wrapped key. |
 | `/decline-invite` | setup | Drops an invite. |
 | `/request-to-join` | setup | The caller asks to join a public room, or an old marketplace room while its listing is open. |
 | `/approve-join` | setup | The room's creator lets a requester in, with the room key wrapped to it. |
 | `/decline-join` | setup | Drops a request to join. |
-| `/leave-chat-room` | setup | The caller leaves a room. Not its creator, nobody in a marketplace chat, and nobody in a help chat until it has ended; then its creator too. |
+| `/leave-chat-room` | setup | The caller leaves a room. Its creator does once a help chat has ended, or an event is over or cancelled; nobody leaves a marketplace chat or a running help chat. |
 | `/list-chat-rooms` | setup | The caller's rooms, its open invites and the join requests on its rooms: all of it, with the numbers for a video in a chat, or only what changed after a number. |
 | `/list-public-chat-rooms` | setup | The public rooms, those with the most members first, or those whose name holds a word. |
-| `/set-chat-room-picture` | setup | The creator of a public room gives it a picture, which is checked before it is stored. |
-| `/get-chat-room-picture` | setup | A public room's picture, for any pod at this level. |
+| `/set-chat-room-picture` | setup | The creator of a public room gives it a picture, which is checked before it is stored; so does the creator of an event room, until the event has begun. |
+| `/get-chat-room-picture` | setup | A public room's picture, or an event room's, which is the event's, for any pod at this level. |
 | `/list-messages` | setup | A room's messages after a position, or the newest before one, for its members; edits and deletes are rows among them. |
 | `/send-message` | setup | Stores a message of a member, as ciphertext; refused in a marketplace chat whose listing is closed and in a help chat that has ended. |
 | `/record-chat-trade` | setup | The seller of a marketplace chat records that an escrow trade belongs to this chat, before the trade's transfer is sent. |
@@ -395,7 +399,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 
 | Route | Level | What it does |
 | --- | --- | --- |
-| `/start-chat-call` | setup | A member of a chat with one person or of a group chat starts a video call there or joins the running one: the call, the media server's address, an access token. |
+| `/start-chat-call` | setup | A member starts a video call in a chat with one person or a group chat, or joins the running one. In an event room only the creator starts one; its members are told. |
 | `/join-chat-call` | setup | A member of the chat joins the call that is running in it; refused when the media server no longer has the call, and when the call is full. |
 | `/remove-chat-call-person` | setup | The person who started a running call takes another person out of it; that person cannot join that call again. |
 | `/mute-chat-call-person` | setup | The person who started a running call turns another person's microphone off; that person can turn it on again. |
@@ -409,6 +413,18 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/announce-live-stream` | setup | Writes the live stream's post, once the media server says that the streamer is in the room and sends; the post then arrives in the followers' anoBoxes. |
 | `/watch-live-stream` | setup | A viewer's access token, asked when a live picture is about to start; refused when the live stream has ended or is full, and for a personal site's without a follow. |
 | `/end-live-stream` | setup | The owner ends the live stream of its own site: the end, how many different members watched, and the room is closed for everybody. |
+
+### events/
+
+| Route | Level | What it does |
+| --- | --- | --- |
+| `/create-event` | setup | Makes an event with a name, a description and a moment, and its event room, with that room's key itself; a pod has ten events on the list at the most. |
+| `/update-event` | setup | The creator gives an event another name, description and moment, until it has begun; the members of its room are told of another moment. |
+| `/cancel-event` | setup | The creator cancels an event, until it has begun; the members of its room are told, and the room stays a chat room. |
+| `/list-events` | setup | The events on the list: those whose video call runs first, then by moment, by newest or by how many are coming; all, or the caller's own and those it comes to. |
+| `/get-event` | setup | One event with its description, also a cancelled one and one that is over. |
+| `/get-event-room-key` | setup | The key of an event room itself, for any pod at this level, while the event is on the list. |
+| `/join-event` | setup | The caller comes to an event that is on the list: it is written into the event room, with the room's key wrapped for it by its own wallet. |
 
 ### stickers/
 
@@ -657,13 +673,13 @@ The anoStore: tools that approved makers made, each one folder of files that `np
 | `notifications` | one event that a pod should hear about; read, never deleted. |
 | `security_images` | one encrypted image of a security bucket, with the id of its bucket key; never changed. |
 | `security_info` | one encrypted text of security bucket two, with the id of its bucket key; never changed. |
-| `chat_rooms` | one chat room: private, public or an old marketplace room; a private one can be about a listing or an attestor case, or be a help chat. |
+| `chat_rooms` | one chat room: private, public or an old marketplace room; a private one can be about a listing or an attestor case, or be a help chat or an event room. |
 | `chat_room_members` | one member of one room, and how far it has read. |
 | `chat_hpke` | one member's wrapped key of one room. |
 | `chat_room_invites` | one open invite, carrying the wrapped room key. |
 | `chat_room_join_requests` | one open request to join a room. |
 | `chat_room_messages` | one message as ciphertext, or one edit or delete of one; no row is ever changed, and none removed but with an ended help chat. |
-| `chat_room_pictures` | one public room's picture, in the clear. |
+| `chat_room_pictures` | one public room's picture, or one event room's, which is the event's, in the clear. |
 | `chat_room_trades` | one escrow trade of a marketplace chat: the id of the trade's transfer and the chat it belongs to. |
 | `chat_trade_text_cut` | the table's one row: the message position up to which a chat's trade is still found by an id in a message's text. |
 | `anoscore_points` | one thing that earned a pod points of its anoScore: a like, a follower, a room member, a day of chatting or a trade. |
@@ -676,6 +692,8 @@ The anoStore: tools that approved makers made, each one folder of files that `np
 | `chat_room_call_removals` | one person who was taken out of a running video call; deleted when the call ends. |
 | `site_live_streams` | one live stream of a site: the site, its post, when it started and ended, how many were watching and how many watched; never deleted. |
 | `site_live_stream_viewers` | one member who watches a running live stream, with a made-up id; deleted when the live stream ends. |
+| `events` | one event: who made it, its event room and that room's key, its name, its description, its moment, and when it was cancelled and when it was over; never deleted. |
+| `event_pushes` | one phone that is to be told that an event has begun; deleted when the notification is sent, and after ten minutes. |
 | `sticker_sets` | one set of stickers, with its place in the row of sets. |
 | `stickers` | one sticker: its set, its number, its place in the set and its picture. |
 | `sticker_tags` | one tag of one sticker: a word that brings the sticker up while a person types. |
@@ -741,7 +759,7 @@ The anoStore: tools that approved makers made, each one folder of files that `np
 | `dao_votes` | one pod's support or vote on one proposal, with the pod's weight at the time; public. |
 | `dao_snapshot_weights` | one pod's DAO votes in a proposal's current snapshot. |
 | `alert_emails` | one email that a pod's security alerts go to, in the clear. |
-| `alert_phones` | one phone that a pod's security alerts go to: its delivery address, its public key and its secret. |
+| `alert_phones` | one phone that a pod's security alerts go to: its delivery address, its public key and its secret. It is also told that an event which the pod is coming to has begun. |
 | `alert_transfers` | one report of a waiting transfer by the validators, keyed by the hash of its facts. |
 | `alert_messages` | one message to one email or one phone, written with the event it reports; it holds no address. |
 | `sites` | the few lines that the owner of one site wrote about itself, in the clear. |
@@ -919,6 +937,7 @@ src/
   help/            the help requests: a member asks the moderators for help; their list, the start, the join and the end of a help chat, and the timer that deletes an ended one
   calls/           video calls in chats: the start and the join of a call, what the person who started a call can do in it, the requests to the media server, the access tokens, and the timer that writes a call's end
   live/            live streams of the sites: going live in two requests, watching, the ends, and what the calls' timer does for a running live stream
+  events/          events and their event rooms: an event made, changed and cancelled, the list, the room's key for a pod that comes, and the rows that tell the people of a room that the event has begun
   pictures/        the image scanner: the call to the redraw server and the call to the AI server; and the checks of a photo's file
   stickers/        the stickers: the list, a picture, and the rules of a set's name and of a sticker's number
   marketplace/     the listings
@@ -934,7 +953,7 @@ src/
   attesting/       the attestors' cases on assisted trades and on disputed escrows, and the person's part in them
   break-glass/     the break-glass moves of a recovery, and the attestors' sign-offs on them
   dao/             DAO voting: proposals, supports and votes, the read of the stakes from a validator, the DAO clock
-  alerts/          the security alerts: a pod's emails and phones, the validators' reports, the words of an alert, the alert sender
+  alerts/          the security alerts: a pod's emails and phones, the validators' reports, the words of an alert, and the alert sender, which also sends the phones' notifications of the events
   appointments/    who holds a live appointment; the two scripts alone write it
 db/
   schema.sql       the whole schema, built from nothing
@@ -961,7 +980,7 @@ A change that builds one of these takes its line out.
 - Purging pods that never got vouched, and their usernames.
 - Removing a member from a room, but for a revoked moderator, whom `npm run revoke` takes out of the help chats; rotating a room key.
 - Editing a listing, a profile or a selfie.
-- Push delivery of notifications and messages: the phone polls. Only the security alerts also go to the phone and by email.
+- Push delivery of notifications and messages: the phone polls. Only the security alerts also go to the phone and by email, and the begin of an event that a pod is coming to goes to its phones.
 - Generic encrypted object storage, anoSphere, the anos interface.
 - Anti-abuse limits on `/challenge` and `/create-anopod`.
 - Removing one passkey; a cap on a pod's passkeys; a name or a date for the main passkey.

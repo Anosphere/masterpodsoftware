@@ -14,9 +14,9 @@
 -- of the anoTools' script, of the help block, of the block of the
 -- anoTools' readable copies, of the block of the anoCloudTools, of the
 -- block of the anoTools' libraries, of the videos block, of the block of
--- the anoStore, of the block of a video keeper's chosen still picture and
--- of the block of anoShare further down. The blocks between the last
--- eleven of those alter no table.
+-- the anoStore, of the block of a video keeper's chosen still picture, of
+-- the block of anoShare and of the events block further down. The blocks
+-- between the last twelve of those alter no table.
 -- After changing this file, rebuild the local database from scratch with
 --
 --   npm run db:reset
@@ -399,7 +399,8 @@ CREATE TABLE IF NOT EXISTS notifications (
                         'videoPostSaved', 'videoPostRefused',
                         'anoshareInvite', 'anoshareAccepted', 'anoshareDeclined',
                         'anoshareShared', 'anoshareCommented',
-                        'anoshareVideoShared', 'anoshareVideoStopped', 'anoshareVideoFailed')),
+                        'anoshareVideoShared', 'anoshareVideoStopped', 'anoshareVideoFailed',
+                        'eventBegun', 'eventMoved', 'eventCancelled')),
   reference_id        BYTEA       NOT NULL CHECK (octet_length(reference_id) = 32),
   read_at             TIMESTAMPTZ,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -418,8 +419,8 @@ CREATE OR REPLACE TRIGGER notifications_set_updated_at
 COMMENT ON TABLE  notifications                     IS 'One row per event a pod should hear about, written inside the transaction of the event it reports. Read, never deleted.';
 COMMENT ON COLUMN notifications.notification_number IS 'Random id, 32 raw bytes.';
 COMMENT ON COLUMN notifications.anopod_id           IS 'The pod notified.';
-COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected, or, for the comments of a site''s post (spec section 44), sitePostCommented or siteCommentAnswered, or, for a payment on a business site (spec section 45), sitePaymentReceived, or, for the entries of an anoTool that come within 30 days of their end, anotoolEntriesEnding, or, for a member whose help chat a moderator has started, helpChatStarted, or, for an anoCloudTool, anocloudtoolInvite, anocloudtoolAccepted, anocloudtoolDeclined, anocloudtoolRemoved or anocloudtoolDeleted, or, for a message in the tool maker that Joy answered, or made a tool for, after the wallet had gone, toolMakerAnswered, or, for a video (the videos block), videoKeeperSaved or videoKeeperRefused for a video keeper, and videoPostSaved or videoPostRefused for the video of a post on a site, or, for anoShare (the block of anoShare), anoshareInvite, anoshareAccepted, anoshareDeclined, anoshareShared, anoshareCommented, anoshareVideoShared, anoshareVideoStopped or anoshareVideoFailed.';
-COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected), or, for the comments of a site''s post (spec section 44), the post_id of the site_posts row that has new comments (sitePostCommented), or the id of the pod whose site answered a comment (siteCommentAnswered), or, for a payment on a business site (spec section 45), the business pod''s own anopod_id (sitePaymentReceived), or, for the entries of an anoTool that come within 30 days of their end, the tool_id of the anotools row (anotoolEntriesEnding), or, for a help chat that a moderator has started, the help_request_id of the member''s help_requests row (helpChatStarted), or, for an anoCloudTool, the tool_id of its anotools row, which can be gone (the five kinds that begin with anocloudtool), or, for an answer of Joy''s in the tool maker, the pod''s own anopod_id (toolMakerAnswered), or, for a video, the upload_id of its video_uploads row, which is the video''s id (the four kinds that begin with video), or, for anoShare, the id of the member who invited the pod or who shared keepers with it (anoshareInvite, anoshareShared), the id of the pod that answered the invitation (anoshareAccepted, anoshareDeclined), the shared_id of the shared_keepers row that has new comments (anoshareCommented), or the keeper_id of the video keeper whose check ended (the three kinds that begin with anoshareVideo).';
+COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected, or, for the comments of a site''s post (spec section 44), sitePostCommented or siteCommentAnswered, or, for a payment on a business site (spec section 45), sitePaymentReceived, or, for the entries of an anoTool that come within 30 days of their end, anotoolEntriesEnding, or, for a member whose help chat a moderator has started, helpChatStarted, or, for an anoCloudTool, anocloudtoolInvite, anocloudtoolAccepted, anocloudtoolDeclined, anocloudtoolRemoved or anocloudtoolDeleted, or, for a message in the tool maker that Joy answered, or made a tool for, after the wallet had gone, toolMakerAnswered, or, for a video (the videos block), videoKeeperSaved or videoKeeperRefused for a video keeper, and videoPostSaved or videoPostRefused for the video of a post on a site, or, for anoShare (the block of anoShare), anoshareInvite, anoshareAccepted, anoshareDeclined, anoshareShared, anoshareCommented, anoshareVideoShared, anoshareVideoStopped or anoshareVideoFailed, or, for an event (the events block), eventBegun, eventMoved or eventCancelled.';
+COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected), or, for the comments of a site''s post (spec section 44), the post_id of the site_posts row that has new comments (sitePostCommented), or the id of the pod whose site answered a comment (siteCommentAnswered), or, for a payment on a business site (spec section 45), the business pod''s own anopod_id (sitePaymentReceived), or, for the entries of an anoTool that come within 30 days of their end, the tool_id of the anotools row (anotoolEntriesEnding), or, for a help chat that a moderator has started, the help_request_id of the member''s help_requests row (helpChatStarted), or, for an anoCloudTool, the tool_id of its anotools row, which can be gone (the five kinds that begin with anocloudtool), or, for an answer of Joy''s in the tool maker, the pod''s own anopod_id (toolMakerAnswered), or, for a video, the upload_id of its video_uploads row, which is the video''s id (the four kinds that begin with video), or, for anoShare, the id of the member who invited the pod or who shared keepers with it (anoshareInvite, anoshareShared), the id of the pod that answered the invitation (anoshareAccepted, anoshareDeclined), the shared_id of the shared_keepers row that has new comments (anoshareCommented), or the keeper_id of the video keeper whose check ended (the three kinds that begin with anoshareVideo), or, for an event, the event_id of its events row (eventBegun, eventMoved, eventCancelled).';
 COMMENT ON COLUMN notifications.read_at             IS 'When the phone marked it read; null while unread.';
 COMMENT ON COLUMN notifications.created_at          IS 'When the row was inserted. Set by default, never changed.';
 COMMENT ON COLUMN notifications.updated_at          IS 'When the row last changed. Maintained by the notifications_set_updated_at trigger.';
@@ -499,11 +500,14 @@ CREATE TABLE IF NOT EXISTS chat_rooms (
   message_seq       BIGINT      NOT NULL DEFAULT 0 CHECK (message_seq >= 0),
   people_seq        BIGINT      NOT NULL DEFAULT 0 CHECK (people_seq >= 0),
   help_request_id   BYTEA       CHECK (octet_length(help_request_id) = 32),
+  event_id          BYTEA       CHECK (octet_length(event_id) = 32),
   CHECK ((type = 'public') = (name IS NOT NULL)),
   CONSTRAINT chat_rooms_case_check CHECK ((case_id IS NULL) = (case_kind IS NULL)
     AND (case_id IS NULL OR (type = 'private' AND listing_id IS NULL))),
   CONSTRAINT chat_rooms_help_check CHECK (help_request_id IS NULL
-    OR (type = 'private' AND listing_id IS NULL AND case_id IS NULL))
+    OR (type = 'private' AND listing_id IS NULL AND case_id IS NULL)),
+  CONSTRAINT chat_rooms_event_check CHECK (event_id IS NULL
+    OR (type = 'private' AND listing_id IS NULL AND case_id IS NULL AND help_request_id IS NULL))
 );
 CREATE INDEX IF NOT EXISTS chat_rooms_type_created_at_idx ON chat_rooms (type, created_at DESC);
 
@@ -513,9 +517,9 @@ CREATE OR REPLACE TRIGGER chat_rooms_set_updated_at
   WHEN (OLD.* IS DISTINCT FROM NEW.*)
   EXECUTE FUNCTION set_updated_at();
 
-COMMENT ON TABLE  chat_rooms                   IS 'One row per chat room: private (invites only; about a listing when listing_id is set, one such room per person who connects, since 2026-11-06; a case chat when case_id is set, between an attestor and a person on that attestor case, since 2026-11-11; a help chat when help_request_id is set, between a member who asked the moderators for help and the moderators, which takes no invite: /start-help-chat and /join-help-chat write its members), public (browsable by name, join requests) or marketplace (the old one-per-listing rooms, join requests; none made since 2026-11-06, the existing ones stay).';
+COMMENT ON TABLE  chat_rooms                   IS 'One row per chat room: private (invites only; about a listing when listing_id is set, one such room per person who connects, since 2026-11-06; a case chat when case_id is set, between an attestor and a person on that attestor case, since 2026-11-11; a help chat when help_request_id is set, between a member who asked the moderators for help and the moderators, which takes no invite: /start-help-chat and /join-help-chat write its members; an event room when event_id is set, the chat of the people who are coming to an event, which takes no invite either: /create-event and /join-event write its members), public (browsable by name, join requests) or marketplace (the old one-per-listing rooms, join requests; none made since 2026-11-06, the existing ones stay).';
 COMMENT ON COLUMN chat_rooms.chat_room_id      IS 'Random id, 32 raw bytes.';
-COMMENT ON COLUMN chat_rooms.creator_anopod_id IS 'The pod that made the room. It invites, answers join requests and cannot leave. In a help chat it is the moderator who started the chat: it invites nobody, and it can leave once the help request is ended.';
+COMMENT ON COLUMN chat_rooms.creator_anopod_id IS 'The pod that made the room. It invites, answers join requests and cannot leave. In a help chat it is the moderator who started the chat: it invites nobody, and it can leave once the help request is ended. In an event room it is the event''s creator: it invites nobody, it alone begins a video call there, and it can leave once the event is over or cancelled.';
 COMMENT ON COLUMN chat_rooms.type              IS 'private, public or marketplace.';
 COMMENT ON COLUMN chat_rooms.name              IS 'Plaintext name, 1 to 100 characters, public rooms only; the others have none.';
 COMMENT ON COLUMN chat_rooms.created_at        IS 'When the row was inserted. Set by default, never changed.';
@@ -1106,6 +1110,7 @@ COMMENT ON COLUMN attestor_events.created_at IS 'When the row was inserted: the 
 -- And to videoKeeperSaved, videoKeeperRefused, videoPostSaved and
 -- videoPostRefused, which the timer of the videos writes (the videos
 -- block). And to the eight kinds of anoShare (the block of anoShare).
+-- And to eventBegun, eventMoved and eventCancelled (the events block).
 -- Idempotent: a
 -- drop-and-add of the check under its one name, as the challenges check
 -- above.
@@ -1135,7 +1140,8 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check
                   'videoPostSaved', 'videoPostRefused',
                   'anoshareInvite', 'anoshareAccepted', 'anoshareDeclined',
                   'anoshareShared', 'anoshareCommented',
-                  'anoshareVideoShared', 'anoshareVideoStopped', 'anoshareVideoFailed'));
+                  'anoshareVideoShared', 'anoshareVideoStopped', 'anoshareVideoFailed',
+                  'eventBegun', 'eventMoved', 'eventCancelled'));
 
 
 -- The marketplace block (2026-11-06): chat_rooms.listing_id, the listing a
@@ -5071,7 +5077,7 @@ COMMENT ON COLUMN videos.video_id     IS 'The video''s id: the id of the upload 
 COMMENT ON COLUMN videos.anopod_id    IS 'The pod whose video it is: the pod of the upload. For a post''s video that is the pod whose site the post is on, and for a chat''s video the pod that sent it, which alone deletes it.';
 COMMENT ON COLUMN videos.keeper_id    IS 'For a video keeper, the keeper that the video is: keepers.keeper_id, which is the video''s own id. A keeper has one video at the most (the UNIQUE), and a keeper with no row here is a photo. Null for a post''s video and for a chat''s: a video is a keeper''s, a post''s or a chat''s, exactly one of the three (videos_place_check).';
 COMMENT ON COLUMN videos.post_id      IS 'For a post''s video, the post that the video stands in: site_posts.post_id. A post has one video at the most (the UNIQUE), and a post with a video has no picture. Null for a video keeper and for a chat''s video.';
-COMMENT ON COLUMN videos.chat_room_id IS 'For a chat''s video, the chat that the video was sent into: chat_rooms.chat_room_id. /get-video and /start-video-play hand the video to the pods that are members of that chat when they ask. A chat can have many videos, and no column says which message of the chat names a video: the message is ciphertext that this server cannot read. Null for a video keeper and for a post''s video.';
+COMMENT ON COLUMN videos.chat_room_id IS 'For a chat''s video, the chat that the video was sent into: chat_rooms.chat_room_id. /get-video and /start-video-play hand the video to the pods that are members of that chat when they ask. A chat can have many videos, and no column says which message of the chat names a video: the message is ciphertext that this server cannot read, but for a message of an event room, whose key it has. Null for a video keeper and for a post''s video.';
 COMMENT ON COLUMN videos.file_name    IS 'For a video keeper, the name of the video''s file, the same in both buckets: the pod''s id, a slash, the video''s id, a hyphen, 8 random bytes that this server makes at each try, all in hex, and the word video. The random bytes keep a second try from writing over a file at Google, where this server''s key can only add. The keeper''s own file, with the still picture in three sizes, is another file (keepers.file_name). Null for a post''s video and for a chat''s, whose pieces are rows of video_pieces (videos_file_check).';
 COMMENT ON COLUMN videos.bytes        IS 'How many bytes the converted video has, not encrypted: what a player is told as the video''s length. An encrypted video is longer as it is stored: by its head, 1,601 bytes, and by 16 bytes for each piece.';
 COMMENT ON COLUMN videos.piece_bytes  IS 'How many bytes of the video one piece holds, every piece but the last: 1,048,576. A piece is encrypted by itself, and a byte range of the video is read from the pieces that hold it.';
@@ -5896,3 +5902,172 @@ ON CONFLICT (only_row) DO NOTHING;
 COMMENT ON TABLE  anoscore_start            IS 'From when a marketplace transaction can earn points of the anoScore: one row, written once, by the first run of db/schema.sql that has this table, and never changed. /confirm-chat-trade writes no points for a transaction whose row of chat_room_trades is older than the row''s moment. Every other thing earns from the moment the code of the anoScore block runs, with no look here.';
 COMMENT ON COLUMN anoscore_start.only_row   IS 'Always true, and the primary key: the table holds one row.';
 COMMENT ON COLUMN anoscore_start.started_at IS 'When the row was written: the start of the run of db/schema.sql that made this table. Set by default, never changed.';
+
+-- ---------------------------------------------------------------------------
+-- The events block: events, each with an event room, in two new tables
+-- and one new column, with three new kinds of notification. It alters
+-- chat_rooms once, for that column, and one check of notifications. The
+-- design is in forclaude/events-plan-1.md.
+--
+-- An event is a video call at a set moment that every member can find
+-- and join. A pod makes one with a name, a description and a moment, and
+-- it stands on the list of events until it is over. Each event has an
+-- event room: a chat room for the people who are coming. A member gets
+-- into it with one request, and nobody approves them. Only the event's
+-- creator begins a video call in that room, and the event is over when
+-- its first video call has ended.
+--
+-- events is one row for each event: who made it, its event room, that
+-- room's key, its name, its description, its moment, and when it was
+-- made, cancelled and over. The name, the description and the moment are
+-- in the clear, and every pod with a finished setup is handed them. The
+-- room's key is the key itself, as the creator's wallet sent it with
+-- /create-event: this server hands it to every pod with a finished setup
+-- that asks for it while the event is on the list (/get-event-room-key),
+-- and that pod's wallet wraps a copy of it for its own pod and sends the
+-- copy with /join-event. So this server can read what is written in an
+-- event room, which it can do in no other chat, and so can whoever has
+-- this database. A row is never deleted.
+--
+-- An event is on the list while it is not cancelled, its end is not
+-- written, and either a video call is running in its room or its moment
+-- is less than two hours back. Nothing is written for an event that its
+-- creator never began: two hours after its moment it is on the list no
+-- longer, and that is all. over_at is written with the end of the first
+-- video call of the event's room, in the transaction that writes that
+-- end (writeEnd in src/calls/calls.service.js), as its last statement.
+--
+-- chat_rooms.event_id is the event that a room is the event room of, and
+-- null on every other room. chat_rooms_event_check holds that an event
+-- room is a private room about no listing and no attestor case that is no
+-- help chat. So every rule of such a room holds in it: a video call can
+-- run in it, a video can be sent into it, and a message of it is edited
+-- and deleted; nobody asks to join it; and it is in no list of public
+-- rooms. The column and the check are also inline in the CREATE TABLE of
+-- chat_rooms above, for a fresh database, the column as the table's
+-- last; the column's comment is here only.
+--
+-- event_pushes is one row for each phone that is to be told that an
+-- event has begun. The rows are written right after the begin of a video
+-- call in an event room: one for each phone of the security alerts
+-- (alert_phones) that is not being taken off, of each member of the room
+-- but the creator. The alert sender (src/alerts/alert-sender.js) sends a
+-- row and deletes it, and deletes a row that is ten minutes old and not
+-- sent: "has begun" is of no use later.
+--
+-- The check on notifications.kind is widened by three kinds: eventBegun
+-- tells a member of an event room that the event has begun, eventMoved
+-- that its moment was changed, and eventCancelled that it was cancelled.
+-- Each goes to every member of the room but the creator. All three are in
+-- the one drop-and-add above and in the CREATE TABLE.
+--
+-- What the two tables do not have, and why: no index by a statement of
+-- its own, no trigger and no updated_at. Each of those would make this
+-- file lock the table against writers at every update. The indexes of
+-- events are made with the table, by the primary key and by three
+-- UNIQUEs: (chat_room_id) finds the event of a room; (starts_at,
+-- event_id) is the events in the order of their moments, by which the
+-- list reads the ones whose moment is less than two hours back; and
+-- (anopod_id, event_id) is a pod's own events, which the limit of ten
+-- reads. events.room_key has no check, so that PostgreSQL never writes a
+-- key into its own log with a row that it refuses. event_pushes has its
+-- primary key alone: the sender reads the whole table, which holds the
+-- rows of the last ten minutes.
+--
+-- The locks. A run of this file locks neither of the two tables against
+-- a reader or a writer: it makes them once and writes the comments, which
+-- lets writers through. It locks chat_rooms whole once, at its first run
+-- on a database, for the new column; the look in front of that ALTER
+-- keeps every later run from touching the table here. The transactions
+-- of the events take what a run of this file does lock in this file's
+-- own order: notifications, then chat_rooms, then the other chat tables.
+-- None of them reads or locks anopods: a transaction that held a row of
+-- anopods while it waited for chat_rooms would hold what a run of this
+-- file asks for further down, and the two would wait in a ring.
+-- /create-event takes its creator's advisory lock, which locks no row
+-- and no table, counts the creator's events, and writes the room, its
+-- member and the event. /join-event takes the lock on chat_rooms that an
+-- ordinary write takes before it writes the member
+-- (lockChatRoomsForWrite in src/help/help.queries.js). /update-event and
+-- /cancel-event write their notifications first, then give the room its
+-- next people_seq, and write the event's row last; the members that they
+-- notify are read before the transaction, so it reads no chat table. The
+-- transaction that writes the end of a video call writes
+-- chat_room_calls, then chat_rooms, and the event's row last, as that
+-- row is last in /update-event and /cancel-event. The rows that tell the
+-- members of a begin are written in a transaction of their own, right
+-- after the one that writes the call: notifications first, then
+-- event_pushes, and no chat table. So no two of these transactions wait
+-- for each other in a ring, and none with a run of this file.
+--
+-- The code of before this block reads neither of the two tables, and it
+-- names its columns in every statement on chat_rooms, so it runs on a
+-- database that has the block: a room that it makes is no event room. An
+-- event room that the code of this block made it hands out as a private
+-- room with no event, and it lets every member of one start a video
+-- call. The code of this block reads events at every read of a chat
+-- list, so the block goes onto a database before that code runs.
+-- Stand-alone: no foreign keys. Idempotent: IF NOT EXISTS, and an ALTER
+-- that runs once.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS events (
+  event_id     BYTEA       PRIMARY KEY CHECK (octet_length(event_id) = 32),
+  anopod_id    BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  chat_room_id BYTEA       NOT NULL CHECK (octet_length(chat_room_id) = 32),
+  room_key     BYTEA       NOT NULL,
+  name         TEXT        NOT NULL CHECK (char_length(name) BETWEEN 1 AND 100),
+  description  TEXT        NOT NULL CHECK (char_length(description) BETWEEN 1 AND 2000),
+  starts_at    TIMESTAMPTZ NOT NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  cancelled_at TIMESTAMPTZ,
+  over_at      TIMESTAMPTZ,
+  CONSTRAINT events_chat_room_id_key UNIQUE (chat_room_id),
+  CONSTRAINT events_starts_at_key UNIQUE (starts_at, event_id),
+  CONSTRAINT events_anopod_id_key UNIQUE (anopod_id, event_id),
+  CONSTRAINT events_cancelled_or_over_check CHECK (cancelled_at IS NULL OR over_at IS NULL)
+);
+
+COMMENT ON TABLE  events              IS 'The events, one row per event: a video call at a set moment that every member can find and join, with its event room, the chat room of the people who are coming. Written by /create-event, changed by /update-event and /cancel-event of its creator, and its end by the write of the end of its room''s first video call. The name, the description and the moment are in the clear and handed to every pod with a finished setup (/list-events, /get-event), and so is the room''s key while the event is on the list (/get-event-room-key). Never deleted. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN events.event_id     IS 'Random id, 32 raw bytes, made by this server when the event is made.';
+COMMENT ON COLUMN events.anopod_id    IS 'The pod that made the event: the session that sent /create-event, never a value of the request. It alone changes and cancels the event and begins a video call in its event room. A pod has ten events on the list at the most.';
+COMMENT ON COLUMN events.chat_room_id IS 'The event room: chat_rooms.chat_room_id of the private room that /create-event made with the event, whose event_id names this row. An event has one room and a room one event (events_chat_room_id_key).';
+COMMENT ON COLUMN events.room_key     IS 'The event room''s key itself, 32 bytes, as the creator''s wallet sent it with /create-event: the key with which the wallets of the room''s members encrypt and decrypt what is written there, and from which they derive the key of a video call in the room. This server holds it for no other chat. /get-event-room-key hands it to every pod with a finished setup while the event is on the list. It has no check, so that PostgreSQL never writes it into its own log.';
+COMMENT ON COLUMN events.name         IS 'The event''s name, 1 to 100 characters, in the clear. The wallets show it as the name of the event room too.';
+COMMENT ON COLUMN events.description  IS 'What the event is about, in its creator''s words, 1 to 2000 characters, in the clear. Nothing checks its words.';
+COMMENT ON COLUMN events.starts_at    IS 'The moment for which the event is set. A wallet shows it in the time zone of its own phone. The creator changes it with /update-event until the event has begun. This server does not look at it when the creator begins: it decides only until when an event that was never begun stays on the list, which is two hours after it.';
+COMMENT ON COLUMN events.created_at   IS 'When the event was made. Set by default, never changed.';
+COMMENT ON COLUMN events.cancelled_at IS 'When its creator cancelled the event (/cancel-event); null for an event that was not cancelled. A cancelled event is on the list no longer, nobody gets into its room any more, and no video call is begun there; the room stays a chat room for the people in it.';
+COMMENT ON COLUMN events.over_at      IS 'When the event was over: when the end of the first video call of its event room was written. Null until then, also for an event that its creator never began, for which nothing is written. Never set back: a video call that the creator begins in the room afterwards does not bring the event back onto the list.';
+
+CREATE TABLE IF NOT EXISTS event_pushes (
+  push_id    BYTEA       PRIMARY KEY CHECK (octet_length(push_id) = 32),
+  event_id   BYTEA       NOT NULL CHECK (octet_length(event_id) = 32),
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  phone_id   BYTEA       NOT NULL CHECK (octet_length(phone_id) = 32),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+COMMENT ON TABLE  event_pushes            IS 'The notifications on a phone that tell that an event has begun and wait to be sent, one row per phone: written right after the begin of a video call in an event room, for each phone of the security alerts (alert_phones) that is not being taken off, of each member of the room but the creator. The alert sender (src/alerts/alert-sender.js) sends a row and deletes it; a row that could not be sent stays for the sender''s next run, and a row that is ten minutes old is deleted unsent. It holds no address: the phone''s address is read from alert_phones when the row is sent. In the clear, and handed out by no route. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN event_pushes.push_id    IS 'Random id, 32 raw bytes.';
+COMMENT ON COLUMN event_pushes.event_id   IS 'The event that has begun: events.event_id. The sender reads the event''s name from that row for the phone''s notification.';
+COMMENT ON COLUMN event_pushes.anopod_id  IS 'The member of the event room whose phone it is.';
+COMMENT ON COLUMN event_pushes.phone_id   IS 'The phone: alert_phones.phone_id. A row whose phone is gone when the sender comes to it is deleted unsent.';
+COMMENT ON COLUMN event_pushes.created_at IS 'When the row was written: right after the event''s video call began. The sender tries a row until ten minutes after it and tells the phone''s delivery service to keep the notification no longer than that.';
+
+-- The new column of chat_rooms, added once. An ALTER TABLE holds a table
+-- against every read and write for as long as this file runs, also an ADD
+-- COLUMN IF NOT EXISTS that finds the column there. So this looks first,
+-- and every later run leaves chat_rooms alone here.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'chat_rooms'::regclass AND attname = 'event_id') THEN
+    ALTER TABLE chat_rooms
+      ADD COLUMN event_id BYTEA CHECK (octet_length(event_id) = 32),
+      ADD CONSTRAINT chat_rooms_event_check CHECK (event_id IS NULL
+        OR (type = 'private' AND listing_id IS NULL AND case_id IS NULL AND help_request_id IS NULL));
+  END IF;
+END;
+$$;
+
+COMMENT ON COLUMN chat_rooms.event_id IS 'The event that the room is the event room of: events.event_id, 32 raw bytes. Null on every other room. Set by /create-event when it makes the room, and never changed. An event room is a private room about no listing and no attestor case that is no help chat (chat_rooms_event_check); its members are written by /create-event and /join-event, and nobody is invited into it.';

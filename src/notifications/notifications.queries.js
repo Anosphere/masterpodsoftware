@@ -8,16 +8,34 @@ import { randomId, toHex } from '../util/ids.js';
 
 /**
  * Writes one notification for `anopodId` on `client`, inside the
- * transaction of the event it reports: `kind` is one of the fifty-four kinds
+ * transaction of the event it reports: `kind` is one of the fifty-seven kinds
  * (notifications.service.js), `referenceId` the thing it is about. The five
- * kinds of the anoCloudTools are written by notifyOfTool, and the eight of
- * anoShare by notifyOfShare (src/anoshare/anoshare.queries.js).
+ * kinds of the anoCloudTools are written by notifyOfTool, the eight of
+ * anoShare by notifyOfShare (src/anoshare/anoshare.queries.js), and the
+ * three of the events by notifyEach.
  */
 export async function notify(client, anopodId, kind, referenceId) {
   await client.query(
     `INSERT INTO notifications (notification_number, anopod_id, kind, reference_id)
      VALUES ($1, $2, $3, $4)`,
     [randomId(), anopodId, kind, referenceId],
+  );
+}
+
+/**
+ * Writes one notification for each of the pods `anopodIds` on `client`, as
+ * notify does, in one statement: the same `kind` and the same
+ * `referenceId` for all of them. With no pod it writes nothing. The three
+ * kinds of the events are written by it, for the members of an event
+ * room (src/events/events.service.js).
+ */
+export async function notifyEach(client, anopodIds, kind, referenceId) {
+  if (anopodIds.length === 0) return;
+  await client.query(
+    `INSERT INTO notifications (notification_number, anopod_id, kind, reference_id)
+     SELECT n.number, n.anopod_id, $3, $4
+     FROM unnest($1::bytea[], $2::bytea[]) AS n(number, anopod_id)`,
+    [anopodIds.map(() => randomId()), anopodIds, kind, referenceId],
   );
 }
 

@@ -70,8 +70,9 @@ import {
  * that the sender's wallet made for that one video and sent with the
  * start, and writes the pieces into the database, with the video's row,
  * which names the chat. The wallets of the chat's members work the
- * pair's private half out from the room's key, which this server never
- * has. This server writes no chat message: the sender's wallet sends
+ * pair's private half out from the room's key, which this server has
+ * for no room but an event room. This server writes no chat message:
+ * the sender's wallet sends
  * one, under the room's key, when the phone's file is whole, and that
  * message names the video's id to the wallets that can read it. This
  * server knows which chat a video was sent into and not which message
@@ -347,7 +348,7 @@ async function chatStart(anopod, body) {
  * public room that the caller is a member of; and { p256, mlkem }, as
  * hex, the public key that the video is encrypted to, of a pair that
  * the sender's wallet works out for this one video from the room's key.
- * No message comes with the start: this server cannot write one, and
+ * No message comes with the start: this server writes none, and
  * the sender's wallet sends it when the file is whole.
  *
  * 201 { uploadId, state, received, partBytes } when the upload is
