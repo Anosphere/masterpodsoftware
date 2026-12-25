@@ -117,7 +117,8 @@ export async function createListing(anopod, body) {
 /**
  * POST /close-listing. Body { listingId }. The chats about the listing and
  * their members stay, and from then on each of those chats is closed: its
- * messages can be read, and /send-message refuses a new one (chat.service.js).
+ * messages can be read, and /send-message refuses a new one (chat.service.js),
+ * as /send-chat-photo refuses a photo (chat-photos.service.js).
  * This server does not know whether a trade of one of those chats is in
  * escrow, since an escrow is at the validators: the owner's wallet looks
  * before it sends this request.

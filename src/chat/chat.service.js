@@ -17,6 +17,7 @@ import { decodeBase64, decodeImage, pictureProblem } from '../util/images.js';
 import { isObject } from '../util/is-object.js';
 import { ok, refuse } from '../util/result.js';
 import { chatVideoSettings } from '../videos/videos.service.js';
+import { deletePhotoOfMessage } from './chat-photos.queries.js';
 import {
   countRoomTrades,
   deleteInvite,
@@ -84,6 +85,11 @@ import {
  * a message like every other here, ciphertext that this server does
  * not read: so /delete-message deletes the message and not the video, and
  * the sender's wallet sends /delete-video beside it.
+ * A photo that a member sends into a chat is written by
+ * chat-photos.service.js, together with its message, and this server
+ * knows which message a photo was sent with: so /delete-message deletes
+ * the photo's row too (changeMessage), and a photo can be deleted
+ * exactly where a message can.
  * The server never opens a wrapped room key or a message; it checks who
  * may do what and stores bytes. Each function runs its route's checks in
  * the spec's order (section 5) and returns ok(status, body) or
@@ -779,7 +785,11 @@ export async function recordTrade(anopod, body) {
  * changed or removed. The last four checks and the write are one
  * transaction with the message's row locked, so two requests about one
  * message go one after the other, and a delete is always the last row
- * that names a message.
+ * that names a message. A delete of a message that a photo was sent
+ * with (chat-photos.service.js) deletes that photo's row of chat_photos
+ * in the same transaction, after it has written its own row: the photo
+ * is gone for everybody, and is no longer counted among its sender's
+ * photos of 24 hours. A message that has no photo deletes nothing there.
  */
 async function changeMessage(anopod, chatRoomId, targetMessageId, kind, message) {
   if (!(await isMember(chatRoomId, anopod.anopodId))) return refuse(403, 'not a member');
@@ -810,6 +820,7 @@ async function changeMessage(anopod, chatRoomId, targetMessageId, kind, message)
       targetMessageId,
       message,
     });
+    if (kind === 'delete') await deletePhotoOfMessage(client, targetMessageId);
     return { position };
   });
   if (written.ok === false) return written;
@@ -848,7 +859,8 @@ export async function editMessage(anopod, body) {
  * POST /delete-message. Body { chatRoomId, messageId } (2026-11-24, spec
  * section 31). A member deletes a message of their own, at any time. Off
  * in the same four kinds of room as /edit-message. Answers the new row's
- * id and position.
+ * id and position. The photo that the message was sent with, when it has
+ * one, is deleted with it (changeMessage).
  */
 export async function deleteMessage(anopod, body) {
   if (!isObject(body) || typeof body.chatRoomId !== 'string' || typeof body.messageId !== 'string') {

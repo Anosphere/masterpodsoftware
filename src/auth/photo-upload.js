@@ -22,9 +22,14 @@ import { BAD_SHAPE } from './signed-request.js';
  * Two routes take a form upload, each beside its body as JSON:
  * /add-keeper and /press-anotool-button. takePhotoUpload stands in front
  * of the session middleware there. A request whose body is not a form
- * upload passes through it untouched.
+ * upload passes through it untouched. A third route takes a photo in a
+ * form upload and in nothing else: /send-chat-photo, which brings a
+ * photo that a member sends into a chat (src/chat/chat-photos.service.js)
+ * and holds it against its own two fields. A body as JSON passes through
+ * takePhotoUpload there too, and the route refuses it, since it brought
+ * no photo.
  *
- * A third route takes a form upload whose file is no photo:
+ * A fourth route takes a form upload whose file is no photo:
  * /add-video-part, which brings one part of the file of a video
  * (src/videos/), in a part of the name `part`, VIDEO_PART_BYTES bytes at
  * the most. takeVideoPart stands in front of the session middleware

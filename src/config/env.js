@@ -621,7 +621,9 @@ export const env = Object.freeze({
 
   // The largest photo's file that a form upload brings, in bytes
   // (src/auth/photo-upload.js): a keeper's photo and a photo of an
-  // anoTool, as the phone has it. It is a number of its own, apart from
+  // anoTool, as the phone has it. A chat's photo comes as a form upload
+  // too and is read under this number, and its route then takes 600,000
+  // bytes at the most (src/chat/chat-photos.service.js). It is a number of its own, apart from
   // MAX_IMAGE_BYTES, which is the largest picture inside a body as JSON
   // and sizes that body's limit. MAX_IMAGE_BYTES also stays the most
   // bytes of a kept picture that the redraw server hands back for a
@@ -750,6 +752,13 @@ export const env = Object.freeze({
   // the people in it the moment. A whole number from 1 to
   // HELP_CHAT_KEEP_DAYS_MAX.
   helpChatKeepDays: optionalIntegerAtMost('HELP_CHAT_KEEP_DAYS', 30, HELP_CHAT_KEEP_DAYS_MAX),
+
+  // The photos of the chats (src/chat/chat-photos.service.js): how many
+  // photos an anoPod sends into chats in any 24 hours. A photo is kept in
+  // the database until its sender deletes its message, so the number
+  // bounds what one pod can have kept in a day. A photo whose message was
+  // deleted is not counted.
+  chatPhotosPerDay: optionalInteger('CHAT_PHOTOS_PER_DAY', 50),
 
   // The calls (src/calls/): the video calls in chat rooms. With
   // LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET set, calls are

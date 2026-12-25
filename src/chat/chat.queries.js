@@ -11,7 +11,8 @@ import { encodeImage } from '../util/images.js';
  * chat_trade_text_cut, which say which escrow trade belongs to which
  * marketplace chat. The list of a pod's rooms also reads chat_room_calls,
  * whose own SQL is in src/calls/calls.queries.js, and events, whose own
- * SQL is in src/events/events.queries.js. Ids and keys are Buffers, matching the BYTEA columns.
+ * SQL is in src/events/events.queries.js. The photos of the chats,
+ * chat_photos, have their SQL in chat-photos.queries.js. Ids and keys are Buffers, matching the BYTEA columns.
  * Reads take an optional `db` (a client inside a transaction; the pool by
  * default); writes take the transaction's client first.
  */
@@ -91,8 +92,9 @@ export async function roomAboutListingBy(listingId, creatorAnopodId, db = pool) 
 }
 
 /**
- * What /send-message has to know of a room before it writes a message
- * into it, as { closed, helpRequestId, isPublic }, by one statement.
+ * What /send-message and /send-chat-photo have to know of a room before
+ * they write a message into it, as { closed, helpRequestId, isPublic },
+ * by one statement.
  * `closed` is true when the room is a closed marketplace chat: a private
  * room about a listing whose status is closed. It is false for every
  * other room, an old marketplace room among them. `helpRequestId` is the
@@ -341,6 +343,12 @@ export async function insertMessage(client, { messageId, chatRoomId, senderAnopo
     [messageId, chatRoomId, senderAnopodId, message],
   );
   return Number(rows[0].position);
+}
+
+/** The position of the row `messageId`, as a number, or null when no row has that id. /send-chat-photo reads it for a request that came a second time. */
+export async function positionOf(messageId, db = pool) {
+  const { rows } = await db.query('SELECT position FROM chat_room_messages WHERE message_id = $1', [messageId]);
+  return rows.length === 0 ? null : Number(rows[0].position);
 }
 
 /**

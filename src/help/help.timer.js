@@ -9,8 +9,8 @@ import { deleteHelpChat, listHelpChatsToDelete, lockChatRoomsForWrite, takeEnded
  * its shutdown.
  *
  * It deletes a help chat HELP_CHAT_KEEP_DAYS days after its help request
- * was ended: the room's row, the member rows, the wrapped keys and the
- * messages. Until then the member who asked and the moderators who were
+ * was ended: the room's row, the member rows, the wrapped keys, the
+ * messages and the photos that were sent into it. Until then the member who asked and the moderators who were
  * in the chat can still read it. A chat's entry in a chat list carries
  * the moment before which nothing is deleted. The help request's own row
  * stays for good.

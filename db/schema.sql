@@ -4016,12 +4016,13 @@ COMMENT ON COLUMN anotools.script IS 'The tool''s one script as JavaScript, at m
 -- member who asked. Every read of the pending and the current help
 -- requests goes through that index.
 --
--- The locks. Four requests lock the help request's row before anything
+-- The locks. Five requests lock the help request's row before anything
 -- else: /start-help-chat and /end-help-chat for an update, and
--- /join-help-chat and /send-message in a help chat as a share. So for
--- one help request a start, a join, an end and a message come one after
--- the other where they have to: no message is written after the end, and
--- nobody joins after it. A run of this file never locks the two tables,
+-- /join-help-chat, /send-message in a help chat and /send-chat-photo in
+-- a help chat as a share. So for one help request a start, a join, an
+-- end, a message and a photo come one after the other where they have
+-- to: no message and no photo is written after the end, and nobody joins
+-- after it. A run of this file never locks the two tables,
 -- so it never waits for such a lock. After that lock, those transactions
 -- and the timer's take the tables that a run of this file does lock in
 -- this file's own order: appointments, then notifications, then
@@ -5776,8 +5777,9 @@ COMMENT ON COLUMN anoshare_numbers.number    IS 'How often something has changed
 -- written or neither: a like (/like-site-post), a follower (/follow-site
 -- for a business site, /approve-site-follow for a personal site), a member
 -- of a public room whose request the room's creator approved
--- (/approve-join), a day of chatting (the pod's first /send-message into
--- a public room on a day of UTC), and a marketplace transaction, which
+-- (/approve-join), a day of chatting (the pod's first /send-message or
+-- /send-chat-photo into a public room on a day of UTC), and a marketplace
+-- transaction, which
 -- writes two rows, one for each of its two traders (/confirm-chat-trade).
 -- A like, a follower and a room member that end take their row with
 -- them, in the transaction that ends them: /unlike-site-post,
@@ -6071,3 +6073,97 @@ END;
 $$;
 
 COMMENT ON COLUMN chat_rooms.event_id IS 'The event that the room is the event room of: events.event_id, 32 raw bytes. Null on every other room. Set by /create-event when it makes the room, and never changed. An event room is a private room about no listing and no attestor case that is no help chat (chat_rooms_event_check); its members are written by /create-event and /join-event, and nobody is invited into it.';
+
+-- ---------------------------------------------------------------------------
+-- The block of the chats' photos: a photo that a member sends into a
+-- chat, in one new table. The design is in
+-- forclaude/chat-photos-plan-1.md.
+--
+-- A member sends a photo into a chat of any kind that takes a message.
+-- The photo arrives in the clear, as a JPEG that the sender's wallet
+-- drew with its longer side at 720 pixels at the most. With the image
+-- scanner on, the redraw server draws it again and the AI server judges
+-- it, inside the request, and the redrawn JPEG is what is kept. This
+-- server encrypts the kept JPEG to a public key that the sender's wallet
+-- sent with the photo, and writes two rows in one transaction: the
+-- photo's row here, and the row of the chat message that the photo was
+-- sent with, in chat_room_messages (/send-chat-photo,
+-- src/chat/chat-photos.service.js). The key pair of a photo is worked
+-- out by the wallets of the chat's members, each from the room's key and
+-- the photo's id. This server has no room's key but an event room's, so
+-- in every other chat it cannot decrypt a photo that it encrypted.
+--
+-- chat_photos is one row for each photo: its id, the chat that it was
+-- sent into, the message that it was sent with, the pod that sent it,
+-- when, and the encrypted photo. The message's own text is ciphertext
+-- and holds no id of the photo: message_id is the only tie between the
+-- two, and a wallet asks for a photo by its message's id
+-- (/get-chat-photo), which answers a pod that is a member of the photo's
+-- chat at that moment. A row is deleted when its sender deletes the
+-- message (/delete-message, in the transaction that writes the delete),
+-- which no member can do in a chat about a listing, in an old
+-- marketplace room, in a chat about an attestor case or in a help chat;
+-- and the timer of the help chats deletes the rows of a help chat with
+-- the chat. No other row is ever deleted, and none is changed.
+--
+-- A pod sends CHAT_PHOTOS_PER_DAY photos in any 24 hours, 50 unless the
+-- setting names another number, counted by the rows here that were
+-- written for it in that time: a photo whose row was deleted is not
+-- counted.
+--
+-- What the table does not have, and why: no index by a statement of its
+-- own, no trigger and no updated_at. Each of those would make this file
+-- lock the table against writers at every update. Its indexes are made
+-- with the table, by the primary key and by three UNIQUEs: (message_id)
+-- finds the photo of a message, and holds that a message has one photo
+-- at the most; (anopod_id, created_at, photo_id) is a pod's photos in
+-- the order in which they were sent, which the count of its last 24
+-- hours reads; and (chat_room_id, photo_id) is a chat's photos, by which
+-- the timer of the help chats deletes those of a help chat.
+--
+-- The locks. A run of this file never locks the table against a reader
+-- or a writer: it makes it once and writes the comments, which lets
+-- writers through. The transaction of /send-chat-photo takes what a run
+-- of this file does lock in this file's own order. In a help chat it
+-- first locks the help request's row as a share, as /send-message does
+-- there. Then it takes its sender's advisory lock, which locks no row
+-- and no table. Then it takes the lock on chat_rooms that an ordinary
+-- write takes (lockChatRoomsForWrite in src/help/help.queries.js), and
+-- only then reads chat_room_members, chat_rooms with listings, and this
+-- table, and writes this table, chat_room_messages, whose trigger
+-- writes chat_rooms, and for a public room anoscore_points. It reads no
+-- row of anopods. So it waits in no ring with a run of this file. The
+-- delete of a message's photo is one statement more in the transaction
+-- of /delete-message, as that transaction's last statement, and the
+-- delete of a help chat's photos one statement more in the timer's
+-- transaction, after its lock on chat_rooms. Neither statement can wait
+-- for a run of this file, so neither adds a ring to the ones that its
+-- transaction has without it. Every other statement on this table is a
+-- statement of its own that names this table alone.
+--
+-- The code of before this block reads no row of the table, so it runs on
+-- a database that has the block. The code of this block writes to the
+-- table at every delete of a message, so the block goes onto a database
+-- before that code runs. Stand-alone: no foreign keys, to the chats'
+-- tables neither. Idempotent: IF NOT EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS chat_photos (
+  photo_id     BYTEA       PRIMARY KEY CHECK (octet_length(photo_id) = 32),
+  chat_room_id BYTEA       NOT NULL CHECK (octet_length(chat_room_id) = 32),
+  message_id   BYTEA       NOT NULL CHECK (octet_length(message_id) = 32),
+  anopod_id    BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  photo        BYTEA       STORAGE EXTERNAL NOT NULL CHECK (octet_length(photo) BETWEEN 1630 AND 601629),
+  CONSTRAINT chat_photos_message_id_key UNIQUE (message_id),
+  CONSTRAINT chat_photos_anopod_id_key UNIQUE (anopod_id, created_at, photo_id),
+  CONSTRAINT chat_photos_chat_room_id_key UNIQUE (chat_room_id, photo_id)
+);
+
+COMMENT ON TABLE  chat_photos              IS 'The photos of the chats, one row per photo: a photo that a member sent into a chat, encrypted, with the chat message that it was sent with. Written by /send-chat-photo, in the transaction that writes that message''s row of chat_room_messages, after the picture check. /get-chat-photo hands a photo out by its message''s id, to a pod that is a member of the photo''s chat when it asks. A row is deleted when its sender deletes the message (/delete-message), and with its chat when the timer of the help chats deletes a help chat; no row is ever changed. This server cannot decrypt a photo, but for a photo of an event room, whose key it has. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN chat_photos.photo_id     IS 'The photo''s id: 32 random bytes that the sender''s wallet made. The wallets of the chat''s members work the photo''s key pair out from the room''s key and this id, and it stands in the authenticated data of the photo''s encryption. A second request with an id that the same pod has sent into the same chat writes nothing.';
+COMMENT ON COLUMN chat_photos.chat_room_id IS 'The chat that the photo was sent into: chat_rooms.chat_room_id. /get-chat-photo hands the photo to the pods that are members of that chat when they ask.';
+COMMENT ON COLUMN chat_photos.message_id   IS 'The chat message that the photo was sent with: chat_room_messages.message_id of a row that was written in the same transaction. That message''s text is ciphertext that names no photo, so this column is the only tie between the two. A message has one photo at the most (chat_photos_message_id_key).';
+COMMENT ON COLUMN chat_photos.anopod_id    IS 'The pod that sent the photo: the session that sent /send-chat-photo, never a value of the request. It is the sender of the photo''s message.';
+COMMENT ON COLUMN chat_photos.created_at   IS 'When the photo was written: when the transaction that wrote its row began, by this server''s clock, after the picture check. Set by default, never changed. A pod sends CHAT_PHOTOS_PER_DAY photos in any 24 hours, counted from here.';
+COMMENT ON COLUMN chat_photos.photo        IS 'The photo, encrypted: a JPEG of at most 720 pixels wide and high and at most 600,000 bytes, which is the JPEG that the redraw server drew from the sender''s when the image scanner is on, and the sender''s own when it is off, encrypted by this server to the public key that the sender''s wallet sent with it, as e.public (33) || ML-KEM-1024 ciphertext (1568) || iv (12) || ciphertext || tag (16), which is 1,629 bytes more than the JPEG (src/crypto/anopod-key.js). The authenticated data is the label masterpod/chat-photo/v1 and the photo''s id. Not compressed (STORAGE EXTERNAL): a ciphertext does not get smaller.';

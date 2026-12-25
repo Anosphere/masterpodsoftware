@@ -1,4 +1,5 @@
 import { answer } from '../util/result.js';
+import { getPhoto, sendPhoto } from './chat-photos.service.js';
 import {
   acceptInvite,
   approveJoin,
@@ -95,6 +96,35 @@ export async function listMessagesHandler(req, res) {
 /** POST /send-message */
 export async function sendMessageHandler(req, res) {
   answer(res, await sendMessage(req.anopod, req.body));
+}
+
+/**
+ * POST /send-chat-photo. A form upload brings the photo as bytes, in
+ * req.photo (src/auth/photo-upload.js); a body as JSON brings none, and
+ * is refused for that. One refusal carries two fields beside its reason:
+ * a pod that has sent its photos of 24 hours is told `nextAt`, the moment
+ * at which it can send one more, and `perDay`, the number.
+ */
+export async function sendChatPhotoHandler(req, res) {
+  const result = await sendPhoto(req.anopod, req.body, req.formUpload ? req.photo : null);
+  if (!result.ok && result.nextAt !== undefined) {
+    console.log('failed:', result.reason);
+    res.status(result.status).json({ error: result.reason, nextAt: result.nextAt, perDay: result.perDay });
+    return;
+  }
+  answer(res, result);
+}
+
+/**
+ * POST /get-chat-photo. The answer is no JSON: the photo's id and the
+ * encrypted photo, as bytes, with the word to a browser that it is to
+ * take them as bytes and as nothing else, and to keep no copy. A refusal
+ * is JSON like every other.
+ */
+export async function getChatPhotoHandler(req, res) {
+  const result = await getPhoto(req.anopod, req.body);
+  if (!result.ok) return answer(res, result);
+  res.status(result.status).set({ 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }).type('application/octet-stream').send(result.body.bytes);
 }
 
 /** POST /record-chat-trade */

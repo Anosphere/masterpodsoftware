@@ -74,7 +74,7 @@ export function createApp() {
   app.use(sitePaymentsRouter); // owns the seven routes of paying on a business site, /set-site-pay-account to /list-site-payments
   app.use(anoboxRouter); // owns the eight routes of the anoBox, /list-anobox to /delete-anobox-folder
   app.use(securityRouter); // owns /add-to-security-bucket-one, /add-to-security-bucket-two, /list-security-records
-  app.use(chatRouter); // owns the nineteen chat routes, /create-chat-room to /get-chat-public-keys
+  app.use(chatRouter); // owns the twenty-one chat routes, /create-chat-room to /get-chat-public-keys
   app.use(helpRouter); // owns the seven routes of the help requests, /request-help to /end-help-chat
   app.use(callsRouter); // owns the five routes of the calls: /start-chat-call and /join-chat-call, and /remove-chat-call-person, /mute-chat-call-person and /end-chat-call of the person in charge of a call
   app.use(liveRouter); // owns the four routes of the live streams of the sites, /start-live-stream, /announce-live-stream, /watch-live-stream and /end-live-stream

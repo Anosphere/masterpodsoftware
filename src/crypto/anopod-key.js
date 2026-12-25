@@ -12,7 +12,11 @@ import { createCipheriv, createECDH, createPublicKey, encapsulate, hkdfSync, ran
  * own (anocloudtools.photo_key and photo_key_pq): its photos are encrypted
  * to that one in the same way, and the private half is had by the wallets
  * of the people in the tool. What is said here of a pod's key holds for it
- * too.
+ * too. A photo that a member sends into a chat is encrypted in the same
+ * way to a pair of that one photo's own, whose public half the sender's
+ * wallet sends with the photo: the wallets of the chat's members each
+ * work the pair out from the room's key and the photo's id
+ * (src/chat/chat-photos.service.js).
  *
  * It is the form in which a wallet wraps a chat room's key for a member
  * (wrapRoomKey in web_app src/app/services/crypto.service.ts), with two
@@ -25,7 +29,10 @@ import { createCipheriv, createECDH, createPublicKey, encapsulate, hkdfSync, ran
  * AES-256-GCM. This server only encrypts. It holds no private half of
  * any such key and cannot open what it made. One piece of it can be
  * opened here all the same, with a key that the pod's wallet works out
- * for that piece and hands to this server (handed-key.js).
+ * for that piece and hands to this server (handed-key.js). And a chat
+ * photo's pair is worked out from the room's key: this server has no
+ * room's key but an event room's, so a photo of an event room is the one
+ * thing here whose private half it could work out.
  *
  * How one encryption goes, for a recipient R with the public halves
  * R.p256 (33 bytes compressed, or 65 uncompressed) and R.mlkem (1568
