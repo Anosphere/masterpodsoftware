@@ -8,6 +8,7 @@ import { startAnostoreTimer, stopAnostoreTimer } from './anostore/anostore.timer
 import { startAnotoolsTimer, stopAnotoolsTimer } from './anotools/anotools.timer.js';
 import { createApp } from './app.js';
 import { whetherCallsAreOn } from './calls/calls.livekit.js';
+import { whetherChatPhotosAreChecked } from './chat/chat-photos.service.js';
 import { startCallsTimer, stopCallsTimer } from './calls/calls.timer.js';
 import { env } from './config/env.js';
 import { startDaoClock, stopDaoClock } from './dao/dao-clock.js';
@@ -151,6 +152,10 @@ function whenListening() {
   // converting server's address set they are, and video keepers with
   // keepers on too (src/videos/videos.service.js).
   for (const line of whetherVideosAreOn()) console.log(line);
+  // How many photos an anoPod sends into chats in 24 hours, and whether
+  // each is checked before it is saved: with the image scanner on it is
+  // (src/chat/chat-photos.service.js).
+  console.log(whetherChatPhotosAreChecked());
   // And the timer of the videos (src/videos/videos.timer.js): once now,
   // then every 10 seconds, an upload whose file is whole is carried to
   // its end, the video saved or refused; uploads that stopped are ended

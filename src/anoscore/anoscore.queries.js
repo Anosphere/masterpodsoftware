@@ -16,8 +16,9 @@ import { pool } from '../db/pool.js';
  * followers in src/sites/sites.service.js and
  * src/sites/personal.service.js, a removed post in
  * src/sites/posts.service.js and src/sites/reports.service.js, the room
- * members and the days of chatting in src/chat/chat.service.js, and the
- * marketplace transactions in anoscore.service.js. The head of the
+ * members and the days of chatting in src/chat/chat.service.js, a day of
+ * chatting also in src/chat/chat-photos.service.js, and the marketplace
+ * transactions in anoscore.service.js. The head of the
  * anoScore block in db/schema.sql says why the last statement, and why a
  * run of that file waits for none of them.
  */

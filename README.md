@@ -67,6 +67,8 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | A video in a post of a personal site | as a business site's, up to the six pictures. Then this server encrypts the converted video in pieces, and its still picture, under a key that it makes for that one video and keeps no copy of, to a public key that the owner's wallet sent with the upload and whose private half the wallets of the owner and of the site's followers work out from the site's secret; the encrypted pieces and the encrypted still picture lie in the database | the site's owner and its followers, whose wallets can work the video's key out; and this server while one of them plays the video, as the row on the key tells; the redraw server and the AI server, which get the six pictures and keep nothing |
 | A video in a chat: in a chat with one person, in a group chat or in a public room | the file arrives and is converted as a video keeper's is, and six pictures from the converted video are checked as a post's video's are, in a chat with one person as in a public room. Then this server encrypts the converted video in pieces, and its still picture, under a key that it makes for that one video and keeps no copy of, to a public key that the sender's wallet sent with the upload and whose private half the wallets of the chat's members work out from the room's key; the encrypted pieces and the encrypted still picture lie in the database until the sender deletes the video | the members of the chat, whose wallets can work the video's key out; and this server while one of them plays the video, as the row on the key tells; the redraw server and the AI server, which get the six pictures and keep nothing |
 | Which chat a video was sent into, by which pod and when, how long it is and how many bytes it has | in the clear | the chat's members: the chat, the length and the bytes. Which message names the video only the message says, which this server cannot open, but for a message of an event room, whose key it has |
+| A photo in a chat, in every kind of chat | it arrives in the clear, as bytes: the one drawing of 720 pixels that the wallet sends, a JPEG. The redraw server draws it again and the AI server judges that drawing, in a chat with one person as in a public room; a photo that the check stops is kept nowhere. Then this server encrypts the drawing to a public key that the sender's wallet sent with the photo and whose private half the wallets of the chat's members work out from the room's key and the photo's id; this server cannot, but for a photo of an event room, whose key it has. The encrypted photo lies in the database until its sender deletes its message, or until an ended help chat is deleted. While the image scanner is off, the wallet's own drawing is encrypted as it came, unchecked | the members of the photo's chat at that moment, whose wallets can work the photo's key out; the redraw server and the AI server, which get the drawing and keep nothing |
+| Which chat a photo was sent into, with which message, by which pod and when, and how many bytes it has | in the clear, until the photo is deleted | a member of the photo's chat who asks for the photo of a message is handed the photo's id with it; a pod that has sent its photos of 24 hours is told that number and the moment at which it can send one more; a pod that sends a photo under an id that another photo has is told that the id is taken; nobody else |
 | A search of a pod's keepers: the sentence that was typed | it passes through in the clear and is stored nowhere | Anthropic, with the pod's own tags and the phone's date; the AI server gets the English words, or the sentence as it was typed |
 | An anoTool, a small app of a member's own: its title, icon, page, fields and buttons with their instructions | in the clear | the pod itself; with each question that a button asks a model, Anthropic or OpenAI gets that button's instruction and, of the fields that its answer fills, the names, labels, kinds and choices |
 | A tool's script: the JavaScript that Joy writes for a tool when the parts of its page cannot do what the member asked for | in the clear, as a tool's page; this server never runs it | the tool's own pod; OpenAI, when Joy writes the tool or reads it |
@@ -139,7 +141,7 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | The emails of a pod's security alerts | in the clear | the pod itself; the email company sees each address and the words of each alert |
 | The phones of a pod's security alerts: delivery address, public key and secret | in the clear | nobody: the pod itself is told the hash of the address; a delivery service gets a notification that only the phone can open |
 | The waiting transfers that the validators report | in the clear | the pod that made the account, as an alert |
-| A picture for a public room or for a post, while the image scanner is on | in the clear, for the seconds of the check | the redraw server and the AI server, which keep nothing |
+| A picture for a public room or for a post, and a photo for a chat, while the image scanner is on | in the clear, for the seconds of the check | the redraw server and the AI server, which keep nothing |
 | The lookup id of a person who asks for a challenge to open a recovery case | used for one question and not stored | nobody |
 | The key that a passkey gives, a pod's encryption key, its backup code, its chat private key, any room key but an event room's, any bucket key, a site's secret | never sent to this server; a request that carries the passkey's key is refused | nobody |
 
@@ -183,7 +185,7 @@ How a script works, what it refuses and how it ends is told in the comment at th
 
 ## Who may call what
 
-Every route is a `POST` with a JSON body, except six `GET`s: `GET /` and `GET /health`, the two that each answer a picture, the one that answers a range of a video, and the one that answers a file of a tool of the anoStore. Two of the `POST`s, `/add-keeper` and `/press-anotool-button`, also take a form upload, for a request that carries a photo, and a third, `/add-video-part`, takes nothing else, for one part of a video's file (see "The request envelope"). Each route's row in the part "Routes" names its level.
+Every route is a `POST` with a JSON body, except six `GET`s: `GET /` and `GET /health`, the two that each answer a picture, the one that answers a range of a video, and the one that answers a file of a tool of the anoStore. Two of the `POST`s, `/add-keeper` and `/press-anotool-button`, also take a form upload, for a request that carries a photo; a third, `/send-chat-photo`, takes nothing else, because its request always carries a photo; and a fourth, `/add-video-part`, takes nothing else, for one part of a video's file (see "The request envelope"). One `POST`, `/get-chat-photo`, answers bytes in the place of JSON when it hands out a photo. Each route's row in the part "Routes" names its level.
 
 | Level | Meaning |
 | --- | --- |
@@ -216,7 +218,7 @@ A pod has one live session: the ephemeral P-256 and ML-DSA-87 key pair on its `a
 }
 ```
 
-A request that carries a photo is a form upload (`multipart/form-data`) in the place of the JSON: its first part, `request`, is this envelope as JSON, and its second part, `photo`, the photo's bytes as they are. The envelope's `body` names the photo by `photoBytes`, its number of bytes, and `photoSha256`, the SHA-256 of those bytes as 64 hex characters, so the two signatures cover the photo. `/add-keeper` and `/press-anotool-button` take such a request, and no other route does. `/add-video-part` takes a form upload of the same form for one part of a video's file: its second part is `part`, and the envelope's `body` names it by `partBytes` and `partSha256`. The checks below run when the part `photo` begins, and a photo of a request that fails them is not kept: its bytes are thrown away as they come. The answer comes when the whole request has arrived; a body whose type names no boundary between the parts, which no browser sends, is answered at once (`src/auth/photo-upload.js`, with the package `multer`).
+A request that carries a photo is a form upload (`multipart/form-data`) in the place of the JSON: its first part, `request`, is this envelope as JSON, and its second part, `photo`, the photo's bytes as they are. The envelope's `body` names the photo by `photoBytes`, its number of bytes, and `photoSha256`, the SHA-256 of those bytes as 64 hex characters, so the two signatures cover the photo. `/add-keeper`, `/press-anotool-button` and `/send-chat-photo` take such a request, and no other route does. `/add-video-part` takes a form upload of the same form for one part of a video's file: its second part is `part`, and the envelope's `body` names it by `partBytes` and `partSha256`. The checks below run when the part `photo` begins, and a photo of a request that fails them is not kept: its bytes are thrown away as they come. The answer comes when the whole request has arrived; a body whose type names no boundary between the parts, which no browser sends, is answered at once (`src/auth/photo-upload.js`, with the package `multer`).
 
 Both signatures are over the RFC 8785 canonical bytes of `payload` (`canonicalize` on both ends). `src/auth/require-session.js` checks, in order: the shape, the pod exists, the session has not expired (`EPHEMERAL_KEY_HOURS`), `path` is this route, `timestamp` is within `TIMESTAMP_WINDOW_SECONDS` of the server clock, both signatures verify, and `nonce` is new (`401 replay` otherwise). `body` is the route's own object, an empty object where a route has none. Who is asking always comes from the verified signature, never from the body.
 
@@ -377,9 +379,11 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | `/get-chat-room-picture` | setup | A public room's picture, or an event room's, which is the event's, for any pod at this level. |
 | `/list-messages` | setup | A room's messages after a position, or the newest before one, for its members; edits and deletes are rows among them. |
 | `/send-message` | setup | Stores a message of a member, as ciphertext; refused in a marketplace chat whose listing is closed and in a help chat that has ended. |
+| `/send-chat-photo` | setup | Stores a member's photo with its message: the photo is checked, drawn again and encrypted to a key that the chat's wallets work out; 50 a pod in 24 hours. |
+| `/get-chat-photo` | setup | Hands a member of a photo's chat the photo of one message, as bytes: the photo's id and the encrypted photo. |
 | `/record-chat-trade` | setup | The seller of a marketplace chat records that an escrow trade belongs to this chat, before the trade's transfer is sent. |
 | `/edit-message` | setup | A member gives a message of its own a new text, until 15 minutes after it was sent. |
-| `/delete-message` | setup | A member deletes a message of its own. A video that the message names is deleted by `/delete-video`. |
+| `/delete-message` | setup | A member deletes a message of its own, and with it the photo that the message was sent with. A video that the message names is deleted by `/delete-video`. |
 | `/mark-messages-seen` | setup | Records how far the caller has read in a room. |
 | `/get-chat-public-keys` | setup | The chat public keys of up to 50 pods that have finished their setup. |
 
@@ -679,6 +683,7 @@ The anoStore: tools that approved makers made, each one folder of files that `np
 | `chat_room_invites` | one open invite, carrying the wrapped room key. |
 | `chat_room_join_requests` | one open request to join a room. |
 | `chat_room_messages` | one message as ciphertext, or one edit or delete of one; no row is ever changed, and none removed but with an ended help chat. |
+| `chat_photos` | one photo of a chat, encrypted, with its message, its chat and its sender; removed when its message is deleted, and with an ended help chat. |
 | `chat_room_pictures` | one public room's picture, or one event room's, which is the event's, in the clear. |
 | `chat_room_trades` | one escrow trade of a marketplace chat: the id of the trade's transfer and the chat it belongs to. |
 | `chat_trade_text_cut` | the table's one row: the message position up to which a chat's trade is still found by an id in a message's text. |
@@ -885,6 +890,7 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `ANOSTORE_BLOBS_KEPT` | `10` | How many blobs of one added tool are kept; the oldest goes when a new one is written. |
 | `ANOSTORE_MEGABYTES_PER_PERSON` | `10` | How many megabytes the data store of an added tool holds at the most for each person in the tool. |
 | `HELP_CHAT_KEEP_DAYS` | `30` | For how many days of 24 hours an ended help chat can still be read; then the timer of the help chats deletes it. A whole number from 1 to 89,478,485. |
+| `CHAT_PHOTOS_PER_DAY` | `50` | How many photos one pod sends into chats in any 24 hours; a photo that its sender has deleted is not counted. |
 | `LIVEKIT_URL` | none: video calls are off | The media server's address, `ws://` or `wss://` and a host. With one or two of its three settings set, or another form, this server does not start. |
 | `LIVEKIT_API_KEY` | none | The name of the key with which this server signs its requests to the media server and every access token. |
 | `LIVEKIT_API_SECRET` | none | That key's secret. |
@@ -933,7 +939,7 @@ src/
   anobox/          the anoBox: the posts of the sites that a pod follows, its folders, its mark of what it has seen
   notifications/   the two routes of the notifications, and the write of a notification for every other folder
   security/        the two security buckets
-  chat/            rooms, invites, join requests, messages, a room's picture, and which trade belongs to which marketplace chat
+  chat/            rooms, invites, join requests, messages, a chat's photos, a room's picture, and which trade belongs to which marketplace chat
   help/            the help requests: a member asks the moderators for help; their list, the start, the join and the end of a help chat, and the timer that deletes an ended one
   calls/           video calls in chats: the start and the join of a call, what the person who started a call can do in it, the requests to the media server, the access tokens, and the timer that writes a call's end
   live/            live streams of the sites: going live in two requests, watching, the ends, and what the calls' timer does for a running live stream

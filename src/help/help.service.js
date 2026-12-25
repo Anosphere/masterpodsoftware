@@ -40,10 +40,11 @@ import {
  * moderator and has finished its setup.
  *
  * A help chat is a chat room like any other for its messages, which the
- * chat routes carry (src/chat/chat.service.js). Five of those routes know
- * a help chat: /send-message is refused once the help request is ended,
- * /edit-message, /delete-message and /invite-to-chat-room are refused in
- * it, and /leave-chat-room is refused while the help request is current.
+ * chat routes carry (src/chat/chat.service.js). Six of those routes know
+ * a help chat: /send-message and /send-chat-photo are refused once the
+ * help request is ended, /edit-message, /delete-message and
+ * /invite-to-chat-room are refused in it, and /leave-chat-room is refused
+ * while the help request is current.
  *
  * Each of the four requests here that write answers a repeat with the
  * result of the first. The same signed request is refused a second time
@@ -277,8 +278,8 @@ export async function joinHelpChat(anopod, body) {
  * help request is ended, with who ended it and when, the help invites
  * that nobody used are deleted, and the chat's room gets its next
  * people_seq, by which /list-chat-rooms hands the chat anew to the wallet
- * of every person in it. From then on /send-message is refused in the
- * chat, and the member who asked can ask again.
+ * of every person in it. From then on /send-message and /send-chat-photo
+ * are refused in the chat, and the member who asked can ask again.
  * 200 { helpRequestId, status: 'ended' }.
  *
  * 200 with nothing written for a help request that is ended already: a
@@ -286,8 +287,8 @@ export async function joinHelpChat(anopod, body) {
  * request for the member who asked, and 409 help chat not started for a
  * pending help request, which has no chat.
  *
- * One transaction, with the help request's row locked first: a join and
- * a message wait for it, and it waits for them.
+ * One transaction, with the help request's row locked first: a join, a
+ * message and a photo wait for it, and it waits for them.
  */
 export async function endHelpChat(anopod, body) {
   const helpRequestId = helpRequestIdOf(body);

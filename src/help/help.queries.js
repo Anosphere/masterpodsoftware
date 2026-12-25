@@ -146,11 +146,11 @@ export async function listOpenHelpRequests(callerId, limit) {
  * transaction on `client` ends, as { anopodId, status, startedBy }, the
  * two ids Buffers, or null. `how` is 'update' for a transaction that
  * changes the row, a start or an end, and 'share' for one that needs the
- * row to stay as it is while it writes, a join or a message. It is the
- * first statement of its transaction. So the starts, the joins, the ends
- * and the messages of one help request come one after the other where
- * they have to; two messages, and two joins, do not wait for each other
- * here. A run of db/schema.sql never locks help_requests, so it never
+ * row to stay as it is while it writes, a join, a message or a photo. It
+ * is the first statement of its transaction. So the starts, the joins,
+ * the ends, the messages and the photos of one help request come one
+ * after the other where they have to; two messages, and two joins, do
+ * not wait for each other here. A run of db/schema.sql never locks help_requests, so it never
  * waits for this lock.
  */
 export async function lockHelpRequest(client, helpRequestId, how) {
@@ -343,15 +343,20 @@ export async function takeEndedHelpRequest(client, helpRequestId, days) {
 
 /**
  * Deletes a help chat on `client`: the wrapped keys, the member rows, the
- * messages and the room's own row. Returns true when the room's row was
- * there. The caller has taken lockChatRoomsForWrite before it. The member
- * rows go before the room's row, as they do when a member leaves, so two
- * transactions that take people out of the same chat hold its rows in
- * the same order.
+ * photos that were sent into it, the messages and the room's own row.
+ * Returns true when the room's row was there. The caller has taken
+ * lockChatRoomsForWrite before it. The member rows go before the room's
+ * row, as they do when a member leaves, so two transactions that take
+ * people out of the same chat hold its rows in the same order. The
+ * photos go before the messages that they were sent with. No photo is
+ * written into the chat meanwhile: /send-chat-photo holds the help
+ * request's row as a share while it writes, and the caller holds that
+ * row for an update.
  */
 export async function deleteHelpChat(client, chatRoomId, helpRequestId) {
   await client.query('DELETE FROM chat_hpke WHERE chat_room_id = $1', [chatRoomId]);
   await client.query('DELETE FROM chat_room_members WHERE chat_room_id = $1', [chatRoomId]);
+  await client.query('DELETE FROM chat_photos WHERE chat_room_id = $1', [chatRoomId]);
   await client.query('DELETE FROM chat_room_messages WHERE chat_room_id = $1', [chatRoomId]);
   const { rowCount } = await client.query('DELETE FROM chat_rooms WHERE chat_room_id = $1 AND help_request_id = $2', [
     chatRoomId,
