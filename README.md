@@ -142,6 +142,7 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | The phones of a pod's security alerts: delivery address, public key and secret | in the clear | nobody: the pod itself is told the hash of the address; a delivery service gets a notification that only the phone can open |
 | The waiting transfers that the validators report | in the clear | the pod that made the account, as an alert |
 | A picture for a public room or for a post, and a photo for a chat, while the image scanner is on | in the clear, for the seconds of the check | the redraw server and the AI server, which keep nothing |
+| Which pods were active daily users on the current UTC day and on each of the two days before it: a pod's id and a day, with no time of day | in the clear, in an ordinary table: on all three database servers, in the write-ahead log and in the backups. The timer of the analytics deletes a day's rows from the database in the first hour of the third day after it; the backups hold them for longer | nobody: no row and no pod's id is handed out. The pods of `ANALYTICS_ANOPODS` are answered the three days' numbers |
 | The lookup id of a person who asks for a challenge to open a recovery case | used for one question and not stored | nobody |
 | The key that a passkey gives, a pod's encryption key, its backup code, its chat private key, any room key but an event room's, any bucket key, a site's secret | never sent to this server; a request that carries the passkey's key is refused | nobody |
 
@@ -196,10 +197,11 @@ Every route is a `POST` with a JSON body, except six `GET`s: `GET /` and `GET /h
 | recovery | Signed by a recovery pod's current session keys: the same envelope with the case's id in place of the pod's. |
 | moderator | session, and the pod holds a live appointment as a moderator. The stake is not checked here: the keyholders check it. |
 | attestor | session, and the pod holds a live appointment as an attestor. The stake is not checked here: the validators and the keyholders check it. |
+| analytics | session, and the pod is one of the pods that the analytics page is for: the setting ANALYTICS_ANOPODS names them. |
 
 A row that names two levels asks for both: `setup and moderator` is a pod that has finished its setup and holds a live appointment as a moderator. One row names two levels with "or", because the level of its route hangs on the body: `/search-anopods` asks for `session` when its body says `canVouch`, and for `setup` when it does not.
 
-Failing a level: `400` for an envelope of the wrong shape or a nonce of the wrong length, `401` for anything else wrong with the signature or the session, `403 anopod not vouched`, `403 setup not complete`, `403 not a moderator`, `403 not an attestor`. Other errors are `{ error: '<reason>' }` with `400` for a bad shape or value, `403` for a caller who may not do this, `404` for a thing that does not exist, `409` for a conflict with what is already there, `410` for a thing that can no longer be used (a code that ran out), `413` for a photo of more bytes or more pixels than this server takes, `422` for a picture that the image scanner stopped, `429` for too many in a given time, and `503` for a part of the server that is not set up or cannot reach what it needs.
+Failing a level: `400` for an envelope of the wrong shape or a nonce of the wrong length, `401` for anything else wrong with the signature or the session, `403 anopod not vouched`, `403 setup not complete`, `403 not a moderator`, `403 not an attestor`, `403 not for this anopod`. Other errors are `{ error: '<reason>' }` with `400` for a bad shape or value, `403` for a caller who may not do this, `404` for a thing that does not exist, `409` for a conflict with what is already there, `410` for a thing that can no longer be used (a code that ran out), `413` for a photo of more bytes or more pixels than this server takes, `422` for a picture that the image scanner stopped, `429` for too many in a given time, and `503` for a part of the server that is not set up or cannot reach what it needs.
 
 ### The request envelope
 
@@ -220,7 +222,7 @@ A pod has one live session: the ephemeral P-256 and ML-DSA-87 key pair on its `a
 
 A request that carries a photo is a form upload (`multipart/form-data`) in the place of the JSON: its first part, `request`, is this envelope as JSON, and its second part, `photo`, the photo's bytes as they are. The envelope's `body` names the photo by `photoBytes`, its number of bytes, and `photoSha256`, the SHA-256 of those bytes as 64 hex characters, so the two signatures cover the photo. `/add-keeper`, `/press-anotool-button` and `/send-chat-photo` take such a request, and no other route does. `/add-video-part` takes a form upload of the same form for one part of a video's file: its second part is `part`, and the envelope's `body` names it by `partBytes` and `partSha256`. The checks below run when the part `photo` begins, and a photo of a request that fails them is not kept: its bytes are thrown away as they come. The answer comes when the whole request has arrived; a body whose type names no boundary between the parts, which no browser sends, is answered at once (`src/auth/photo-upload.js`, with the package `multer`).
 
-Both signatures are over the RFC 8785 canonical bytes of `payload` (`canonicalize` on both ends). `src/auth/require-session.js` checks, in order: the shape, the pod exists, the session has not expired (`EPHEMERAL_KEY_HOURS`), `path` is this route, `timestamp` is within `TIMESTAMP_WINDOW_SECONDS` of the server clock, both signatures verify, and `nonce` is new (`401 replay` otherwise). `body` is the route's own object, an empty object where a route has none. Who is asking always comes from the verified signature, never from the body.
+Both signatures are over the RFC 8785 canonical bytes of `payload` (`canonicalize` on both ends). `src/auth/require-session.js` checks, in order: the shape, the pod exists, the session has not expired (`EPHEMERAL_KEY_HOURS`), `path` is this route, `timestamp` is within `TIMESTAMP_WINDOW_SECONDS` of the server clock, both signatures verify, and `nonce` is new (`401 replay` otherwise). `body` is the route's own object, an empty object where a route has none. Who is asking always comes from the verified signature, never from the body. A request that passes these checks makes its pod an active daily user of the current UTC day: the process that answers it writes the pod's row to `active_daily_users`, unless it has already sent that statement for the pod on that day, which it keeps in a list in its own memory (`src/analytics/active-daily-users.js`). The request does not wait for the statement. `/get-active-daily-users` alone makes nobody an active daily user.
 
 Ids are 32 random bytes, hex on the wire, `BYTEA` in the database; the id of a message in the tool maker is 16 bytes, which its wallet makes. Byte strings are hex (base64 accepted) except images and the WebAuthn JSON, which are base64 / base64url as the browser produces them.
 
@@ -246,7 +248,7 @@ One row for each route: its path, its level, one sentence. A route is a `POST` u
 | Route | Level | What it does |
 | --- | --- | --- |
 | `/create-anopod` | none | Makes a pod, a person's or a business's: profile, selfie, first passkey and first session. |
-| `/unlock` | none | Opens a session with one of the pod's passkeys and answers the blobs that the wallet unwraps. |
+| `/unlock` | none | Opens a session with one of the pod's passkeys and answers the blobs that the wallet unwraps. A passkey used at the analytics page is taken for that page's pods alone. |
 | `/check-username` | none | Says whether a username follows the rule and is free. |
 | `/get-anopod-id` | none | The id of the anoPod with a username, with no login: the wallet's page for a lost passkey asks it. |
 | `/get-anopod-session-keys` | none | A pod's current session public keys and when they run out, for the keyholders' check of who is asking. |
@@ -656,6 +658,12 @@ The anoStore: tools that approved makers made, each one folder of files that `np
 | `/keep-alert-phone` | setup | A phone that was set to come off stays. |
 | `/report-waiting-transfers` | none | For the validators: a signed report of transfers that have started to wait; the first report alerts the pod that made the account. |
 
+### analytics/
+
+| Route | Level | What it does |
+| --- | --- | --- |
+| `/get-active-daily-users` | analytics | For the analytics page: how many pods were active daily users on the current UTC day and on each of the two days before it. |
+
 ## Tables
 
 `db/schema.sql` is the whole schema, built from nothing, and `npm run db:setup` applies it. Every table and every column has its comment there (`\d+ <table>` in psql shows it), with the columns, the checks and why. There are no foreign keys: the services keep the references straight.
@@ -667,6 +675,7 @@ The anoStore: tools that approved makers made, each one folder of files that `np
 | `public_selfies` | one pod's selfie, in the clear. |
 | `challenges` | one single-use WebAuthn challenge. |
 | `nonces` | one nonce that was seen on a signed request: a second request with it is a replay. |
+| `active_daily_users` | one pod that was an active daily user on one UTC day: its wallet sent a signed request on that day. It holds no time of day, and the timer of the analytics deletes it. |
 | `vouch_requests` | one open request to a seed to vouch. |
 | `vouches` | one approved vouch; never changed. |
 | `seeds` | one pod that may vouch because a super seed vouched for it. |
@@ -801,16 +810,18 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | --- | --- | --- |
 | `NODE_ENV` | `development` | Read at the start; nothing in this program acts on it. |
 | `PORT` | `3100` | The port that the server listens on. |
-| `WORKERS` | `0` | How many workers answer the requests. `0`, or not set: one process does everything. A number: a primary process starts that many workers and runs the nine timers itself. |
+| `WORKERS` | `0` | How many workers answer the requests. `0`, or not set: one process does everything. A number: a primary process starts that many workers and runs the ten timers itself. |
 | `PGHOST` | `127.0.0.1` | The host of PostgreSQL. |
 | `PGPORT` | `5432` | The port of PostgreSQL. |
 | `PGDATABASE` | none: required | The name of the database. |
 | `PGUSER` | none: required | The role that the server connects as. |
 | `PGPASSWORD` | none: required | That role's password. |
-| `WEB_ORIGIN` | `http://localhost:4200` | The wallet's addresses, with commas between: who may call from a browser, and where a passkey may be used. |
+| `WEB_ORIGIN` | `http://localhost:4200` | The wallet's addresses, with commas between: who may call from a browser, and where a passkey may be used. The analytics page has `ANALYTICS_ORIGIN`. |
 | `RECOVERY_POD_URL_BASE` | `http://localhost:3100` | This server's address as the keyholders reach it; the banker packet's address is built from it. |
 | `RP_ID` | `localhost` | The name that the passkeys of a personal anoPod are tied to. |
 | `BUSINESS_RP_ID` | the value of `RP_ID` | The name that the passkeys of a business pod are tied to, such as `business.wallet.anocloud.com`. |
+| `ANALYTICS_ORIGIN` | none: no analytics page | The analytics page's origin: `/unlock` alone takes a passkey used there. Never one of `WEB_ORIGIN`. Set with the next row, or neither. |
+| `ANALYTICS_ANOPODS` | none | The ids of the pods that the analytics page is for, 64 hex characters each, with commas between: they alone log in at that page and are answered its numbers. |
 | `EPHEMERAL_KEY_HOURS` | `12` | How long a session's keys are taken. |
 | `CHALLENGE_SECONDS` | `120` | How long a challenge may be used. |
 | `ADD_PASSKEY_CHALLENGE_SECONDS` | `600` | How long a challenge for adding a passkey may be used. |
@@ -920,7 +931,7 @@ inserts the `appointments` row with `appointed_by = 'operator'`, or ends the pod
 
 ```
 src/
-  server.js        starts the server, its workers when the setting WORKERS names a number, and its nine timers, and shuts down cleanly
+  server.js        starts the server, its workers when the setting WORKERS names a number, and its ten timers, and shuts down cleanly
   app.js           builds the Express app, sets the largest body and mounts the routers
   config/          the settings, read and checked once at the start
   db/              the shared connection pool, and the helper for a transaction
@@ -960,6 +971,7 @@ src/
   break-glass/     the break-glass moves of a recovery, and the attestors' sign-offs on them
   dao/             DAO voting: proposals, supports and votes, the read of the stakes from a validator, the DAO clock
   alerts/          the security alerts: a pod's emails and phones, the validators' reports, the words of an alert, and the alert sender, which also sends the phones' notifications of the events
+  analytics/       the analytics: the active daily users, counted with a list in each process's memory, the request for their numbers, and the timer that deletes the rows of older days
   appointments/    who holds a live appointment; the two scripts alone write it
 db/
   schema.sql       the whole schema, built from nothing
@@ -973,7 +985,7 @@ docs/              old papers, frozen: see the last part
 
 Each feature folder has its router (the paths and their levels), its handlers (HTTP in and out only), its service (the checks, in order, which answer `ok(status, body)` or `refuse(status, reason)`) and its queries (the SQL). Every write of more than one row is one transaction through `src/db/transaction.js`.
 
-Nine timers run in the process, each once at the start. Six then run every minute: the DAO clock (`src/dao/dao-clock.js`), the alert sender (`src/alerts/alert-sender.js`), the payment clock (`src/site-payments/payment-clock.js`), the timer of the anoTools (`src/anotools/anotools.timer.js`), the timer of the anoStore (`src/anostore/anostore.timer.js`) and the timer of the help chats (`src/help/help.timer.js`). The seventh, the timer of the calls (`src/calls/calls.timer.js`), runs every 15 seconds, and only while the three settings of the media server are set; the same run looks after the live streams of the sites (`src/live/live.timer.js`). The eighth, the timer of the videos (`src/videos/videos.timer.js`), runs every 10 seconds, and only while videos are on. The ninth, the timer of the anoScore (`src/anoscore/anoscore.timer.js`), runs every hour. With the setting `WORKERS` they run in the primary process alone; a worker runs none of them, and still sends at once a security alert that a request of its own raised. Three files call the validators: `src/dao/validators.client.js` for the DAO stakes, `src/license/fund-payments.client.js` for what an account paid into the fund, and `src/site-payments/confirm.client.js` for whether a transfer is written, which the payments on a site and the anoScore ask.
+Ten timers run in the process, each once at the start. Six then run every minute: the DAO clock (`src/dao/dao-clock.js`), the alert sender (`src/alerts/alert-sender.js`), the payment clock (`src/site-payments/payment-clock.js`), the timer of the anoTools (`src/anotools/anotools.timer.js`), the timer of the anoStore (`src/anostore/anostore.timer.js`) and the timer of the help chats (`src/help/help.timer.js`). The seventh, the timer of the calls (`src/calls/calls.timer.js`), runs every 15 seconds, and only while the three settings of the media server are set; the same run looks after the live streams of the sites (`src/live/live.timer.js`). The eighth, the timer of the videos (`src/videos/videos.timer.js`), runs every 10 seconds, and only while videos are on. The ninth, the timer of the anoScore (`src/anoscore/anoscore.timer.js`), and the tenth, the timer of the analytics (`src/analytics/analytics.timer.js`), run every hour. With the setting `WORKERS` they run in the primary process alone; a worker runs none of them, and still sends at once a security alert that a request of its own raised. Three files call the validators: `src/dao/validators.client.js` for the DAO stakes, `src/license/fund-payments.client.js` for what an account paid into the fund, and `src/site-payments/confirm.client.js` for whether a transfer is written, which the payments on a site and the anoScore ask.
 
 ## Not built, by decision
 

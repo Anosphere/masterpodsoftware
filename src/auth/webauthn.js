@@ -10,6 +10,9 @@ import { isObject } from '../util/is-object.js';
  * kind (rpIdOf below) and the WEB_ORIGIN list from the environment, and
  * user verification. The library throws on every failure,
  * so each wrapper turns that into { ok: false, reason } for the log.
+ * One caller of verifyAuthentication, /unlock, hands it one origin more
+ * than WEB_ORIGIN has, the analytics page's, and reads from its answer at
+ * which origin the assertion was made.
  * Since 2026-11-20 one caller, /check-signing-passkey (spec section 22),
  * hands verifyAuthentication a challenge this server did not issue: its
  * caller's own.
@@ -63,14 +66,18 @@ export async function verifyRegistration(passkeyJson, challenge, business) {
  * as 0, and the library only compares counters when one of them is above
  * 0, so a synced passkey reporting 0 and a hardware key counting up both
  * pass. `business` is the kind of the pod the passkey belongs to, true for
- * a business pod. Returns { ok: true } or { ok: false, reason }.
+ * a business pod. `alsoOrigin`, when it is not null, is one origin that
+ * is accepted beside those of WEB_ORIGIN. Returns { ok: true, origin } or
+ * { ok: false, reason }: `origin` is the origin of the page at which the
+ * passkey was used, as the browser wrote it into the assertion, and it
+ * is one of the origins that were accepted.
  */
-export async function verifyAuthentication(assertionJson, challenge, credentialId, publicKey, business) {
+export async function verifyAuthentication(assertionJson, challenge, credentialId, publicKey, business, alsoOrigin = null) {
   try {
     const result = await verifyAuthenticationResponse({
       response: assertionJson,
       expectedChallenge: challenge.toString('base64url'),
-      expectedOrigin: env.webOrigins,
+      expectedOrigin: alsoOrigin === null ? env.webOrigins : [...env.webOrigins, alsoOrigin],
       expectedRPID: rpIdOf(business),
       requireUserVerification: true,
       credential: {
@@ -79,7 +86,7 @@ export async function verifyAuthentication(assertionJson, challenge, credentialI
         counter: 0,
       },
     });
-    return result.verified ? { ok: true } : { ok: false, reason: 'assertion not verified' };
+    return result.verified ? { ok: true, origin: result.authenticationInfo.origin } : { ok: false, reason: 'assertion not verified' };
   } catch (err) {
     return { ok: false, reason: err.message };
   }

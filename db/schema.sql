@@ -6167,3 +6167,63 @@ COMMENT ON COLUMN chat_photos.message_id   IS 'The chat message that the photo w
 COMMENT ON COLUMN chat_photos.anopod_id    IS 'The pod that sent the photo: the session that sent /send-chat-photo, never a value of the request. It is the sender of the photo''s message.';
 COMMENT ON COLUMN chat_photos.created_at   IS 'When the photo was written: when the transaction that wrote its row began, by this server''s clock, after the picture check. Set by default, never changed. A pod sends CHAT_PHOTOS_PER_DAY photos in any 24 hours, counted from here.';
 COMMENT ON COLUMN chat_photos.photo        IS 'The photo, encrypted: a JPEG of at most 720 pixels wide and high and at most 600,000 bytes, which is the JPEG that the redraw server drew from the sender''s when the image scanner is on, and the sender''s own when it is off, encrypted by this server to the public key that the sender''s wallet sent with it, as e.public (33) || ML-KEM-1024 ciphertext (1568) || iv (12) || ciphertext || tag (16), which is 1,629 bytes more than the JPEG (src/crypto/anopod-key.js). The authenticated data is the label masterpod/chat-photo/v1 and the photo''s id. Not compressed (STORAGE EXTERNAL): a ciphertext does not get smaller.';
+
+-- ---------------------------------------------------------------------------
+-- The block of the active daily users: which anoPods were active daily
+-- users on which day, in one new table. The design is in
+-- forclaude/analytics-page-plan-1.md.
+--
+-- A day is a UTC day, from 00:00:00 to 23:59:59 UTC, by the clock of the
+-- machine that this server's program runs on. An anoPod is an active daily
+-- user of a day when its wallet sent this server at least one signed
+-- request on that day: a request that passed the eight checks of
+-- src/auth/require-session.js. One signed request is left out, the
+-- analytics page's own request for the numbers, /get-active-daily-users,
+-- so that looking at the numbers makes nobody an active daily user. A
+-- request of a recovery pod passes other checks and counts nobody.
+--
+-- A row says that one thing about one pod and one day. Each process of
+-- this server that answers requests writes it at the first signed request
+-- that it sees of a pod on a day (src/analytics/active-daily-users.js),
+-- with ON CONFLICT DO NOTHING, so the first of them writes the row and
+-- the others find it there. The request does not wait for that statement.
+--
+-- /get-active-daily-users answers three numbers to the pods that the
+-- setting ANALYTICS_ANOPODS names: how many rows the current day and
+-- each of the two days before it have. It hands out no row and no pod's
+-- id. The timer of the analytics (src/analytics/analytics.timer.js)
+-- deletes, once an hour, the rows of every day before those three. No
+-- row is ever changed.
+--
+-- What the table does not have, and why. No created_at, which most
+-- tables of this file have, and no updated_at: created_at would be the
+-- time of day of a pod's first signed request of a day, and a row says
+-- no more than the day. No count of requests, no page and no
+-- address. No index by a statement of its own and no trigger: each of
+-- those would make this file lock the table against writers at every
+-- update. The index is made with the table, by its primary key: the day
+-- and the pod, which is also what makes a pod count once for a day.
+--
+-- The locks. A run of this file never locks the table against a reader
+-- or a writer: it makes it once and writes the comments, which lets
+-- writers through. Every statement on this table is a statement of its
+-- own that names this table alone, in no transaction with another.
+--
+-- The code of before this block does not read the table, so it runs on a
+-- database that has the block. The code of this block writes to the
+-- table at the first signed request of each pod on a day, so the block
+-- goes onto a database before that code runs: without the table every
+-- signed request is still answered as before, and each one leaves a line
+-- in the log and closes one database connection of the process that
+-- answered it. Stand-alone: no foreign keys. Idempotent: IF NOT EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS active_daily_users (
+  day       DATE  NOT NULL,
+  anopod_id BYTEA NOT NULL CHECK (octet_length(anopod_id) = 32),
+  PRIMARY KEY (day, anopod_id)
+);
+
+COMMENT ON TABLE  active_daily_users           IS 'The active daily users, one row per day (UTC) and pod: the pod''s wallet sent this server at least one signed request on that day. Holds no time of day, no number of requests, no page and no address. Written by every process that answers requests, at the first signed request that it sees of a pod on a day, with ON CONFLICT DO NOTHING (src/analytics/active-daily-users.js); the analytics page''s own request, /get-active-daily-users, writes none. That request answers the number of rows of the current day and of each of the two days before it to the pods of ANALYTICS_ANOPODS. In the clear; no row and no pod''s id is handed to anybody. The timer of the analytics deletes the rows of every day before those three; no row is ever changed. It has no created_at, no updated_at, no index by a statement of its own and no trigger (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN active_daily_users.day       IS 'The day, in UTC, by the clock of the machine that this server''s program runs on.';
+COMMENT ON COLUMN active_daily_users.anopod_id IS 'The pod whose session keys signed a request on that day: the pod that the session check found, never a value of the request''s body.';

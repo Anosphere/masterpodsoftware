@@ -553,6 +553,44 @@ function readAnoshare() {
   });
 }
 
+/**
+ * The two settings of the analytics page (src/analytics/, and /unlock in
+ * src/anopods/anopods.service.js). ANALYTICS_ORIGIN is the origin of the
+ * analytics page as a browser writes an origin: http:// or https://, a
+ * host in small letters and maybe a port, with no path and no slash at
+ * its end, and without the port that belongs to the scheme. The library
+ * holds a passkey's origin against it letter for letter.
+ * ANALYTICS_ANOPODS names the anoPods that the page is for, by their
+ * ids, 64 hex characters each, with commas between. The two go
+ * together: with both lines a login is taken from that origin for those
+ * pods, and they are answered the numbers; with neither, no login is
+ * taken from such a page and nobody is answered the numbers; one line
+ * without the other stops the boot. The active daily users are counted
+ * either way. An error of this function names the variable and never
+ * its value.
+ */
+function readAnalytics() {
+  const origin = optionalText('ANALYTICS_ORIGIN');
+  const ids = optionalList('ANALYTICS_ANOPODS', null);
+  if ((origin === null) !== (ids === null)) {
+    throw new Error('ANALYTICS_ORIGIN and ANALYTICS_ANOPODS go together: set both or neither');
+  }
+  if (origin === null) return Object.freeze({ origin: null, anopods: new Set() });
+  let written = null;
+  try {
+    written = new URL(origin).origin;
+  } catch {
+    // No address at all: the check below refuses it.
+  }
+  if (!/^https?:\/\//.test(origin) || written !== origin) {
+    throw new Error('ANALYTICS_ORIGIN must be an origin as a browser writes it: http:// or https://, a host in small letters and maybe a port, with no path');
+  }
+  if (!ids.every((id) => /^[0-9a-fA-F]{64}$/.test(id))) {
+    throw new Error('ANALYTICS_ANOPODS must be ids of 64 hex characters each, with commas between');
+  }
+  return Object.freeze({ origin, anopods: new Set(ids.map((id) => id.toLowerCase())) });
+}
+
 export const env = Object.freeze({
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT) || 3100,
@@ -562,7 +600,7 @@ export const env = Object.freeze({
   // the process that is started is the primary process, which answers no
   // request itself. It starts that many workers with Node.js's cluster
   // module, hands them the connections that come in on PORT, and runs the
-  // nine timers. A worker has the settings of the primary process. Every
+  // ten timers. A worker has the settings of the primary process. Every
   // one of those processes has a pool of its own (src/db/pool.js), so a
   // server holds up to ten database connections for each of them.
   workers: optionalCount('WORKERS', 0),
@@ -581,7 +619,8 @@ export const env = Object.freeze({
   // production the wallet's four addresses, the business address among
   // them since spec section 39): the CORS allow-list (src/app.js) and
   // the origins WebAuthn registrations and assertions may come from
-  // (src/auth/webauthn.js).
+  // (src/auth/webauthn.js). The analytics page's origin is not one of
+  // them: it has a setting of its own, below.
   webOrigins: optionalList('WEB_ORIGIN', Object.freeze(['http://localhost:4200'])),
 
   // This server as the keyholders reach it. The banker packet's URL,
@@ -597,6 +636,13 @@ export const env = Object.freeze({
   // section 39): the name of the wallet's business address. Not set, it is
   // RP_ID, as on a development machine, where both are localhost.
   businessRpId: optionalText('BUSINESS_RP_ID') ?? process.env.RP_ID ?? 'localhost',
+
+  // The analytics page (src/analytics/): `origin` is its origin, or null,
+  // and `anopods` the ids, as lowercase hex, of the pods that it is for.
+  // /unlock alone takes a passkey that was used at that origin, and only
+  // for those pods; every other route that checks a passkey refuses it,
+  // as it refuses every origin that WEB_ORIGIN does not name.
+  analytics: readAnalytics(),
 
   // How long a session's ephemeral keys verify after /create-anopod or
   // /unlock registered them.
@@ -776,3 +822,9 @@ export const env = Object.freeze({
   // and has LiveKit create a live stream's room for 50 people more.
   live: Object.freeze({ maxViewers: optionalInteger('LIVE_MAX_VIEWERS', 500) }),
 });
+
+// WEB_ORIGIN is the list for every route that checks a passkey. With the
+// analytics page's origin in it, an anoPod could be made at that page.
+if (env.analytics.origin !== null && env.webOrigins.includes(env.analytics.origin)) {
+  throw new Error('ANALYTICS_ORIGIN must not be one of the addresses of WEB_ORIGIN');
+}
