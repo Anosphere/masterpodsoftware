@@ -1,3 +1,4 @@
+import { ACTIVE_DAILY_USERS_PATH, countActive } from '../analytics/active-daily-users.js';
 import { findById } from '../anopods/anopods.queries.js';
 import { env } from '../config/env.js';
 import { decodeBytes } from '../crypto/bytes.js';
@@ -23,6 +24,11 @@ const nonceLength = (n) => n >= 16 && n <= 32;
  * request whose body is JSON is checked by requireSession below. A form
  * upload is checked when its file's part begins, before a byte of the
  * file is kept (src/auth/photo-upload.js).
+ *
+ * A request that has passed all eight makes its pod an active daily user
+ * of the current UTC day (src/analytics/active-daily-users.js), but for
+ * the analytics page's own request for the numbers. The request does not
+ * wait for that, and a failure of it does not fail the request.
  */
 export async function checkSession(signed, path) {
   // 1. Shape.
@@ -60,6 +66,10 @@ export async function checkSession(signed, path) {
   if (nonce === null) return { refusal: refuse(400, 'invalid nonce') };
   const expiresAt = new Date(Date.now() + 2 * env.timestampWindowSeconds * 1000);
   if (!(await insertNonce(anopodId, nonce, expiresAt))) return { refusal: refuse(401, 'replay') };
+
+  // The pod is an active daily user of this UTC day. Looking at the
+  // numbers makes nobody one.
+  if (path !== ACTIVE_DAILY_USERS_PATH) countActive(anopodId);
 
   // 8. The caller, and the route's object.
   return { anopod, body: payload.body };

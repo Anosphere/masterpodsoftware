@@ -1,5 +1,7 @@
 import cluster from 'node:cluster';
 import { startAlertSender, stopAlertSender } from './alerts/alert-sender.js';
+import { whetherAnalyticsIsOn } from './analytics/analytics.service.js';
+import { startAnalyticsTimer, stopAnalyticsTimer } from './analytics/analytics.timer.js';
 import { whetherToolMakerIsOn } from './anotools/anotools.maker.js';
 import { whetherModelsAreOn } from './anotools/anotools.models.js';
 import { whetherPhotosAreOn } from './anotools/anotools.photos.js';
@@ -28,19 +30,22 @@ import { startVideosTimer, stopVideosTimer } from './videos/videos.timer.js';
  * (src/config/env.js) and Node.js's cluster module.
  *
  * WORKERS not set, or 0: one process does everything. It answers the
- * requests and runs the nine timers.
+ * requests and runs the ten timers.
  *
  * WORKERS a number: the process that is started is the primary process. It
  * answers no request. It starts that many workers, each a process of this
  * same file with the settings that the primary process read at its own
  * start, and the cluster module has it hold the port and hand each
  * connection that comes in to a worker, each worker in its turn. It runs
- * the nine timers. When a worker has ended, it starts a new one
+ * the ten timers. When a worker has ended, it starts a new one
  * WORKER_AGAIN_MS later.
  *
  * A worker answers requests and runs no timer. A security alert that one
  * of its own requests raised is still sent by that worker at once
- * (kickAlertSender, src/alerts/alert-sender.js).
+ * (kickAlertSender, src/alerts/alert-sender.js). And each process that
+ * answers requests keeps a list of its own in its memory, of the pods
+ * that it has counted as active daily users of the current UTC day
+ * (src/analytics/active-daily-users.js).
  */
 const isPrimary = env.workers > 0 && cluster.isPrimary;
 const isWorker = cluster.isWorker;
@@ -166,6 +171,13 @@ function whenListening() {
   // now, then every hour, every pod's anoScore and level are worked out
   // again from the points that are older than 48 hours.
   startAnoscoreTimer();
+  // The analytics page's address and how many pods it is for, or that
+  // its two settings are not set (src/analytics/analytics.service.js).
+  console.log(whetherAnalyticsIsOn());
+  // And the timer of the analytics (src/analytics/analytics.timer.js):
+  // once now, then every hour, the rows of active_daily_users are deleted
+  // whose day lies before the two days that precede the current UTC day.
+  startAnalyticsTimer();
 }
 
 /** Starts one worker. */
@@ -240,6 +252,7 @@ async function shutdown(signal) {
   stopCallsTimer();
   stopVideosTimer();
   stopAnoscoreTimer();
+  stopAnalyticsTimer();
   // One line for a shutdown, from the process that was started first.
   if (!isWorker) console.log(`\n${signal} received, shutting down...`);
 

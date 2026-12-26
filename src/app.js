@@ -1,6 +1,7 @@
 import cors from 'cors';
 import express from 'express';
 import { alertsRouter } from './alerts/alerts.router.js';
+import { analyticsRouter } from './analytics/analytics.router.js';
 import { anoboxRouter } from './anobox/anobox.router.js';
 import { anopodsRouter } from './anopods/anopods.router.js';
 import { anosAccountsRouter } from './anos-accounts/anos-accounts.router.js';
@@ -94,6 +95,7 @@ export function createApp() {
   app.use(attestingRouter); // owns the fourteen attestor routes, /list-attestors to /dismiss-attestor-case, and the person's /list-my-cases, /get-my-case, /share-lookup-id, /add-dispute-evidence
   app.use(breakGlassRouter); // owns the nine break-glass routes: the person's /file-break-glass-moves and /list-my-break-glass-moves, and the attestors' /list-break-glass-cases to /dismiss-break-glass-case
   app.use(daoRouter); // owns the six DAO voting routes, /create-dao-proposal to /list-dao-votes
+  app.use(analyticsRouter); // owns /get-active-daily-users
 
   // Order matters: these must come after every router.
   app.use(notFound);

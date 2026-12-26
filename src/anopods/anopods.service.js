@@ -8,6 +8,7 @@ import { find as findChallenge, take as takeChallenge } from '../auth/challenges
 import { insertBusinessPod } from '../business/business-pods.queries.js';
 import { businessFactsOf, businessStatusOf, hasBusinessShape } from '../business/business.service.js';
 import { statusOfLive } from '../live/live.service.js';
+import { NOT_FOR_THIS_ANOPOD, isAnalyticsAnopod } from '../auth/require-analytics.js';
 import { hasSignatureShape, verifySignatures } from '../auth/signed-request.js';
 import {
   decodeBase64Url,
@@ -260,6 +261,12 @@ export async function createAnopod(body) {
  * blob1 and its wrappedKeyBlobKey, which is null for the main passkey; from
  * a payload whose addedPasskeys is not true it is refused with 409 reload
  * the wallet.
+ *
+ * This route alone also takes a passkey that was used at the analytics
+ * page (ANALYTICS_ORIGIN), and only for a pod of ANALYTICS_ANOPODS. Any
+ * other pod that logs in there is answered 403 not for this anopod, and
+ * nothing is written: its session keys stay as they are, so its wallet
+ * stays logged in, and the challenge is not consumed.
  */
 export async function unlock(body) {
   // 1. Shape.
@@ -308,10 +315,16 @@ export async function unlock(body) {
   // 6. The assertion, against the stored passkey: the added row's for an
   //    added passkey, the anopods row's for the main one.
   const passkey = added ?? anopod;
-  const verified = await verifyAuthentication(assertion, challenge, passkey.passKeyCredentialId, passkey.passKeyPublicKey, anopod.business);
+  const verified = await verifyAuthentication(assertion, challenge, passkey.passKeyCredentialId, passkey.passKeyPublicKey, anopod.business, env.analytics.origin);
   if (!verified.ok) {
     console.log('passkey verification failed:', verified.reason);
     return refuse(401, 'passkey verification failed');
+  }
+
+  // The analytics page: a login that was made at its origin is for the
+  // pods of ANALYTICS_ANOPODS alone.
+  if (env.analytics.origin !== null && verified.origin === env.analytics.origin && !isAnalyticsAnopod(anopod.anopodId)) {
+    return refuse(403, NOT_FOR_THIS_ANOPOD);
   }
 
   // The writes.
