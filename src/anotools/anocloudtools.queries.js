@@ -141,10 +141,20 @@ export const ASKS = `t.script <> '' AS has_script,
                        OR (b.settings->>'who' = 'everybody'
                            AND (b.skill = 'make_layout' OR (b.skill = 'find_entries' AND (t.html ~* 'name\\s*=\\s*"sentence"' OR t.script ~ '\\msentence\\M')))))) AS asks_ai`;
 
+/**
+ * A tool's title, in a statement in which `t` is the tool's row. For a
+ * tool that was added from the anoStore it is the title of the tool of
+ * the anoStore as it is now (anostore_tools.title), and not the copy that
+ * the added tool's own row got when it was added: an update of a tool of
+ * the anoStore can change its title, and every added tool then shows the
+ * updated one. For every other tool it is the row's own title.
+ */
+export const TITLE = `COALESCE((SELECT s.title FROM anostore_tools s WHERE s.store_tool_id = t.shop_tool_id), t.title) AS title`;
+
 /** The open invitations to a pod, the oldest first: each { toolId, title, icon, colour, owner, invitedAt, script, ai, store }, with the owner's profile, with whether the tool has a script and whether a button of it asks an AI company, which the wallet says before the person accepts, and with `store`: null, or { folder } for a tool that was added from the anoStore. */
 export async function listInvitesTo(anopodId, db = pool) {
   const { rows } = await db.query(
-    `SELECT t.tool_id, t.title, t.icon, t.colour, i.invited_at, ${ASKS}, ${PROFILE_COLUMNS},
+    `SELECT t.tool_id, ${TITLE}, t.icon, t.colour, i.invited_at, ${ASKS}, ${PROFILE_COLUMNS},
             (SELECT s.folder FROM anostore_tools s WHERE s.store_tool_id = t.shop_tool_id) AS store_folder
        FROM anocloudtool_invites i
        JOIN anotools t ON t.tool_id = i.tool_id AND t.deleted_at IS NULL

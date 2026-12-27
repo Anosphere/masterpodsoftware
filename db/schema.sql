@@ -3489,7 +3489,7 @@ COMMENT ON COLUMN anotools.keeps        IS 'How long the tool keeps what it save
 COMMENT ON COLUMN anotools.full_photo   IS 'Whether the tool keeps each photo at full size too. A save that carries a photo takes three sizes for a tool that has this set, the small picture, the 720-pixel picture and the full photo at 4,096 pixels at the most, and the first two alone for any other tool. Handed out with the tool.';
 COMMENT ON COLUMN anotools.created_at   IS 'When the row was written, by this server''s clock. Set by default, never changed. A pod''s tools are handed out in this order, the oldest first.';
 COMMENT ON COLUMN anotools.deleted_at   IS 'When the tool''s owner deleted the tool; null for a tool that stands. Nothing writes it: /delete-anotool deletes a tool''s row at once and sets no moment. A tool that has it set is handed out by no route, and no button of it can be pressed.';
-COMMENT ON COLUMN anotools.shop_tool_id IS 'The tool of the anoStore that this tool was added from, by that tool''s id (anostore_tools.store_tool_id); null for every other tool. Written by /add-anostore-tool, when a member adds a tool of the anoStore, and never changed. A tool that has it set is an added tool: its page is the files of the tool of the anoStore, and its own row holds a page of one space, no fields, no button and no script, an icon and a colour that the wallet shows only where the tool''s own picture does not load, and the title of the tool of the anoStore. What it saves is its data store (the block of the anoStore). The tool maker changes no such tool. The column''s name is from the anoStore''s earlier name, the anoShop.';
+COMMENT ON COLUMN anotools.shop_tool_id IS 'The tool of the anoStore that this tool was added from, by that tool''s id (anostore_tools.store_tool_id); null for every other tool. Written by /add-anostore-tool, when a member adds a tool of the anoStore, and never changed. A tool that has it set is an added tool: its page is the files of the tool of the anoStore, and its own row holds a page of one space, no fields, no button and no script, an icon and a colour that the wallet shows only where the tool''s own picture does not load, and the title that the tool of the anoStore had when it was added. The requests that name an added tool read the title of the tool of the anoStore itself, which an update can change (TITLE in src/anotools/anocloudtools.queries.js). What it saves is its data store (the block of the anoStore). The tool maker changes no such tool. The column''s name is from the anoStore''s earlier name, the anoShop.';
 
 CREATE TABLE IF NOT EXISTS anotool_buttons (
   tool_id  BYTEA    NOT NULL CHECK (octet_length(tool_id) = 32),
@@ -5135,8 +5135,10 @@ COMMENT ON COLUMN video_plays.used_at    IS 'When the play was last used, by thi
 -- a masterpod server: one row of anostore_tools, one row of
 -- anostore_files for each file, and the file's bytes as rows of
 -- anostore_file_pieces, 1,048,576 bytes each, all in one transaction. No
--- route writes these three tables, and nothing changes or deletes a row
--- of them: no tool of the anoStore is replaced, updated or deleted.
+-- route writes these three tables. The same script updates a tool that
+-- was put up, in one transaction too: it changes the tool's row, and
+-- writes and deletes rows of the tool's files (the block of the
+-- anoStore's updates, further down). No tool of the anoStore is deleted.
 -- GET /anostore-file hands a file out to anybody who asks, with no
 -- login, as a sticker's picture is handed out: a tool's files are the
 -- same for everybody. Everything in the three tables is in the clear.
@@ -5234,16 +5236,16 @@ CREATE TABLE IF NOT EXISTS anostore_tools (
   added_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-COMMENT ON TABLE  anostore_tools               IS 'The tools of the anoStore, one row per tool: one folder of files that an approved maker made outside the wallet, which a member adds to their anoPod. Written by scripts/anostore.js alone, which a person runs by hand on a masterpod server, with the tool''s files, in one transaction. No route writes it, and no row is ever changed or deleted: no tool of the anoStore is replaced, updated or deleted. Everything in it is in the clear. /list-anostore and /get-anostore-tool hand it to every personal anoPod that has finished its setup; a business pod is handed nothing of the anoStore. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anostore_tools               IS 'The tools of the anoStore, one row per tool: one folder of files that an approved maker made outside the wallet, which a member adds to their anoPod. Written by scripts/anostore.js alone, which a person runs by hand on a masterpod server: its write run writes a tool''s row with the tool''s files, in one transaction, and its update run changes the row of a tool that was put up, with its files, in one transaction (the block of the anoStore''s updates). No route writes it, and no row is ever deleted: no tool of the anoStore is deleted. Everything in it is in the clear. /list-anostore and /get-anostore-tool hand it to every personal anoPod that has finished its setup; a business pod is handed nothing of the anoStore. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anostore_tools.store_tool_id IS 'The tool''s id: 32 random bytes that the script makes. An added tool names it in anotools.shop_tool_id.';
-COMMENT ON COLUMN anostore_tools.folder        IS 'The name of the tool''s folder, as it was on the computer of whoever added it: 1 to 40 small letters, digits and hyphens, with a letter or a digit first. It stands in the address of each of the tool''s files, /anostore/<folder>/<path> under the wallet''s address, and no two tools have one name: the script refuses a folder whose name is taken.';
-COMMENT ON COLUMN anostore_tools.title         IS 'The tool''s title, 1 to 40 characters: the first line of the folder''s about.md, after "Title: ". An added tool''s row of anotools gets it as its own title.';
-COMMENT ON COLUMN anostore_tools.sentence      IS 'One sentence about the tool, 1 to 120 characters: the second line of about.md, after "One sentence: ". The page "anoStore" shows it under the title.';
-COMMENT ON COLUMN anostore_tools.cloud_enabled IS 'Whether the tool''s maker made it for several people too: the third line of about.md, "Cloud enabled: yes" or "Cloud enabled: no". Only a tool that has this set can be added as an anoCloudTool (/add-anostore-tool).';
-COMMENT ON COLUMN anostore_tools.about         IS 'The text of the folder''s about.md, whole, with its first three lines, at most 20,000 bytes: what the tool''s maker wrote about it. The wallet shows it as plain text on the tool''s page in the anoStore. This server hands it out and does not read it.';
-COMMENT ON COLUMN anostore_tools.files         IS 'How many files the folder had.';
-COMMENT ON COLUMN anostore_tools.bytes         IS 'How many bytes the folder''s files had together. No limit.';
-COMMENT ON COLUMN anostore_tools.added_at      IS 'When the script wrote the tool, by this server''s clock. The page "anoStore" lists the tools by it, the newest first.';
+COMMENT ON COLUMN anostore_tools.folder        IS 'The name of the tool''s folder, as it was on the computer of whoever added it: 1 to 40 small letters, digits and hyphens, with a letter or a digit first. It is the first part of the host name under which the wallet''s servers serve the tool''s files, and it says which tool a folder is: the script''s write run refuses a folder whose name a tool has, and its update run changes the tool that has the name. So no two tools have one name, and a tool keeps its name for good. For a tool that is put up new the script also refuses a name that ends with a hyphen or begins with xn--, which this column''s check takes (newFolderNameFaults in src/anostore/anostore-rules.js).';
+COMMENT ON COLUMN anostore_tools.title         IS 'The tool''s title, 1 to 40 characters: the first line of the folder''s about.md, after "Title: ". An update writes the title of the updated folder. The requests that name an added tool read it here; an added tool''s row of anotools holds the title of the moment at which it was added.';
+COMMENT ON COLUMN anostore_tools.sentence      IS 'One sentence about the tool, 1 to 120 characters: the second line of about.md, after "One sentence: ". The page "anoStore" shows it under the title. An update writes the sentence of the updated folder.';
+COMMENT ON COLUMN anostore_tools.cloud_enabled IS 'Whether the tool''s maker made it for several people too: the third line of about.md, "Cloud enabled: yes" or "Cloud enabled: no". Only a tool that has this set can be added as an anoCloudTool (/add-anostore-tool). An update can turn it on and not off: members may have added the tool together with other people.';
+COMMENT ON COLUMN anostore_tools.about         IS 'The text of the folder''s about.md, whole, with its first three lines, at most 20,000 bytes: what the tool''s maker wrote about it. The wallet shows it as plain text on the tool''s page in the anoStore. This server hands it out and does not read it. An update writes the text of the updated folder.';
+COMMENT ON COLUMN anostore_tools.files         IS 'How many files the folder had when the tool was put up or last updated.';
+COMMENT ON COLUMN anostore_tools.bytes         IS 'How many bytes the folder''s files had together when the tool was put up or last updated. No limit.';
+COMMENT ON COLUMN anostore_tools.added_at      IS 'When the script''s write run wrote the tool, by this server''s clock. An update leaves it as it is. The page "anoStore" lists the tools by it, the newest first.';
 
 CREATE TABLE IF NOT EXISTS anostore_files (
   file_id       BIGINT  GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -5254,7 +5256,7 @@ CREATE TABLE IF NOT EXISTS anostore_files (
   UNIQUE (store_tool_id, path)
 );
 
-COMMENT ON TABLE  anostore_files               IS 'The files of the tools of the anoStore, one row per file; the file''s bytes are in anostore_file_pieces. Written by scripts/anostore.js with the tool''s row, and never changed or deleted. GET /anostore-file reads the row for each request of a file: it answers a file, or a range of one, to anybody who names the tool''s folder and the file''s path, with no login. In the clear. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anostore_files               IS 'The files of the tools of the anoStore, one row per file; the file''s bytes are in anostore_file_pieces. Written by scripts/anostore.js: by its write run with the tool''s row, and by its update run for a file that is new and for a file whose bytes have changed. No row is ever changed. The update run deletes the row of a file that the updated folder no longer holds, and the row of a file whose bytes have changed, in whose place it writes a new row; nothing else deletes a row. GET /anostore-file reads the row for each request of a file: it answers a file, or a range of one, to anybody who names the tool''s folder and the file''s path, with no login, and it answers a browser that names the file''s ETag that the file has not changed. In the clear. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anostore_files.file_id       IS 'The file''s number, which PostgreSQL gives it. The file''s pieces name it.';
 COMMENT ON COLUMN anostore_files.store_tool_id IS 'The tool whose file it is: anostore_tools.store_tool_id.';
 COMMENT ON COLUMN anostore_files.path          IS 'The file''s path from the folder''s top, with forward slashes, 1 to 200 characters: parts of small letters, digits, hyphens, underscores and dots, each with a letter or a digit first, as the script checks them. Compared byte by byte (COLLATE "C").';
@@ -5268,7 +5270,7 @@ CREATE TABLE IF NOT EXISTS anostore_file_pieces (
   PRIMARY KEY (file_id, number)
 );
 
-COMMENT ON TABLE  anostore_file_pieces         IS 'The bytes of the files of the tools of the anoStore, one row per piece of a file, as the pieces of a site''s video are rows of video_pieces. Written by scripts/anostore.js with the file''s row, and never changed or deleted. GET /anostore-file reads the pieces that a request needs, a few at a time, and sends each on before it reads the next. In the clear. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anostore_file_pieces         IS 'The bytes of the files of the tools of the anoStore, one row per piece of a file, as the pieces of a site''s video are rows of video_pieces. Written by scripts/anostore.js with the file''s row, and never changed. The script''s update run deletes a file''s pieces with the file''s row, and nothing else deletes one. GET /anostore-file reads the pieces that a request needs, a few at a time, and sends each on before it reads the next; a file whose pieces an update deletes while the file is being sent breaks off. In the clear. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anostore_file_pieces.file_id IS 'The file whose piece it is: anostore_files.file_id.';
 COMMENT ON COLUMN anostore_file_pieces.number  IS 'The piece''s place in the file, from 0. The piece with the number n begins at the byte n times 1,048,576.';
 COMMENT ON COLUMN anostore_file_pieces.piece   IS 'The piece''s bytes as they were in the file: 1,048,576 for every piece but a file''s last, which has what is left. Not compressed (STORAGE EXTERNAL): most files of a tool are compressed already, and PostgreSQL would try each megabyte again at the write.';
@@ -6227,3 +6229,52 @@ CREATE TABLE IF NOT EXISTS active_daily_users (
 COMMENT ON TABLE  active_daily_users           IS 'The active daily users, one row per day (UTC) and pod: the pod''s wallet sent this server at least one signed request on that day. Holds no time of day, no number of requests, no page and no address. Written by every process that answers requests, at the first signed request that it sees of a pod on a day, with ON CONFLICT DO NOTHING (src/analytics/active-daily-users.js); the analytics page''s own request, /get-active-daily-users, writes none. That request answers the number of rows of the current day and of each of the two days before it to the pods of ANALYTICS_ANOPODS. In the clear; no row and no pod''s id is handed to anybody. The timer of the analytics deletes the rows of every day before those three; no row is ever changed. It has no created_at, no updated_at, no index by a statement of its own and no trigger (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN active_daily_users.day       IS 'The day, in UTC, by the clock of the machine that this server''s program runs on.';
 COMMENT ON COLUMN active_daily_users.anopod_id IS 'The pod whose session keys signed a request on that day: the pod that the session check found, never a value of the request''s body.';
+
+-- ---------------------------------------------------------------------------
+-- The block of the anoStore's updates: a tool of the anoStore can be
+-- updated after it was put up, and for that each file's row holds the
+-- SHA-256 of the file's bytes. It adds one column to anostore_files, a
+-- table of the anoStore's block, and makes no table. The design is in
+-- forclaude/anostore-new-domain-and-updates-plan-1.md.
+--
+-- The update run of scripts/anostore.js tells by a file's SHA-256 whether
+-- the file in a folder is the file that the tool has: it writes the
+-- files whose bytes have changed and the new ones, deletes the rows of
+-- the files that the folder no longer holds, and leaves the others
+-- untouched. That run, and nothing else, deletes rows of anostore_files
+-- and of anostore_file_pieces and changes a row of anostore_tools, in
+-- one transaction for one update. GET /anostore-file sends the SHA-256
+-- as the file's ETag: a browser that has kept a file asks with it whether
+-- the file has changed, and is answered 304 with no body when it has not.
+--
+-- On a fresh database the block adds the column to the empty table. On
+-- its first run on a live database it works out the SHA-256 of each file
+-- that is there, once, from the file's pieces: one statement, which puts
+-- the pieces of one file together in the database server's memory, hashes
+-- them and goes on to the next file. A file of a gigabyte or more cannot
+-- be put together that way: with such a file in the table the statement
+-- fails, and the run of this file with it. Then the column gets NOT
+-- NULL: the write run and the update run fill it for every file that
+-- they write. The ALTERs hold anostore_files from their place in this
+-- file to the end of its run, so a request for a file of a tool waits
+-- for that long: on the first run on a database that holds tools that is
+-- the time that the hashing takes, and on a later run next to nothing.
+-- Idempotent: IF NOT EXISTS, an UPDATE that finds no row without a
+-- SHA-256 the second time, and a SET NOT NULL that changes nothing on a
+-- column that has it.
+--
+-- The script's write run of before this block names no SHA-256, so it
+-- writes no file into a database that has the block. The block goes
+-- onto a database before the code of this block runs, because that code
+-- reads the column for every file that it hands out.
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE anostore_files ADD COLUMN IF NOT EXISTS sha256 BYTEA CHECK (octet_length(sha256) = 32);
+
+UPDATE anostore_files f
+   SET sha256 = sha256(COALESCE((SELECT string_agg(p.piece, ''::bytea ORDER BY p.number) FROM anostore_file_pieces p WHERE p.file_id = f.file_id), ''::bytea))
+ WHERE f.sha256 IS NULL;
+
+ALTER TABLE anostore_files ALTER COLUMN sha256 SET NOT NULL;
+
+COMMENT ON COLUMN anostore_files.sha256 IS 'The SHA-256 of the file''s bytes, 32 bytes. scripts/anostore.js works it out and writes it with the row. Its update run tells by it whether a file of a folder is the file that the tool has, and GET /anostore-file sends it as the file''s ETag, 64 hex characters in double quotes.';

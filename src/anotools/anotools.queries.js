@@ -2,7 +2,7 @@ import { deleteDataRows } from '../anostore/anostore.queries.js';
 import { pool } from '../db/pool.js';
 import { randomId } from '../util/ids.js';
 import { TOOL_CHANGED, TOOL_GONE, fieldsFor } from './anocloudtools.access.js';
-import { ASKS, deleteCloudRows, lastChangeFor } from './anocloudtools.queries.js';
+import { ASKS, TITLE, deleteCloudRows, lastChangeFor } from './anocloudtools.queries.js';
 
 /**
  * SQL for the fourteen tables that every anoTool lies in: anotools, one
@@ -182,7 +182,7 @@ const KEPT = `NOT EXISTS (SELECT 1 FROM anotool_drafts d WHERE d.tool_id = t.too
  */
 export async function listTools(anopodId, db = pool) {
   const { rows } = await db.query(
-    `SELECT t.tool_id, t.title, t.icon, t.colour, t.anopod_id = $1 AS mine, c.tool_id IS NOT NULL AS is_cloud, a.username AS owner,
+    `SELECT t.tool_id, ${TITLE}, t.icon, t.colour, t.anopod_id = $1 AS mine, c.tool_id IS NOT NULL AS is_cloud, a.username AS owner,
             (SELECT count(*) FROM anocloudtool_people q WHERE q.tool_id = c.tool_id)::int AS people,
             (SELECT s.folder FROM anostore_tools s WHERE s.store_tool_id = t.shop_tool_id) AS store_folder
        FROM anotools t
@@ -250,7 +250,7 @@ function wholeTool(row) {
  */
 export async function findTool(anopodId, toolId, db = pool) {
   const { rows } = await db.query(
-    `SELECT t.tool_id, t.title, t.icon, t.colour, t.keeps, t.full_photo, t.fields, t.html, t.css, t.script, t.libraries, t.shop_tool_id, ${CLOUD}
+    `SELECT t.tool_id, ${TITLE}, t.icon, t.colour, t.keeps, t.full_photo, t.fields, t.html, t.css, t.script, t.libraries, t.shop_tool_id, ${CLOUD}
        FROM anotools t LEFT JOIN anocloudtools c ON c.tool_id = t.tool_id
       WHERE t.tool_id = $2 AND t.anopod_id = $1 AND t.deleted_at IS NULL`,
     [anopodId, toolId],
@@ -299,7 +299,7 @@ export async function findToolForPress(anopodId, toolId, db = pool) {
  */
 export async function findToolToOpen(anopodId, toolId, db = pool) {
   const { rows } = await db.query(
-    `SELECT t.tool_id, t.title, t.icon, t.colour, t.keeps, t.full_photo, t.fields, t.html, t.css, t.script, t.libraries, t.shop_tool_id, ${CLOUD},
+    `SELECT t.tool_id, ${TITLE}, t.icon, t.colour, t.keeps, t.full_photo, t.fields, t.html, t.css, t.script, t.libraries, t.shop_tool_id, ${CLOUD},
             (SELECT username FROM anopods WHERE anopod_id = t.anopod_id) AS owner, p.secret, p.agreed_script, p.agreed_ai, ${ASKS}
        ${FOR_WHOEVER_USES_IT}`,
     [anopodId, toolId],
@@ -317,9 +317,9 @@ export async function findToolToOpen(anopodId, toolId, db = pool) {
   return tool;
 }
 
-/** The title of a tool, or null when no such tool is there. "Make a layout" tells it to the large model. */
+/** The title of a tool, or null when no such tool is there: for a tool that was added from the anoStore the title of the tool of the anoStore as it is now (TITLE). "Make a layout" tells it to the large model, and the page People and the notifications of an anoCloudTool name the tool by it. */
 export async function findToolTitle(toolId, db = pool) {
-  const { rows } = await db.query('SELECT title FROM anotools WHERE tool_id = $1 AND deleted_at IS NULL', [toolId]);
+  const { rows } = await db.query(`SELECT ${TITLE} FROM anotools t WHERE t.tool_id = $1 AND t.deleted_at IS NULL`, [toolId]);
   return rows.length === 0 ? null : rows[0].title;
 }
 

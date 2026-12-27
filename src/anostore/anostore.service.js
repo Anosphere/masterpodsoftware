@@ -62,9 +62,10 @@ function limitOf(tool) {
 /**
  * POST /list-anostore (setup). No body. 200 { tools }: the tools of the
  * anoStore, the newest first, each { storeToolId, folder, title,
- * sentence, cloudEnabled }. `folder` is the name of the tool's folder:
- * the tool's files are at /anostore/<folder>/ under the wallet's address,
- * its picture at /anostore/<folder>/icon.png. 403 not for a business pod.
+ * sentence, cloudEnabled }. `folder` is the name of the tool's folder,
+ * which is the first part of the host name under which the wallet's
+ * servers serve the tool's files; its picture is the file icon.png
+ * there. 403 not for a business pod.
  */
 export async function listStore(anopod) {
   if (anopod.business) return refuse(403, BUSINESS);
@@ -148,8 +149,9 @@ export async function addTool(anopod, body) {
  * findToolToOpen() read it. 200 { toolId, store, data, cloud }:
  *
  *   store  { storeToolId, folder, title }: the tool of the anoStore that
- *          was added. Its page is /anostore/<folder>/index.html under the
- *          wallet's address.
+ *          was added, with its title as it is now. Its page is the file
+ *          index.html under the tool's own host name, whose first part
+ *          is `folder`.
  *   data   { open, change, restores, bytes, limit, blobId, head }: where
  *          the tool's data store stands. `open` is true while its records
  *          are rows, and for a tool that has saved nothing. For a closed

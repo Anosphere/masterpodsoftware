@@ -9,14 +9,17 @@ import { addTool, attempt, data, getStoreTool, listSaves, listStore, openData, r
 
 /**
  * GET /anostore-file/<the folder's name>/<path>. The file's bytes, or a
- * status with no body. The bytes are written piece by piece, and the next
- * piece is read from the database only when the one before has gone out.
+ * status with no body. Three of the request's headers are read: Range,
+ * If-None-Match, by which a browser asks whether a file that it has kept
+ * has changed, and If-Range. The bytes are written piece by piece, and
+ * the next piece is read from the database only when the one before has
+ * gone out.
  */
 export async function getStoreFile(req, res) {
   let result;
   try {
     const [folder, ...parts] = Array.isArray(req.params.path) ? req.params.path : String(req.params.path ?? '').split('/');
-    result = await file(folder, parts.join('/'), req.headers.range);
+    result = await file(folder, parts.join('/'), { range: req.headers.range, ifNoneMatch: req.headers['if-none-match'], ifRange: req.headers['if-range'] });
   } catch (err) {
     console.log(`anostore: a file failed: ${typeof err?.code === 'string' && /^[0-9A-Z]{5}$/.test(err.code) ? `the database said ${err.code}` : (err?.name ?? 'Error')}`);
     result = { status: 503, headers: {}, pieces: null };
