@@ -3,7 +3,9 @@ import { query } from '../db/pool.js';
 /**
  * SQL for the anoStore: the tools that approved makers made, and their
  * files. Parameterized queries only; no SQL is ever built from input.
- * The rows are written by scripts/anostore.js alone.
+ * The rows of a tool and of its files are written by scripts/anostore.js
+ * alone: its write run puts a tool up, and its update run changes a tool
+ * that was put up.
  */
 
 /** The tools of the anoStore, the newest first: the folder's name, the title, the one sentence and whether the tool is cloud enabled. */
@@ -18,10 +20,16 @@ export async function findStoreTool(storeToolId, db = { query }) {
   return rows[0] ?? null;
 }
 
-/** True when a tool of the anoStore has the folder name `folder`. */
-export async function folderIsTaken(client, folder) {
-  const { rows } = await client.query('SELECT 1 FROM anostore_tools WHERE folder = $1', [folder]);
-  return rows.length > 0;
+/**
+ * The tool of the anoStore whose folder is `folder`, as the script reads
+ * it before it writes: { storeToolId, title, sentence, cloudEnabled }, or
+ * null when no tool has that folder name. With `hold`, inside the update
+ * run's transaction, the tool's row is locked until that transaction
+ * ends, so that two update runs of one tool go one after the other.
+ */
+export async function findStoreToolByFolder(client, folder, hold = false) {
+  const { rows } = await client.query(`SELECT store_tool_id, title, sentence, cloud_enabled FROM anostore_tools WHERE folder = $1${hold ? ' FOR UPDATE' : ''}`, [folder]);
+  return rows.length === 0 ? null : { storeToolId: rows[0].store_tool_id, title: rows[0].title, sentence: rows[0].sentence, cloudEnabled: rows[0].cloud_enabled };
 }
 
 /** Writes a tool's row. */
@@ -32,9 +40,9 @@ export async function insertStoreTool(client, tool) {
   );
 }
 
-/** Writes a file's row and gives the file's id. */
-export async function insertStoreFile(client, storeToolId, path, bytes, pieces) {
-  const { rows } = await client.query('INSERT INTO anostore_files (store_tool_id, path, bytes, pieces) VALUES ($1, $2, $3, $4) RETURNING file_id', [storeToolId, path, bytes, pieces]);
+/** Writes a file's row, with the SHA-256 of the file's bytes, and gives the file's id. */
+export async function insertStoreFile(client, storeToolId, path, bytes, pieces, sha256) {
+  const { rows } = await client.query('INSERT INTO anostore_files (store_tool_id, path, bytes, pieces, sha256) VALUES ($1, $2, $3, $4, $5) RETURNING file_id', [storeToolId, path, bytes, pieces, sha256]);
   return rows[0].file_id;
 }
 
@@ -43,13 +51,33 @@ export async function insertStoreFilePiece(client, fileId, number, piece) {
   await client.query('INSERT INTO anostore_file_pieces (file_id, number, piece) VALUES ($1, $2, $3)', [fileId, number, piece]);
 }
 
-/** The file `path` of the tool whose folder is `folder`: { fileId, bytes }, or null. */
+/** The file `path` of the tool whose folder is `folder`: { fileId, bytes, sha256 }, `sha256` the SHA-256 of the file's bytes as a Buffer; or null. */
 export async function findStoreFile(folder, path) {
   const { rows } = await query(
-    'SELECT f.file_id, f.bytes FROM anostore_tools t JOIN anostore_files f ON f.store_tool_id = t.store_tool_id AND f.path = $2 WHERE t.folder = $1',
+    'SELECT f.file_id, f.bytes, f.sha256 FROM anostore_tools t JOIN anostore_files f ON f.store_tool_id = t.store_tool_id AND f.path = $2 WHERE t.folder = $1',
     [folder, path],
   );
-  return rows.length === 0 ? null : { fileId: rows[0].file_id, bytes: Number(rows[0].bytes) };
+  return rows.length === 0 ? null : { fileId: rows[0].file_id, bytes: Number(rows[0].bytes), sha256: rows[0].sha256 };
+}
+
+/** Every file of a tool, for the update run: each { fileId, path, bytes, sha256 }. */
+export async function listStoreFiles(client, storeToolId) {
+  const { rows } = await client.query('SELECT file_id, path, bytes, sha256 FROM anostore_files WHERE store_tool_id = $1', [storeToolId]);
+  return rows.map((row) => ({ fileId: row.file_id, path: row.path, bytes: Number(row.bytes), sha256: row.sha256 }));
+}
+
+/** Deletes one file of a tool: its pieces and its row. Called by the update run alone, in its transaction, for a file that the folder no longer holds and for one whose bytes have changed. */
+export async function deleteStoreFile(client, fileId) {
+  await client.query('DELETE FROM anostore_file_pieces WHERE file_id = $1', [fileId]);
+  await client.query('DELETE FROM anostore_files WHERE file_id = $1', [fileId]);
+}
+
+/** Writes into a tool's row what an update brings: the title, the one sentence, whether the tool is cloud enabled, the text of about.md, and how many files and bytes the folder has. The folder's name, the tool's id and the moment at which the tool was put up stay. */
+export async function updateStoreTool(client, tool) {
+  await client.query(
+    'UPDATE anostore_tools SET title = $2, sentence = $3, cloud_enabled = $4, about = $5, files = $6, bytes = $7 WHERE store_tool_id = $1',
+    [tool.storeToolId, tool.title, tool.sentence, tool.cloudEnabled, tool.about, tool.files, tool.bytes],
+  );
 }
 
 /** The pieces `first` to `last` of a file, in their order, each a Buffer. */

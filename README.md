@@ -179,7 +179,7 @@ How a script works, what it refuses and how it ends is told in the comment at th
 | `npm run revoke -- <id>` | Ends the pod's appointment; its row stays on record. A moderator is also taken out of the help chats. |
 | `npm run small-selfies -- look` | The one-time job that makes the stored selfies small: `look` writes nothing, `write` in its place writes. |
 | `npm run stickers -- look <folder>` | Puts the stickers of a folder into the database: `look` says what it would write, `write` in its place writes, all or nothing. |
-| `npm run anostore -- look <folder>` | Puts a tool of the anoStore, one folder of files, into the database: `look` says what it would write and names every fault, `write` in its place writes, all or nothing. |
+| `npm run anostore -- look <folder>` | Puts a tool of the anoStore, one folder of files, into the database, or updates the tool that has the folder's name: `look` says which it would be, what a run would write and every fault; `write` in its place puts a new tool up and `update` updates one, each all or nothing. |
 | `npm run joy-files -- look <folder>` | Puts Joy's three files into the database: `look` says what is new or changed, `write` in its place writes, all or nothing. |
 | `npm run license-price` | Prints the record of prices of the business license; with a first day and a price it writes a price whose first day is still ahead, with `remove` it takes one out. |
 | `npm run make-alert-push-key -- <file>` | Makes this server's key for the phones' delivery services: one line for `.env` in a file that only its owner reads, and it prints the public half. |
@@ -564,7 +564,7 @@ A member shares keepers with their anoCircles, the lists of people that a member
 
 ### anostore/
 
-The anoStore: tools that approved makers made, each one folder of files that `npm run anostore` puts into the database. A member adds one, and what the added tool saves is its data store.
+The anoStore: tools that approved makers made, each one folder of files that `npm run anostore` puts into the database and updates there. A member adds one, and what the added tool saves is its data store.
 
 | Route | Level | What it does |
 | --- | --- | --- |
@@ -575,7 +575,7 @@ The anoStore: tools that approved makers made, each one folder of files that `np
 | `/open-anostore-data` | setup | Opens a closed data store: the wallet hands the newest blob's key over, and this server writes the blob's records as rows again. |
 | `/list-anostore-saves` | setup | The blobs of an added tool, the newest first, each with its moment and its head; for the tool's owner alone. |
 | `/restore-anostore-save` | setup | The owner has an earlier blob restored: the open records become a blob first, then the chosen blob's records take their place. |
-| `GET /anostore-file/*path` | none | One file of a tool of the anoStore, or a range of it, by the folder's name and the file's path inside the folder. |
+| `GET /anostore-file/*path` | none | One file of a tool of the anoStore, or a range of it, by the folder's name and the file's path, with its `ETag`; `304` when the request names that `ETag`. |
 
 ### recovery/
 
@@ -751,7 +751,7 @@ The anoStore: tools that approved makers made, each one folder of files that `np
 | `anotool_readable_copies` | one tool that is in use and has a readable copy of its entries: the hash of the key that it was made with, and when it was last used. |
 | `anotool_readable_entries` | one entry of such a tool, in the clear: its values, from which PostgreSQL makes the tool's lists; deleted five minutes after the tool was last used. |
 | `anostore_tools` | one tool of the anoStore: its folder's name, its title, its one sentence, whether it is cloud enabled, and the text of its `about.md`. |
-| `anostore_files` | one file of a tool of the anoStore: its path inside the folder and its length. |
+| `anostore_files` | one file of a tool of the anoStore: its path inside the folder, its length and the SHA-256 of its bytes. |
 | `anostore_file_pieces` | one piece of such a file, 1,048,576 bytes at the most, in the clear. |
 | `anostore_data` | one added tool's data store: whether it is open, how many bytes it holds, the number of its last change, and when it was last used. |
 | `anostore_records` | one record of an open data store, in the clear: its name, its value as JSON, who wrote it and when; deleted when the data store closes. |
