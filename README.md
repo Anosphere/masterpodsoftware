@@ -143,6 +143,8 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | The waiting transfers that the validators report | in the clear | the pod that made the account, as an alert |
 | A picture for a public room or for a post, and a photo for a chat, while the image scanner is on | in the clear, for the seconds of the check | the redraw server and the AI server, which keep nothing |
 | Which pods were active daily users on the current UTC day and on each of the two days before it: a pod's id and a day, with no time of day | in the clear, in an ordinary table: on all three database servers, in the write-ahead log and in the backups. The timer of the analytics deletes a day's rows from the database in the first hour of the third day after it; the backups hold them for longer | nobody: no row and no pod's id is handed out. The pods of `ANALYTICS_ANOPODS` are answered the three days' numbers |
+| An edition of the news: for each country three papers of headlines, each headline with its description, its link and its site as the site's feed gave them, and the edition's pictures, which OpenAI's model drew | in the clear, the same for everybody, until the country's next edition takes its place | anybody who asks, with no login. A tool of the anoStore that shows the news asks from the member's browser, not through the wallet's servers: such a request names a country and a paper and no pod, and comes from the member's own internet address. This server writes no line for it; the doorman that hands it on writes one into its own log, with that address and the path |
+| The items that the news program sends for an edition: the headlines, the descriptions and the links that the news sites' feeds listed since the edition before | they arrive in the clear and are held in memory while the edition is made; the headlines that the edition holds are written, the others nowhere | OpenAI, whose model puts the edition together and then draws its pictures, each from a description that the model wrote. Nothing of a pod goes with them |
 | The lookup id of a person who asks for a challenge to open a recovery case | used for one question and not stored | nobody |
 | The key that a passkey gives, a pod's encryption key, its backup code, its chat private key, any room key but an event room's, any bucket key, a site's secret | never sent to this server; a request that carries the passkey's key is refused | nobody |
 
@@ -186,11 +188,11 @@ How a script works, what it refuses and how it ends is told in the comment at th
 
 ## Who may call what
 
-Every route is a `POST` with a JSON body, except six `GET`s: `GET /` and `GET /health`, the two that each answer a picture, the one that answers a range of a video, and the one that answers a file of a tool of the anoStore. Two of the `POST`s, `/add-keeper` and `/press-anotool-button`, also take a form upload, for a request that carries a photo; a third, `/send-chat-photo`, takes nothing else, because its request always carries a photo; and a fourth, `/add-video-part`, takes nothing else, for one part of a video's file (see "The request envelope"). One `POST`, `/get-chat-photo`, answers bytes in the place of JSON when it hands out a photo. Each route's row in the part "Routes" names its level.
+Every route is a `POST` with a JSON body, except eight `GET`s: `GET /` and `GET /health`, the three that each answer a picture, the one that answers a range of a video, the one that answers a file of a tool of the anoStore, and the one that answers a paper of the news. Two of the `POST`s, `/add-keeper` and `/press-anotool-button`, also take a form upload, for a request that carries a photo; a third, `/send-chat-photo`, takes nothing else, because its request always carries a photo; and a fourth, `/add-video-part`, takes nothing else, for one part of a video's file (see "The request envelope"). One `POST`, `/get-chat-photo`, answers bytes in the place of JSON when it hands out a photo. Each route's row in the part "Routes" names its level.
 
 | Level | Meaning |
 | --- | --- |
-| none | No signature of a session. Some of these carry a signature of their own: a new pod and an unlock by the session keys inside them, the finish of a recovery by the backup code's keys, a validator's report by the validator's key. |
+| none | No signature of a session. Some of these carry a signature of their own: a new pod and an unlock by the session keys inside them, the finish of a recovery by the backup code's keys, a validator's report by the validator's key. One carries a secret of its caller: the one that takes the news program's items. |
 | session | Signed by the pod's current session keys, in the envelope below. Vouched or not. |
 | vouched | session, and the pod is vouched. |
 | setup | vouched, and the pod has finished its setup, so it has chat keys. |
@@ -664,6 +666,14 @@ The anoStore: tools that approved makers made, each one folder of files that `np
 | --- | --- | --- |
 | `/get-active-daily-users` | analytics | For the analytics page: how many pods were active daily users on the current UTC day and on each of the two days before it. |
 
+### news/
+
+| Route | Level | What it does |
+| --- | --- | --- |
+| `/make-news-edition` | none | For the news program, with its secret: takes one country's items from the news sites' feeds, and then makes that country's edition from them. |
+| `GET /news/:country/:paper` | none | One paper of a country's edition: its headlines in their order, with its `ETag`; `304` when the request names that `ETag`. Any page may read it. |
+| `GET /news-picture/:id` | none | One picture of an edition. Any page may read it. |
+
 ## Tables
 
 `db/schema.sql` is the whole schema, built from nothing, and `npm run db:setup` applies it. Every table and every column has its comment there (`\d+ <table>` in psql shows it), with the columns, the checks and why. There are no foreign keys: the services keep the references straight.
@@ -793,6 +803,9 @@ The anoStore: tools that approved makers made, each one folder of files that `np
 | `anobox_folders` | one folder of a pod's anoBox: whose it is and its name. |
 | `anobox_posts` | what one pod did with one post of its anoBox: moved it into a folder, or deleted it. |
 | `anobox_marks` | how far one pod has seen its anoBox. |
+| `news_editions` | the edition of the news that one country has: its date and whether it is the morning's or the evening's. |
+| `news` | one headline of one paper of a country's edition: its place, its description, its link, its site, whether it is red, and its picture. |
+| `news_pictures` | one picture of a country's edition, a JPEG that OpenAI's model drew. |
 
 The counters, which are sequences. No route reads one itself.
 
@@ -848,7 +861,7 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `JOY_DAILY_MESSAGES` | `300` | How many messages one pod may send Joy in her own chat in one day (UTC); a message in the tool maker is counted apart (`ANOTOOLS_MAKER_MESSAGES_PER_DAY`). |
 | `JOY_MAX_SEARCHES` | `3` | The most web searches for one message to Joy; `0` switches web search off. |
 | `JOY_DAILY_SEARCHES` | `100` | From how many web searches in one day a pod's further messages go out without web search; `0` switches it off. |
-| `OPENAI_API_KEY` | none | OpenAI's key: without it Joy makes no picture, she is off while `JOY_PROVIDER` is `openai`, no tool's button asks the large model, and the tool maker is off. |
+| `OPENAI_API_KEY` | none | OpenAI's key: without it Joy makes no picture and is off while `JOY_PROVIDER` is `openai`, no tool's button asks the large model, and the tool maker and the news are off. |
 | `JOY_PICTURE_MODEL` | `gpt-image-2.6-flare` | OpenAI's model that makes Joy's pictures. |
 | `JOY_PICTURE_QUALITY` | `low` | The quality of a picture that Joy has made: `low`, `medium` or `high`. |
 | `JOY_PICTURE_SIZE` | `1024x1024` | The width and the height of such a picture, in pixels. |
@@ -907,6 +920,12 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `LIVEKIT_API_SECRET` | none | That key's secret. |
 | `CALL_MAX_PEOPLE` | `50` | How many people one video call takes. |
 | `LIVE_MAX_VIEWERS` | `500` | How many viewers one live stream of a site takes. It is the live streams' one setting: they are on while the calls are, with the calls' three. |
+| `NEWS_SECRET_SHA256` | none: no edition of the news is made | The SHA-256, as 64 hex characters, of the secret that the news program sends; that program's machine makes both. |
+| `NEWS_MODEL` | `gpt-6.3-astra` | OpenAI's model that puts an edition of the news together. |
+| `NEWS_EFFORT` | `high` | How hard that model thinks before it answers: `low`, `medium` or `high`. |
+| `NEWS_PICTURE_MODEL` | `gpt-image-2.6-flare` | OpenAI's model that draws the pictures of an edition of the news. |
+| `NEWS_PICTURE_SIZE` | `1536x1024` | The width and the height of such a picture, in pixels. |
+| `NEWS_PICTURE_QUALITY` | `low` | The quality of such a picture: `low`, `medium` or `high`. |
 
 ## Genesis and appointments
 
@@ -972,6 +991,7 @@ src/
   dao/             DAO voting: proposals, supports and votes, the read of the stakes from a validator, the DAO clock
   alerts/          the security alerts: a pod's emails and phones, the validators' reports, the words of an alert, and the alert sender, which also sends the phones' notifications of the events
   analytics/       the analytics: the active daily users, counted with a list in each process's memory, the request for their numbers, and the timer that deletes the rows of older days
+  news/            the news: a country's items from the news program, the edition that OpenAI's model puts together from them, its pictures, and the reads of a paper and of a picture
   appointments/    who holds a live appointment; the two scripts alone write it
 db/
   schema.sql       the whole schema, built from nothing
