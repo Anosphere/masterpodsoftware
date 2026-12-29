@@ -19,6 +19,7 @@ import { startHelpTimer, stopHelpTimer } from './help/help.timer.js';
 import { whoAnswersJoy } from './joy/joy.answer.js';
 import { whetherKeepersAreOn } from './keepers/keepers.service.js';
 import { whetherLiveStreamsAreOn } from './live/live.service.js';
+import { whetherNewsIsOn } from './news/news.service.js';
 import { whetherPicturesAreScanned } from './pictures/scanner.js';
 import { howPaymentsAreConfirmed } from './site-payments/confirm.client.js';
 import { startPaymentClock, stopPaymentClock } from './site-payments/payment-clock.js';
@@ -178,6 +179,12 @@ function whenListening() {
   // once now, then every hour, the rows of active_daily_users are deleted
   // whose day lies before the two days that precede the current UTC day.
   startAnalyticsTimer();
+  // Whether this server makes editions of the news, and with which
+  // models, and why not: with the news program's secret's SHA-256 and
+  // OpenAI's key set it does (src/news/news.service.js). The news has
+  // no timer: an edition is made when the news program sends a
+  // country's items.
+  console.log(whetherNewsIsOn());
 }
 
 /** Starts one worker. */

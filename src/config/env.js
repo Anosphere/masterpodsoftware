@@ -591,6 +591,34 @@ function readAnalytics() {
   return Object.freeze({ origin, anopods: new Set(ids.map((id) => id.toLowerCase())) });
 }
 
+/**
+ * The settings of the news (src/news/). NEWS_SECRET_SHA256 is the
+ * SHA-256, as 64 hex characters, of the secret that the news program
+ * sends with a country's items. That program's own machine makes the
+ * secret and prints this number, and the secret itself is on that
+ * machine alone: nobody can make it from the number. With the line set,
+ * and OPENAI_API_KEY set, this server makes editions. Without it POST
+ * /make-news-edition is answered 503, and the two reads of the news
+ * still hand out what the tables hold. NEWS_MODEL and NEWS_EFFORT are
+ * OpenAI's model that puts an edition together and how hard it thinks.
+ * NEWS_PICTURE_MODEL, NEWS_PICTURE_SIZE and NEWS_PICTURE_QUALITY are
+ * the model that draws an edition's pictures, their width and height in
+ * pixels, and their quality. An error names the variable and never its
+ * value.
+ */
+function readNews() {
+  const secret = optionalText('NEWS_SECRET_SHA256');
+  if (secret !== null && !/^[0-9a-f]{64}$/.test(secret)) throw new Error('NEWS_SECRET_SHA256 must be 64 hex characters in small letters');
+  return Object.freeze({
+    secretSha256: secret === null ? null : Buffer.from(secret, 'hex'),
+    model: optionalText('NEWS_MODEL') ?? 'gpt-6.3-astra',
+    effort: optionalChoice('NEWS_EFFORT', ['low', 'medium', 'high'], 'high'),
+    pictureModel: optionalText('NEWS_PICTURE_MODEL') ?? 'gpt-image-2.6-flare',
+    pictureSize: optionalSize('NEWS_PICTURE_SIZE', '1536x1024'),
+    pictureQuality: optionalChoice('NEWS_PICTURE_QUALITY', ['low', 'medium', 'high'], 'low'),
+  });
+}
+
 export const env = Object.freeze({
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT) || 3100,
@@ -821,6 +849,13 @@ export const env = Object.freeze({
   // number. This server lets no viewer in once LiveKit counts that many,
   // and has LiveKit create a live stream's room for 50 people more.
   live: Object.freeze({ maxViewers: optionalInteger('LIVE_MAX_VIEWERS', 500) }),
+
+  // The news (src/news/): the SHA-256 of the secret that the news
+  // program sends with a country's items, OpenAI's model that puts an
+  // edition together and how hard it thinks, and the model, the size
+  // and the quality of an edition's pictures. This server makes
+  // editions where NEWS_SECRET_SHA256 and OPENAI_API_KEY are set.
+  news: readNews(),
 });
 
 // WEB_ORIGIN is the list for every route that checks a passkey. With the

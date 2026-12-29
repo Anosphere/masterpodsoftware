@@ -27,6 +27,7 @@ import { liveRouter } from './live/live.router.js';
 import { sitePaymentsRouter } from './site-payments/site-payments.router.js';
 import { sitesRouter } from './sites/sites.router.js';
 import { marketplaceRouter } from './marketplace/marketplace.router.js';
+import { newsRouter } from './news/news.router.js';
 import { errorHandler } from './middleware/error-handler.js';
 import { notFound } from './middleware/not-found.js';
 import { notificationsRouter } from './notifications/notifications.router.js';
@@ -96,6 +97,7 @@ export function createApp() {
   app.use(breakGlassRouter); // owns the nine break-glass routes: the person's /file-break-glass-moves and /list-my-break-glass-moves, and the attestors' /list-break-glass-cases to /dismiss-break-glass-case
   app.use(daoRouter); // owns the six DAO voting routes, /create-dao-proposal to /list-dao-votes
   app.use(analyticsRouter); // owns /get-active-daily-users
+  app.use(newsRouter); // owns the three routes of the news: the news program's /make-news-edition, and GET /news/:country/:paper and GET /news-picture/:id, which hand an edition out
 
   // Order matters: these must come after every router.
   app.use(notFound);

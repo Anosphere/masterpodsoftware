@@ -6278,3 +6278,109 @@ UPDATE anostore_files f
 ALTER TABLE anostore_files ALTER COLUMN sha256 SET NOT NULL;
 
 COMMENT ON COLUMN anostore_files.sha256 IS 'The SHA-256 of the file''s bytes, 32 bytes. scripts/anostore.js works it out and writes it with the row. Its update run tells by it whether a file of a folder is the file that the tool has, and GET /anostore-file sends it as the file''s ETag, 64 hex characters in double quotes.';
+
+-- ---------------------------------------------------------------------------
+-- The block of the news: anoNews, the news as headlines, made twice a
+-- day for each country in three papers, of which a reader picks one.
+-- Three tables: news_editions, news and news_pictures.
+--
+-- The news program, a program of ours on a machine of its own, reads
+-- the feeds of news sites through the day and sends a country's items to
+-- POST /make-news-edition. The process of this server that gets the
+-- request has OpenAI's model put the edition together from them and has
+-- the pictures drawn (src/news/news.edition.js). The model chooses and
+-- orders; a headline and its description are a site's own words, as its
+-- feed gave them. Then that process writes the edition in the place of
+-- the country's edition before, in one transaction: the country's rows
+-- of news and of news_pictures are deleted, its row of news_editions is
+-- written or changed, and the new rows are written. The items themselves
+-- are written nowhere.
+--
+-- news_editions has one row a country: the date and the part of the day
+-- of the edition that the two other tables hold for it. news has one
+-- row for each headline that a member can see: its country and paper,
+-- where it stands in the paper, its text, and its picture's id if it has
+-- one. A headline that two papers hold is two rows. news_pictures has
+-- one row a picture, with its bytes. Papers can share a picture, so
+-- several rows of news can name one row of it. A country has 9 pictures
+-- at the most.
+--
+-- Everything in the three tables is in the clear and the same for
+-- everybody. GET /news/:country/:paper hands one paper out and GET
+-- /news-picture/:id one picture, each to anybody, with nothing signed:
+-- the tools anoNewsUS and anoNewsTH of the anoStore ask this server
+-- directly. No other route reads the tables, and nothing of a member
+-- is in them: which paper a member reads is a record of the tool's own
+-- data store.
+--
+-- The tables have no updated_at and no trigger: a row of news and of
+-- news_pictures is written once and deleted with its edition, and
+-- made_at of news_editions is set by the statement that writes the
+-- edition.
+--
+-- The locks. A run of this file never locks one of the three tables
+-- against a reader or a writer: it makes each once and writes the
+-- comments, which lets writers through. The transaction that writes an
+-- edition takes the three tables in one order, news, news_pictures,
+-- news_editions, and no other code writes them.
+--
+-- The code of before this block does not read the tables, so it runs on
+-- a database that has the block. The code of this block reads them at
+-- every request for a paper, so the block goes onto a database before
+-- that code runs. Stand-alone: no foreign keys. Idempotent: IF NOT
+-- EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS news_editions (
+  country TEXT        PRIMARY KEY CHECK (country ~ '^[A-Z]{2}$'),
+  day     DATE        NOT NULL,
+  edition TEXT        NOT NULL CHECK (edition IN ('morning', 'evening')),
+  made_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+COMMENT ON TABLE  news_editions         IS 'The edition of the news that each country has, one row a country: the edition whose headlines the table news holds for it. Written by the process that makes an edition, in the transaction that writes the edition''s headlines (src/news/news.queries.js); read by GET /news/:country/:paper. In the clear and the same for everybody. A country gets its row with its first edition, and the row is changed with every later one. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN news_editions.country IS 'The country, as two capital letters: US, TH.';
+COMMENT ON COLUMN news_editions.day     IS 'The edition''s date, by the country''s own clock at the moment at which the news program''s items arrived: for the United States California''s time, for Thailand Thailand''s.';
+COMMENT ON COLUMN news_editions.edition IS 'The edition''s part of the day, by the same clock: morning when the items arrived before noon, evening from noon on.';
+COMMENT ON COLUMN news_editions.made_at IS 'When the edition was written.';
+
+CREATE TABLE IF NOT EXISTS news (
+  country     TEXT        NOT NULL CHECK (country ~ '^[A-Z]{2}$'),
+  paper       TEXT        NOT NULL CHECK (paper IN ('left', 'center', 'right')),
+  section     TEXT        NOT NULL CHECK (section IN ('main', 'supporting', 'politics', 'top_news', 'war', 'finance', 'mixed')),
+  position    SMALLINT    NOT NULL CHECK (position BETWEEN 1 AND 5),
+  headline    TEXT        NOT NULL CHECK (char_length(headline) BETWEEN 1 AND 2000),
+  description TEXT        NOT NULL CHECK (char_length(description) <= 5000),
+  link        TEXT        NOT NULL CHECK (char_length(link) BETWEEN 1 AND 2000),
+  site        TEXT        NOT NULL CHECK (char_length(site) BETWEEN 1 AND 200),
+  red         BOOLEAN     NOT NULL,
+  picture_id  BYTEA       CHECK (octet_length(picture_id) = 32),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (country, paper, section, position)
+);
+
+COMMENT ON TABLE  news             IS 'The news: one row for each headline that a member can see, of the edition that each country has (news_editions). A paper of a country is the rows with that country and that paper. Written by the process that makes an edition, which first deletes the country''s rows, in one transaction (src/news/news.queries.js); read by GET /news/:country/:paper. In the clear and the same for everybody. The headline, the description, the link and the site are an item of a news site''s feed as the news program sent it: this server writes no word of them. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN news.country     IS 'The country whose edition the headline is in, as two capital letters: US, TH.';
+COMMENT ON COLUMN news.paper       IS 'The paper: left, center or right. A reader picks one of the three.';
+COMMENT ON COLUMN news.section     IS 'Where in the paper the headline stands: main, the paper''s one main headline; supporting, the headlines that go with it; or one of the five topics, politics, top_news, war, finance and mixed. A paper shows its sections in that order.';
+COMMENT ON COLUMN news.position    IS 'The headline''s place in its section, from 1: 1 for the main headline, 1 to 5 for a supporting headline, 1 to 4 in a topic.';
+COMMENT ON COLUMN news.headline    IS 'The headline, as the site''s feed gave it, as plain text.';
+COMMENT ON COLUMN news.description IS 'The feed''s own short text for the article, as plain text: what a member reads when they tap the headline. Empty where the feed gave none.';
+COMMENT ON COLUMN news.link        IS 'The article''s address, which begins with http:// or https://.';
+COMMENT ON COLUMN news.site        IS 'The site''s name, as the news program has it for the feed.';
+COMMENT ON COLUMN news.red         IS 'True for a headline that is printed in red, really major news; false for one in black. OpenAI''s model sets it. How many headlines of a paper are red has no number in the code: the model is told to aim for 1 or 2.';
+COMMENT ON COLUMN news.picture_id  IS 'The picture that the headline shows: news_pictures.picture_id. NULL for a headline without one. A paper shows 3 pictures at the most.';
+COMMENT ON COLUMN news.created_at  IS 'When the row was inserted. Set by default, never changed.';
+
+CREATE TABLE IF NOT EXISTS news_pictures (
+  picture_id BYTEA       PRIMARY KEY CHECK (octet_length(picture_id) = 32),
+  country    TEXT        NOT NULL CHECK (country ~ '^[A-Z]{2}$'),
+  image      BYTEA       NOT NULL CHECK (octet_length(image) BETWEEN 1 AND 4194304),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+COMMENT ON TABLE  news_pictures            IS 'The pictures of the news, one row a picture, with its bytes. OpenAI''s picture model drew each from a description that OpenAI''s model wrote for a headline; the description is kept nowhere. Written and deleted with a country''s edition, in the same transaction (src/news/news.queries.js); read by GET /news-picture/:id, which hands the bytes out to anybody. In the clear. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN news_pictures.picture_id IS 'The picture''s id, 32 random bytes. A picture''s bytes never change under its id: a new edition''s pictures get new ids.';
+COMMENT ON COLUMN news_pictures.country    IS 'The country whose edition the picture belongs to: its rows are deleted when that country gets a new edition.';
+COMMENT ON COLUMN news_pictures.image      IS 'The picture''s bytes, a JPEG, at most 4,194,304 bytes.';
+COMMENT ON COLUMN news_pictures.created_at IS 'When the row was inserted. Set by default, never changed.';
