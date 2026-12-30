@@ -562,13 +562,12 @@ export async function send(body, leaving, onStream, onEvent) {
  *             member sent a picture with it (spec section 37): the
  *             picture's type and its bytes as base64
  *   memory    the member's memory file as the wallet sent it
- *   search    whether Joy may search the web for this message: 'on';
- *             'off' when web search is switched off by a setting; 'used'
- *             when the pod has used its searches of the day. Only with
- *             'on' the web search tool is in the request; with the other
- *             two a sentence tells Joy why she cannot search
+ *   search    whether Joy may search the web for this message: 'on',
+ *             or 'off' when web search is switched off by a setting.
+ *             Only with 'on' the web search tool is in the request; with
+ *             'off' a sentence tells Joy that she cannot search
  *   picture   whether Joy may have a picture made for this message, in
- *             the same three words. Only with 'on' make_picture is in
+ *             the same two words. Only with 'on' make_picture is in
  *             the request
  *   anopodId  the pod's id, a Buffer. Its hash goes to OpenAI with every
  *             request, as `safety_identifier`, and nothing else of it.

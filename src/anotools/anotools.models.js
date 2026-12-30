@@ -126,20 +126,16 @@ const KIND_HINTS = Object.freeze({
  */
 const client = env.joy.apiKey === null ? null : new Anthropic({ apiKey: env.joy.apiKey, logLevel: 'off' });
 
-/** True when a tool's button can ask this model, 'small' or 'large': this server holds a key for the model's company, and the model's number of questions for a day is not 0. */
+/** True when a tool's button can ask this model, 'small' or 'large': this server holds a key for the model's company. */
 export function modelIsOn(model) {
-  return model === 'small' ? client !== null && env.anotools.smallQuestionsPerDay > 0 : env.joy.openaiApiKey !== null && env.anotools.largeQuestionsPerDay > 0;
+  return model === 'small' ? client !== null : env.joy.openaiApiKey !== null;
 }
 
 /** One line for the log at the start: whether each of the two models is on for the anoTools, and why not. It names the two models and no key. */
 export function whetherModelsAreOn() {
-  const one = (hasKey, key, perDay, setting, model, company) => {
-    if (!hasKey) return `off (${key} is not set)`;
-    if (perDay === 0) return `off (${setting} is 0)`;
-    return `on, ${model} at ${company}, ${perDay} questions a pod in a day`;
-  };
-  const small = one(client !== null, 'ANTHROPIC_API_KEY', env.anotools.smallQuestionsPerDay, 'ANOTOOLS_SMALL_QUESTIONS_PER_DAY', SMALL_MODEL, 'Anthropic');
-  const large = one(env.joy.openaiApiKey !== null, 'OPENAI_API_KEY', env.anotools.largeQuestionsPerDay, 'ANOTOOLS_LARGE_QUESTIONS_PER_DAY', env.anotools.largeModel, 'OpenAI');
+  const one = (hasKey, key, model, company) => (hasKey ? `on, ${model} at ${company}` : `off (${key} is not set)`);
+  const small = one(client !== null, 'ANTHROPIC_API_KEY', SMALL_MODEL, 'Anthropic');
+  const large = one(env.joy.openaiApiKey !== null, 'OPENAI_API_KEY', env.anotools.largeModel, 'OpenAI');
   return `anotools: the small model is ${small}; the large model is ${large}`;
 }
 
@@ -436,16 +432,22 @@ async function askLarge({ system, message, picture, schema, search, anopodId, to
   const listed = Array.isArray(response.output) && response.output.length > 0 ? response.output : seen.done;
   const output = listed.filter(isObject);
 
-  // The tokens, split as addUsage() of src/joy/joy.openai.js splits
-  // them: OpenAI's input_tokens holds the tokens read from its cache, so
-  // the tokens in are what is left without those. A question sets no
-  // mark for OpenAI's cache, so no tokens are counted apart as written
-  // to it. The searches are the steps of the search tool that are a
+  // The tokens: OpenAI's input_tokens holds the tokens read from its
+  // cache, so the tokens in are what is left without those, as the
+  // day's row of anotool_usage counts them. A question sets no mark for
+  // OpenAI's cache. The tokens that OpenAI names as written to its
+  // cache all the same are among the tokens in, and are counted beside
+  // them too, for the question's cost: OpenAI charges more for a
+  // written token (costOfQuestion in
+  // src/cost-limits/cost-limits.service.js). The searches are the steps
+  // of the search tool that are a
   // search, which are the ones that OpenAI charges.
   const all = count(response.usage?.input_tokens);
   const cached = count(response.usage?.input_tokens_details?.cached_tokens);
-  tokens.input += Math.max(0, all - cached);
+  const input = Math.max(0, all - cached);
+  tokens.input += input;
   tokens.cached += cached;
+  tokens.written += Math.min(input, count(response.usage?.input_tokens_details?.cache_write_tokens));
   tokens.output += count(response.usage?.output_tokens);
   tokens.searches += output.filter((item) => item.type === 'web_search_call' && item.action?.type === 'search').length;
 
@@ -478,7 +480,7 @@ async function askLarge({ system, message, picture, schema, search, anopodId, to
  *   search    whether the large model may search the web
  *   anopodId  the pod's id, a Buffer. Its hash goes to OpenAI, and
  *             nothing of it to Anthropic
- *   tokens    { input, cached, output, searches }: what the company
+ *   tokens    { input, cached, written, output, searches }: what the company
  *             counted for the question is added to it when the
  *             company's answer has ended, also when the answer is then
  *             told as failed. A question whose stream broke off before

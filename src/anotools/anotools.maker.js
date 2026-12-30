@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { env } from '../config/env.js';
+import { costOfMakerMessage, costLimitRefusal, takeCostOff } from '../cost-limits/cost-limits.service.js';
 // The encryption to a pod's own key, as a keeper's photo has it.
 import { encryptToAnopodKey } from '../crypto/anopod-key.js';
 import { decodeBytes } from '../crypto/bytes.js';
@@ -55,12 +56,13 @@ import { toolOut } from './anotools.service.js';
  * A message is the signed request /ask-tool-maker. It carries what a
  * message to Joy carries, the chat's words so far and the member's
  * memory file, for a change the id of the kept tool, and an id of its
- * own, which the member's wallet made for it. It counts as
- * one of the pod's messages of the day in the tool maker
- * (ANOTOOLS_MAKER_MESSAGES_PER_DAY), on the pod's row of the day in
- * tool_maker_usage, and not among its messages to Joy in her own chat.
- * Every message counts, also one that Joy answers in words alone. The
- * answer is a stream of lines, as the answer to a message for Joy is.
+ * own, which the member's wallet made for it. What it costs counts
+ * toward both of the pod's limits by cost, the tools limit and the
+ * total limit (src/cost-limits/). It is counted on the pod's row of the
+ * day in tool_maker_usage, and not among its messages to Joy in her
+ * own chat. Every message counts, also one that Joy answers in words
+ * alone. The answer is a stream of lines, as the answer to a message
+ * for Joy is.
  *
  * Once this server has taken a message, it carries Joy's work to its
  * end whether the wallet that sent it is still connected or not
@@ -410,7 +412,7 @@ export function toolMakerIsOn() {
 /** One line for the log when this server starts: whether the tool maker of the anoTools is on, and why not. */
 export function whetherToolMakerIsOn() {
   if (!toolMakerIsOn()) return 'anotools: the tool maker is off (OPENAI_API_KEY is not set)';
-  return `anotools: the tool maker is on, ${env.anotools.makerModel} at OpenAI at the level ${env.anotools.makerEffort}; a pod sends ${env.anotools.makerMessagesPerDay} messages in one day, keeps ${env.anotools.toolsPerDay} tools in 24 hours and ${env.anotools.toolsPerPod} in all`;
+  return `anotools: the tool maker is on, ${env.anotools.makerModel} at OpenAI at the level ${env.anotools.makerEffort}; a pod keeps ${env.anotools.toolsPerDay} tools in 24 hours and ${env.anotools.toolsPerPod} in all`;
 }
 
 /** The keys of a new anoCloudTool out of a message's `anocloudtool`: { photoKey, photoKeyPq, keySha256, secret }, each as a Buffer; or null when what came is not the four of them in their lengths. */
@@ -471,17 +473,21 @@ function readKeys(sent) {
  *                                24 hours; with `nextAt` and `perDay`
  *   409 joy is still answering   the pod's last message in the tool maker
  *                                is still under way
- *   429 too many messages today  the pod has sent its messages of the
- *                                day in the tool maker; with `nextAt`,
- *                                the moment at which that day of UTC
- *                                ends, and `perDay`
+ *   429 total limit reached      the pod has nothing left of its total
+ *                                limit; with `nextAt`, the moment at
+ *                                which the day of UTC ends
+ *   429 tools limit reached      the pod has nothing left of its tools
+ *                                limit; with `nextAt`, the same moment
  *
  * A pod that cannot keep a tool does not have one made. A pod that has
  * a draft can go on with it, and keeps it when a place is free.
  *
- * The message is counted as the last of the checks, as a message to Joy
- * is: a refused one is not counted, and one whose answer then fails is.
- * The count and the pod's row of tool_maker_messages are written in one
+ * The pod's two limits by cost are looked at as the last of the checks
+ * (costLimitRefusal in src/cost-limits/cost-limits.service.js), and a
+ * message that passed them is counted, as a message to Joy is: a
+ * refused one is not counted, and one whose answer then fails is.
+ * The look at the limits, the count and the pod's row of
+ * tool_maker_messages are in one
  * transaction that holds the pod's row of anopods: two messages of one
  * pod come one after the other, and the second finds the first under
  * way. From that row on the message is taken, and carryMessage carries
@@ -525,18 +531,19 @@ export async function prepareMessage(anopod, body) {
     const keep = await whetherPodCanKeep(anopodId);
     if (!keep.can) return limitRefusal(keep);
   }
-  const perDay = env.anotools.makerMessagesPerDay;
   const cloud = kept === null ? keys !== null : kept.cloud !== null;
   const taken = await withTransaction(async (client) => {
     await lockAnopod(client, anopodId);
     if (await makerMessageAtWork(client, anopodId)) return null;
-    const counted = await countMakerMessage(anopodId, perDay, client);
-    if (counted.day !== null) await writeMakerMessage(client, { anopodId, messageId, changes, cloud });
-    return counted;
+    const refusal = await costLimitRefusal(anopodId, { tools: true, db: client });
+    if (refusal !== null) return { refusal };
+    const day = await countMakerMessage(anopodId, client);
+    await writeMakerMessage(client, { anopodId, messageId, changes, cloud });
+    return { day };
   });
   if (taken === null) return refuse(409, 'joy is still answering');
-  const { day, dayEnds } = taken;
-  if (day === null) return { ...refuse(429, 'too many messages today'), nextAt: dayEnds.toISOString(), perDay };
+  if (taken.refusal !== undefined) return taken.refusal;
+  const { day } = taken;
   return {
     ok: true,
     status: 200,
@@ -1194,7 +1201,9 @@ export async function stopMessage(anopod, body) {
 /**
  * Adds the tokens that OpenAI counted for a message of the tool maker
  * to the pod's row of tool_maker_usage of the day on which the message
- * was counted. Called when Joy's work on the message has ended, however
+ * was counted, and takes what they cost off what the pod has left of
+ * its tools limit and of its total limit (src/cost-limits/). Called
+ * when Joy's work on the message has ended, however
  * it ended.
  * Nothing is written when OpenAI named no count. A write that fails
  * leaves one line in the log, and the answer stands. Never throws.
@@ -1207,4 +1216,5 @@ export async function recordMessage(message) {
   } catch (err) {
     console.log(`anotools: the tokens of a message in the tool maker were not written: ${errorWord(err)}`);
   }
+  await takeCostOff(message.anopodId, costOfMakerMessage(message.tokens), { tools: true });
 }

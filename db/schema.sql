@@ -1948,7 +1948,7 @@ CREATE OR REPLACE TRIGGER joy_usage_set_updated_at
   WHEN (OLD.* IS DISTINCT FROM NEW.*)
   EXECUTE FUNCTION set_updated_at();
 
-COMMENT ON TABLE  joy_usage                    IS 'One row per pod and day (UTC): how many messages the pod sent Joy that day in her own chat, the tokens Anthropic counted for them (spec section 30), since spec section 32 the web searches Anthropic made for them, since spec section 33 the pictures OpenAI made for them and, since spec section 37, the pictures the pod sent Joy with them. Holds no text of a message and no picture. The daily limit of messages, the daily number of searches, the daily number of pictures made and the daily number of pictures sent are read from it.';
+COMMENT ON TABLE  joy_usage                    IS 'One row per pod and day (UTC): how many messages the pod sent Joy that day in her own chat, the tokens Anthropic counted for them (spec section 30), since spec section 32 the web searches Anthropic made for them, since spec section 33 the pictures OpenAI made for them and, since spec section 37, the pictures the pod sent Joy with them. Holds no text of a message and no picture. A record of what the pod used: no limit is read from it, and what a pod has left of its two limits by cost is in cost_limits.';
 COMMENT ON COLUMN joy_usage.anopod_id          IS 'The pod.';
 COMMENT ON COLUMN joy_usage.day                IS 'The day, in UTC.';
 COMMENT ON COLUMN joy_usage.messages           IS 'The messages the pod sent Joy that day in her own chat. Counted when /ask-joy takes a message, before the company that answers is called, so a message that then fails is counted too. A message in the tool maker is counted in tool_maker_usage; a row of a day on which the code of before that table ran holds the tool maker''s messages and tokens too.';
@@ -2001,14 +2001,14 @@ COMMENT ON COLUMN chat_room_messages.target_message_id IS 'The message an edit o
 -- CREATE TABLE above, for a fresh database, as the table's last column
 -- until the Joy picture block; its comment is here only, after the
 -- column exists on a live one. A row that was written before the column
--- holds 0. No index: the column is read with its own row, by the
--- statement that counts a message. The code of before this block names
+-- holds 0. No index: the column is written with its own row, which a
+-- statement names by its key. The code of before this block names
 -- its columns in both of its statements on joy_usage, so it runs on a
 -- database that has the block. Idempotent: IF NOT EXISTS.
 
 ALTER TABLE joy_usage ADD COLUMN IF NOT EXISTS searches INTEGER NOT NULL DEFAULT 0 CHECK (searches >= 0);
 
-COMMENT ON COLUMN joy_usage.searches IS 'The web searches Anthropic made for the messages the pod sent Joy that day (usage.server_tool_use.web_search_requests), summed (spec section 32); 0 on a day without one. From JOY_DAILY_SEARCHES on, the pod''s further messages of that day go out without web search.';
+COMMENT ON COLUMN joy_usage.searches IS 'The web searches Anthropic made for the messages the pod sent Joy that day (usage.server_tool_use.web_search_requests), summed (spec section 32); 0 on a day without one.';
 
 
 -- The Joy picture block (2026-11-25, spec section 33): Joy has pictures
@@ -2017,14 +2017,14 @@ COMMENT ON COLUMN joy_usage.searches IS 'The web searches Anthropic made for the
 -- above, after searches, for a fresh database, as the table's last
 -- column until the Joy upload block; its comment is here only, after the
 -- column exists on a live one. A row that was written before the column
--- holds 0. No index: the column is read with its own row, by the
--- statement that counts a message. The code of before this block names
+-- holds 0. No index: the column is written with its own row, which a
+-- statement names by its key. The code of before this block names
 -- its columns in both of its statements on joy_usage, so it runs on a
 -- database that has the block. Idempotent: IF NOT EXISTS.
 
 ALTER TABLE joy_usage ADD COLUMN IF NOT EXISTS pictures INTEGER NOT NULL DEFAULT 0 CHECK (pictures >= 0);
 
-COMMENT ON COLUMN joy_usage.pictures IS 'The pictures OpenAI made for the messages the pod sent Joy that day (spec section 33); 0 on a day without one. A picture that OpenAI refused, or that failed, is not counted. From JOY_DAILY_PICTURES on, the pod''s further messages of that day go out without the picture tool.';
+COMMENT ON COLUMN joy_usage.pictures IS 'The pictures OpenAI made for the messages the pod sent Joy that day (spec section 33); 0 on a day without one. A picture that OpenAI refused, or that failed, is not counted.';
 
 
 -- The notification number block (2026-11-25, spec section 34): every
@@ -2111,17 +2111,17 @@ COMMENT ON COLUMN joy_files.updated_at IS 'When the file''s text last changed. M
 -- above, as the table's last column, after pictures, for a fresh
 -- database; its comment is here only, after the column exists on a live
 -- one. A row that was written before the column holds 0. No index: the
--- column is read with its own row, by the statement that counts a
--- message, and raised by a statement of its own that names the row by
+-- column is raised by a statement of its own that names the row by
 -- its key. No picture is stored: the column is a number. The code of
 -- before this block names its columns in both of its statements on
 -- joy_usage, so it runs on a database that has the block. The code of
--- this block reads the column when it counts a message, so the block
--- goes onto a database before that code runs. Idempotent: IF NOT EXISTS.
+-- this block raises the column for a message that carries a picture, so
+-- the block goes onto a database before that code runs. Idempotent: IF
+-- NOT EXISTS.
 
 ALTER TABLE joy_usage ADD COLUMN IF NOT EXISTS uploads INTEGER NOT NULL DEFAULT 0 CHECK (uploads >= 0);
 
-COMMENT ON COLUMN joy_usage.uploads IS 'The pictures the pod sent Joy that day, one with a message (spec section 37); 0 on a day without one. Counted when /ask-joy takes a message with a picture, before the company that answers is called, so a picture whose answer then fails is counted too, and so is the same picture sent again. From JOY_DAILY_UPLOADS on, a further message of that day that carries a picture is refused; messages that come at the same moment can pass the number.';
+COMMENT ON COLUMN joy_usage.uploads IS 'The pictures the pod sent Joy that day, one with a message (spec section 37); 0 on a day without one. Counted when /ask-joy takes a message with a picture, before the company that answers is called, so a picture whose answer then fails is counted too, and so is the same picture sent again.';
 
 
 -- ---------------------------------------------------------------------------
@@ -3646,13 +3646,11 @@ COMMENT ON COLUMN anotool_timer.told_until IS 'The moment up to which the timer 
 -- anotool_usage is one row for each anoPod and day, by the clock of UTC:
 -- how many questions the pod's tools asked each of the two models on
 -- that day, the tokens that the two companies counted for them, and the
--- steps of the large model's web search that were a search. An anoPod's
--- tools ask the small model ANOTOOLS_SMALL_QUESTIONS_PER_DAY questions
--- on one day and the large model ANOTOOLS_LARGE_QUESTIONS_PER_DAY, over
--- all the pod's tools, counted from these rows. A question is counted
--- with one statement that adds 1 unless the row has reached the model's
--- number, so two questions at the same moment cannot both take the last
--- place. A message to Joy in her own chat is counted in joy_usage and a
+-- steps of the large model's web search that were a search. The rows
+-- are a record of what a pod's tools asked: no limit is read from them,
+-- and what a question costs counts toward the pod's total limit (the
+-- block of the limits by cost). A question is counted with one
+-- statement. A message to Joy in her own chat is counted in joy_usage and a
 -- message in the tool maker in tool_maker_usage, neither of them here,
 -- and a tool's question and its web searches are counted in neither of
 -- those two tables. No row is deleted.
@@ -3684,14 +3682,14 @@ CREATE TABLE IF NOT EXISTS anotool_usage (
   PRIMARY KEY (anopod_id, day)
 );
 
-COMMENT ON TABLE  anotool_usage                     IS 'The questions that the anoTools ask a model, one row per pod and day (UTC): how many questions the pod''s tools asked the small model and the large model on that day, the tokens that Anthropic and OpenAI counted for them, and the web searches that OpenAI made for them. Holds no text of a question, no photo and no answer. Written by /press-anotool-button, by a button of the anoSkill ask_small_model or ask_large_model: the question is counted before the company is asked, and the tokens are added when its answer has ended. The day''s number of questions to each model is read from it. In the clear; handed to nobody. No row is deleted. It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  anotool_usage                     IS 'The questions that the anoTools ask a model, one row per pod and day (UTC): how many questions the pod''s tools asked the small model and the large model on that day, the tokens that Anthropic and OpenAI counted for them, and the web searches that OpenAI made for them. Holds no text of a question, no photo and no answer. Written by /press-anotool-button, by a button of the anoSkill ask_small_model or ask_large_model: the question is counted before the company is asked, and the tokens are added when its answer has ended. No limit is read from it. In the clear; handed to nobody. No row is deleted. It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN anotool_usage.anopod_id           IS 'The pod whose tools asked: the session that sent the press, never a value of the request.';
 COMMENT ON COLUMN anotool_usage.day                 IS 'The day, in UTC, by this server''s clock.';
-COMMENT ON COLUMN anotool_usage.small_questions     IS 'The questions that the pod''s tools asked the small model that day, over all its tools. Counted when a press has passed its checks, right before Anthropic is asked, so a refused press is not counted and a question whose answer then fails is. From ANOTOOLS_SMALL_QUESTIONS_PER_DAY on, a further question of that day to the small model is refused.';
+COMMENT ON COLUMN anotool_usage.small_questions     IS 'The questions that the pod''s tools asked the small model that day, over all its tools. Counted when a press has passed its checks, right before Anthropic is asked, so a refused press is not counted and a question whose answer then fails is.';
 COMMENT ON COLUMN anotool_usage.small_input_tokens  IS 'The tokens in that Anthropic counted for those questions, summed. A question whose answer broke off before its end adds none.';
 COMMENT ON COLUMN anotool_usage.small_output_tokens IS 'The tokens out that Anthropic counted for those questions, summed.';
-COMMENT ON COLUMN anotool_usage.large_questions     IS 'The questions that the pod''s tools asked the large model that day, over all its tools. Counted as small_questions is, right before OpenAI is asked. From ANOTOOLS_LARGE_QUESTIONS_PER_DAY on, a further question of that day to the large model is refused.';
-COMMENT ON COLUMN anotool_usage.large_input_tokens  IS 'The tokens in that OpenAI counted for those questions at the full price, summed: its count of the tokens in without the ones that were read from its cache. A question whose answer broke off before its end adds none.';
+COMMENT ON COLUMN anotool_usage.large_questions     IS 'The questions that the pod''s tools asked the large model that day, over all its tools. Counted as small_questions is, right before OpenAI is asked.';
+COMMENT ON COLUMN anotool_usage.large_input_tokens  IS 'The tokens in that OpenAI counted for those questions without the ones that were read from its cache, summed. The tokens that OpenAI wrote to its cache for a question are among them. A question whose answer broke off before its end adds none.';
 COMMENT ON COLUMN anotool_usage.large_cached_tokens IS 'The tokens in that OpenAI read from its cache for those questions, summed.';
 COMMENT ON COLUMN anotool_usage.large_output_tokens IS 'The tokens out that OpenAI counted for those questions, the model''s thinking included, summed.';
 COMMENT ON COLUMN anotool_usage.large_searches      IS 'The web searches that OpenAI made for those questions, summed: the steps of its search tool that were a search. 0 on a day without one. They are not counted among Joy''s web searches of the day.';
@@ -4446,12 +4444,11 @@ $$;
 --
 -- tool_maker_usage is one row for each anoPod and day, by the clock of
 -- UTC: how many messages the pod sent in the tool maker on that day, and
--- the tokens that OpenAI counted for them. An anoPod sends
--- ANOTOOLS_MAKER_MESSAGES_PER_DAY messages in the tool maker on one day,
--- counted from these rows. Every message counts, also one that Joy
--- answers in words alone. A message is counted with one statement that
--- adds 1 unless the row has reached that number, so two messages at the
--- same moment cannot both take the last place. No row is deleted.
+-- the tokens that OpenAI counted for them. Every message is counted,
+-- also one that Joy answers in words alone, with one statement. The
+-- rows are a record of what a pod sent: no limit is read from them, and
+-- what a message costs counts toward the pod's tools limit and its
+-- total limit (the block of the limits by cost). No row is deleted.
 --
 -- The code of before this block counts a message of the tool maker in
 -- joy_usage, among the pod's messages to Joy, and adds its tokens there.
@@ -4482,10 +4479,10 @@ CREATE TABLE IF NOT EXISTS tool_maker_usage (
   PRIMARY KEY (anopod_id, day)
 );
 
-COMMENT ON TABLE  tool_maker_usage                    IS 'The messages of the tool maker, one row per pod and day (UTC): how many messages the pod sent in the tool maker on that day, and the tokens that OpenAI counted for them. Holds no text of a message and nothing of a tool. Written by /ask-tool-maker: the message is counted before OpenAI is asked, and the tokens are added when its answer has ended. The day''s number of messages in the tool maker is read from it. In the clear; handed to nobody. No row is deleted. It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  tool_maker_usage                    IS 'The messages of the tool maker, one row per pod and day (UTC): how many messages the pod sent in the tool maker on that day, and the tokens that OpenAI counted for them. Holds no text of a message and nothing of a tool. Written by /ask-tool-maker: the message is counted before OpenAI is asked, and the tokens are added when its answer has ended. No limit is read from it. In the clear; handed to nobody. No row is deleted. It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN tool_maker_usage.anopod_id          IS 'The pod that sent the messages: the session that sent them, never a value of the request.';
 COMMENT ON COLUMN tool_maker_usage.day                IS 'The day, in UTC, by this server''s clock.';
-COMMENT ON COLUMN tool_maker_usage.messages           IS 'The messages that the pod sent in the tool maker that day, every one of them, also one that Joy answered in words alone. Counted when a message has passed its checks, right before OpenAI is asked, so a refused message is not counted and a message whose answer then fails is. From ANOTOOLS_MAKER_MESSAGES_PER_DAY on, a further message of that day is refused.';
+COMMENT ON COLUMN tool_maker_usage.messages           IS 'The messages that the pod sent in the tool maker that day, every one of them, also one that Joy answered in words alone. Counted when a message has passed its checks, right before OpenAI is asked, so a refused message is not counted and a message whose answer then fails is.';
 COMMENT ON COLUMN tool_maker_usage.input_tokens       IS 'The tokens in that OpenAI counted for those messages at the full price, summed: its count of the tokens in without the ones that were read from its cache or written to it.';
 COMMENT ON COLUMN tool_maker_usage.output_tokens      IS 'The tokens out that OpenAI counted for those messages, the model''s thinking included, summed.';
 COMMENT ON COLUMN tool_maker_usage.cache_read_tokens  IS 'The tokens in that OpenAI read from its cache for those messages, summed.';
@@ -4763,11 +4760,12 @@ COMMENT ON COLUMN anotools.libraries IS 'The names of the ready-made libraries t
 -- index is made with the table, by its primary key, the pod.
 --
 -- The locks. /ask-tool-maker takes the pod's row of anopods, then
--- writes the pod's row of tool_maker_usage, then the pod's row here, in
--- one transaction. Every other write here is one statement on the pod's
--- row alone, the timer's one delete of the old rows, or a transaction
--- that writes the pod's row first and a new row of notifications after
--- it. A run of this file never locks the table.
+-- writes the pod's row of cost_limits, then the pod's row of
+-- tool_maker_usage, then the pod's row here, in one transaction. Every
+-- other write here is one statement on the pod's row alone, the timer's
+-- one delete of the old rows, or a transaction that writes the pod's
+-- row first and a new row of notifications after it. A run of this file
+-- never locks the table.
 -- So no two of them wait for each other in a ring.
 --
 -- The code of before this block does not read the table, so it runs on a
@@ -6384,3 +6382,85 @@ COMMENT ON COLUMN news_pictures.picture_id IS 'The picture''s id, 32 random byte
 COMMENT ON COLUMN news_pictures.country    IS 'The country whose edition the picture belongs to: its rows are deleted when that country gets a new edition.';
 COMMENT ON COLUMN news_pictures.image      IS 'The picture''s bytes, a JPEG, at most 4,194,304 bytes.';
 COMMENT ON COLUMN news_pictures.created_at IS 'When the row was inserted. Set by default, never changed.';
+
+-- ---------------------------------------------------------------------------
+-- The block of the limits by cost: how much an anoPod can have a
+-- company's AI model do, counted as what the company charges for it, in
+-- one new table. It alters no table.
+--
+-- An anoPod has two limits. Every message in the tool maker counts
+-- toward the tools limit. Everything counts toward the total limit: a
+-- message in the tool maker; a message to Joy in her own chat, with its
+-- web searches and its picture; and a question that a button of an
+-- anoTool asks a model, a new layout among them. Each limit gets an
+-- amount added on every day of UTC and holds an amount at the most, by
+-- four settings of this server (src/config/env.js, readCostLimits):
+-- what a pod does not use on one day stays for the next, up to the
+-- most.
+--
+-- cost_limits has one row for each anoPod: what the pod has left of
+-- each limit, in millionths of a US dollar, and the day of UTC up to
+-- which the days' amounts are added. A pod with no row has the most of
+-- both limits, and gets its row with its first request that asks a
+-- model: so every pod has the most when this block comes onto a
+-- database, and so has a new pod.
+--
+-- Right before a request goes to a company, this server adds to the
+-- pod's row what the days since added_on bring, up to the most, sets
+-- added_on to the current day, and reads the row
+-- (src/cost-limits/cost-limits.queries.js). A pod that has nothing left
+-- of a limit that the request counts toward, an amount of 0 or less, is
+-- refused, and is told the moment at which the day ends. When the
+-- answer has ended, what it cost is worked out from the tokens, the web
+-- searches and the picture that the company counted for it, at the
+-- prices of this server's settings, and taken off the row. A request's
+-- cost is known only then. So a pod that has anything left has its next
+-- request answered, and so has every request of the pod that arrives
+-- while that one is under way: each can bring an amount below 0, by its
+-- own cost, and the next days' amounts are added to the amount below 0.
+--
+-- A request that is stopped before the company has named its count
+-- takes nothing off: a company names its count in an answer's last
+-- event. That is a request whose wallet goes away during the answer,
+-- at /ask-joy and at /press-anotool-button, and a request that a
+-- member's stop ends in the tool maker.
+--
+-- Each of the two statements names the row by its key and changes it in
+-- one step, so two requests of one pod at the same moment neither add a
+-- day twice nor lose what one of them takes off.
+--
+-- The locks. /ask-tool-maker writes the pod's row inside its
+-- transaction, after it took the pod's row of anopods and before it
+-- writes the pod's rows of tool_maker_usage and tool_maker_messages.
+-- Every other write of the table is one statement on the pod's row
+-- alone. So no two of them wait for each other in a ring.
+--
+-- The amounts are plain numbers, in the clear, as the counts of tokens
+-- in joy_usage, tool_maker_usage and anotool_usage are, from which no
+-- limit is read. No route hands a row out: a pod learns of a limit only
+-- when it is refused at it. No row is deleted.
+--
+-- What this table does not have, and why: no index by a statement of
+-- its own, no trigger and no times, as anotool_usage has none, whose
+-- block says why. The index is made with the table, by its primary key,
+-- the pod.
+--
+-- The code of before this block does not read the table, so it runs on
+-- a database that has the block. The code of this block writes the
+-- table at every request that asks a model, so the block goes onto a
+-- database before that code runs. Stand-alone: no foreign keys.
+-- Idempotent: IF NOT EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS cost_limits (
+  anopod_id  BYTEA  PRIMARY KEY CHECK (octet_length(anopod_id) = 32),
+  tools_left BIGINT NOT NULL,
+  total_left BIGINT NOT NULL,
+  added_on   DATE   NOT NULL
+);
+
+COMMENT ON TABLE  cost_limits            IS 'The two limits by cost, one row per pod: what the pod has left of its tools limit and of its total limit, in millionths of a US dollar, and the day of UTC up to which the days'' amounts are added. Written by the three routes that ask a company''s AI model, /ask-joy, /ask-tool-maker and /press-anotool-button (src/cost-limits/): the days'' amounts are added right before a request goes to a company, and what the request cost is taken off when its answer has ended. A pod with no row has the most of both limits. Holds no text and nothing else of a request. In the clear; handed to nobody. No row is deleted. It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN cost_limits.anopod_id  IS 'The pod: the session that sent the request, never a value of the request.';
+COMMENT ON COLUMN cost_limits.tools_left IS 'What the pod has left of its tools limit, in millionths of a US dollar. Every message in the tool maker counts toward it. It can be below 0: the last message before the limit can cost more than was left, and the next days'' amounts are added to it. A message in the tool maker is refused while it is 0 or less.';
+COMMENT ON COLUMN cost_limits.total_left IS 'What the pod has left of its total limit, in millionths of a US dollar. A message in the tool maker, a message to Joy in her own chat with its web searches and its picture, and a question of an anoTool to a model count toward it. It can be below 0, as tools_left can. Each of those requests is refused while it is 0 or less.';
+COMMENT ON COLUMN cost_limits.added_on   IS 'The day of UTC, by the database''s clock, up to which the days'' amounts are added to the two columns: the day of the pod''s last request that asked whether it has something left.';

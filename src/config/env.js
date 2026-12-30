@@ -181,12 +181,12 @@ function optionalSize(name, fallback) {
  * The settings of Joy, the wallet's AI (src/joy/, spec section 30). With
  * ANTHROPIC_API_KEY set Joy is on. Without it Joy is off: /ask-joy says
  * so, and nothing is sent to Anthropic. No error ever prints the key.
- * The two after the first five are her web search's (spec section 32):
- * each may be 0, and 0 in either switches web search off. The six after
- * those are her pictures' (spec section 33). With OPENAI_API_KEY set Joy
+ * The one after the first four is her web search's (spec section 32):
+ * it may be 0, which switches web search off. The five after
+ * it are her pictures' (spec section 33). With OPENAI_API_KEY set Joy
  * can have a picture made. Without it she cannot, nothing is sent to
- * OpenAI, and everything else is as it was. JOY_DAILY_PICTURES may be 0,
- * which switches pictures off too. No error ever prints that key either.
+ * OpenAI, and everything else is as it was. No error ever prints that
+ * key either.
  *
  * The four after those are of spec section 36. JOY_PROVIDER picks the
  * company whose model writes Joy's answers: anthropic or openai, and
@@ -197,15 +197,15 @@ function optionalSize(name, fallback) {
  * three settings that begin JOY_OPENAI_. The first four settings are
  * Anthropic's and are then not used for Joy; the first of them, the
  * key, is used for other things too, whoever answers Joy (the end of
- * this comment). The fifth, JOY_DAILY_MESSAGES, is
- * for both, as her web search's and her pictures' numbers are. One of
- * them counts another thing with openai: JOY_MAX_SEARCHES is then the
+ * this comment). Her web search's number and her pictures' settings
+ * are for both. The number
+ * counts another thing with openai: JOY_MAX_SEARCHES is then the
  * most steps of OpenAI's search tool for one request (spec 36.5).
  *
- * The last is of spec section 37: JOY_DAILY_UPLOADS, how many pictures
- * one pod may send Joy in one day. It may be 0, which switches uploads
- * off: a message that carries a picture is then refused. It is for both
- * companies.
+ * No setting here is a number of a day. How much an anoPod can ask of
+ * Joy is the total limit, one of the two limits by cost
+ * (readCostLimits), and the prices of her models and of a picture
+ * stand with those limits.
  *
  * The two keys are not Joy's alone: a key belongs to an account at a
  * company and not to one feature. With ANTHROPIC_API_KEY a search by a
@@ -220,20 +220,16 @@ function readJoy() {
     model: optionalText('JOY_MODEL') ?? 'claude-haiku-5-5',
     effort: optionalChoice('JOY_EFFORT', ['low', 'medium', 'high'], 'medium'),
     maxTokens: optionalInteger('JOY_MAX_TOKENS', 16_000),
-    dailyMessages: optionalInteger('JOY_DAILY_MESSAGES', 300),
     maxSearches: optionalCount('JOY_MAX_SEARCHES', 3),
-    dailySearches: optionalCount('JOY_DAILY_SEARCHES', 100),
     openaiApiKey: optionalText('OPENAI_API_KEY'),
     pictureModel: optionalText('JOY_PICTURE_MODEL') ?? 'gpt-image-2.6-flare',
     pictureQuality: optionalChoice('JOY_PICTURE_QUALITY', ['low', 'medium', 'high'], 'low'),
     pictureSize: optionalSize('JOY_PICTURE_SIZE', '1024x1024'),
     pictureFormat: optionalChoice('JOY_PICTURE_FORMAT', ['jpeg', 'png', 'webp'], 'jpeg'),
-    dailyPictures: optionalCount('JOY_DAILY_PICTURES', 30),
     provider: optionalChoice('JOY_PROVIDER', ['anthropic', 'openai'], 'anthropic'),
     openaiModel: optionalText('JOY_OPENAI_MODEL') ?? 'gpt-6.2-sol',
     openaiEffort: optionalChoice('JOY_OPENAI_EFFORT', ['low', 'medium', 'high'], 'medium'),
     openaiMaxTokens: optionalInteger('JOY_OPENAI_MAX_TOKENS', 16_000),
-    dailyUploads: optionalCount('JOY_DAILY_UPLOADS', 50),
   });
 }
 
@@ -402,25 +398,25 @@ const ANOTOOL_BUCKET_SETTINGS = Object.freeze([
  * when they hold no space and no character outside the plain ones of a
  * keyboard.
  *
- * And three for a button of a tool that asks a model, each with a
- * default: how many questions an anoPod's tools ask the small model on
- * one day, and how many the large model, by the clock of UTC and over
- * all the pod's tools, where 0 switches that model off for tools; and
+ * And one for a button of a tool that asks a model, with a default:
  * the model of OpenAI that is the large model. Its default is the name
  * that JOY_OPENAI_MODEL has by default, so that a tool's button asks
  * the model that answers as Joy while neither setting is set, and no
  * setting of Joy's has a second job for a tool's buttons. The two keys
  * are ANTHROPIC_API_KEY and OPENAI_API_KEY, which stand among Joy's
- * settings.
+ * settings: a model is on for the tools where its company's key is
+ * set. The questions of an anoPod's tools have no number of a day: a
+ * question counts toward the total limit, one of the two limits by
+ * cost (readCostLimits).
  *
- * And five for the tool maker, in which a member has Joy make a tool,
+ * And four for the tool maker, in which a member has Joy make a tool,
  * each with a default: the model of OpenAI that makes the tools, and
  * how hard it thinks, which are the tool maker's own, so that no
  * setting of Joy's chat has a second job for the tool maker; how many
- * messages an anoPod sends in the tool maker on one day, by the clock
- * of UTC; how many tools an anoPod keeps in any 24 hours; and how many
+ * tools an anoPod keeps in any 24 hours; and how many
  * kept tools it has at the most. The tool maker has no switch of its
  * own: it is on where OPENAI_API_KEY is set, whoever answers as Joy.
+ * A message in the tool maker counts toward both limits by cost.
  */
 function readAnotools() {
   const megabytesPerTool = optionalInteger('ANOTOOLS_MEGABYTES_PER_TOOL', 100);
@@ -428,12 +424,9 @@ function readAnotools() {
   const photosPerDay = optionalInteger('ANOTOOLS_PHOTOS_PER_DAY', 100);
   const peoplePerTool = optionalInteger('ANOTOOLS_PEOPLE_PER_TOOL', 50);
   const asking = {
-    smallQuestionsPerDay: optionalCount('ANOTOOLS_SMALL_QUESTIONS_PER_DAY', 200),
-    largeQuestionsPerDay: optionalCount('ANOTOOLS_LARGE_QUESTIONS_PER_DAY', 50),
     largeModel: optionalText('ANOTOOLS_LARGE_MODEL') ?? 'gpt-6.2-sol',
     makerModel: optionalText('ANOTOOLS_MAKER_MODEL') ?? 'gpt-6.3-astra',
     makerEffort: optionalChoice('ANOTOOLS_MAKER_EFFORT', ['low', 'medium', 'high'], 'high'),
-    makerMessagesPerDay: optionalInteger('ANOTOOLS_MAKER_MESSAGES_PER_DAY', 10),
     toolsPerDay: optionalInteger('ANOTOOLS_TOOLS_PER_DAY', 4),
     toolsPerPod: optionalInteger('ANOTOOLS_TOOLS_PER_POD', 200),
   };
@@ -619,6 +612,93 @@ function readNews() {
   });
 }
 
+/**
+ * A price in US dollars as a whole number of millionths of a dollar:
+ * 0.125 is 125,000. A price is written in digits, at most four of them
+ * before a point and at most six after it. Null for any other text. It
+ * is worked out from the digits as they stand, so no price is rounded.
+ */
+function millionthsOf(text) {
+  if (!/^(0|[1-9][0-9]{0,3})(\.[0-9]{1,6})?$/.test(text)) return null;
+  const [dollars, part = ''] = text.split('.');
+  return Number(dollars) * 1_000_000 + Number(part.padEnd(6, '0'));
+}
+
+/** An optional price in US dollars, in millionths of a dollar; `fallback`, a price as text, when the variable is not set. */
+function optionalPrice(name, fallback) {
+  const value = optionalText(name);
+  const price = millionthsOf(value ?? fallback);
+  if (price === null) throw new Error(`${name} must be a price in US dollars, such as 0.01 or 2.5, got "${value}"`);
+  return price;
+}
+
+/**
+ * The optional prices of one model: four prices in US dollars for a
+ * million tokens, with a comma between two of them, in this order: the
+ * tokens in, the tokens out, the tokens read from the company's cache,
+ * and the tokens written to it. `fallback`, the four as text, when the
+ * variable is not set. Returns { input, output, cacheRead, cacheWrite },
+ * each in millionths of a dollar for a million tokens.
+ */
+function optionalPrices(name, fallback) {
+  const value = optionalText(name);
+  const prices = (value ?? fallback).split(',').map((price) => millionthsOf(price.trim()));
+  if (prices.length !== 4 || prices.includes(null)) {
+    throw new Error(`${name} must be four prices in US dollars with a comma between two of them, such as 2,10,0.1,2.5, got "${value}"`);
+  }
+  const [input, output, cacheRead, cacheWrite] = prices;
+  return Object.freeze({ input, output, cacheRead, cacheWrite });
+}
+
+/**
+ * The settings of the two limits by cost (src/cost-limits/): how much an
+ * anoPod can have a company's AI model do, counted as what the company
+ * charges for it. Four numbers of whole US dollars, each with a
+ * default: what the tools limit gets added on each day of UTC and what
+ * it holds at the most, and the same two for the total limit. A message
+ * in the tool maker counts toward both limits. A message to Joy in her
+ * own chat, with its web searches and its picture, and a question that
+ * a button of an anoTool asks a model, a new layout among them, count
+ * toward the total limit alone. What a day adds and a pod does not use
+ * stays, up to the most.
+ *
+ * And the prices by which a request's cost is worked out, each with a
+ * default: what the company's own price page names for the model that
+ * the setting beside it has by default. Five are the four prices of a
+ * model (optionalPrices): of the model that answers as Joy at Anthropic
+ * (JOY_MODEL) and of the one at OpenAI (JOY_OPENAI_MODEL), of the small
+ * model of the anoTools, of their large model (ANOTOOLS_LARGE_MODEL)
+ * and of the tool maker's model (ANOTOOLS_MAKER_MODEL). A settings file
+ * that names another model gets that model's prices with it: nothing
+ * here holds the two together. Three are the price of one thing: of one
+ * web search at Anthropic, of one web search at OpenAI, and of one
+ * picture that Joy has made, which is what OpenAI charges for a picture
+ * of JOY_PICTURE_MODEL in the size and the quality of JOY_PICTURE_SIZE
+ * and JOY_PICTURE_QUALITY.
+ *
+ * Everything is handed on in millionths of a US dollar, as whole
+ * numbers.
+ */
+function readCostLimits() {
+  const dollars = (name, fallback) => optionalIntegerAtMost(name, fallback, 1_000_000) * 1_000_000;
+  return Object.freeze({
+    toolsPerDay: dollars('TOOLS_LIMIT_USD_PER_DAY', 10),
+    toolsMost: dollars('TOOLS_LIMIT_USD_MOST', 40),
+    totalPerDay: dollars('TOTAL_LIMIT_USD_PER_DAY', 20),
+    totalMost: dollars('TOTAL_LIMIT_USD_MOST', 80),
+    prices: Object.freeze({
+      joy: optionalPrices('JOY_PRICES', '0.1,0.5,0.01,0.125'),
+      joyOpenai: optionalPrices('JOY_OPENAI_PRICES', '2,10,0.1,2.5'),
+      small: optionalPrices('ANOTOOLS_SMALL_PRICES', '0.1,0.5,0.01,0.125'),
+      large: optionalPrices('ANOTOOLS_LARGE_PRICES', '2,10,0.1,2.5'),
+      maker: optionalPrices('ANOTOOLS_MAKER_PRICES', '8,40,0.4,10'),
+      anthropicSearch: optionalPrice('ANTHROPIC_SEARCH_PRICE', '0.01'),
+      openaiSearch: optionalPrice('OPENAI_SEARCH_PRICE', '0.01'),
+      picture: optionalPrice('JOY_PICTURE_PRICE', '0.025'),
+    }),
+  });
+}
+
 export const env = Object.freeze({
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT) || 3100,
@@ -744,27 +824,24 @@ export const env = Object.freeze({
 
   // Joy, the wallet's AI (src/joy/, spec section 30): Anthropic's API key
   // (without it Joy is off); the model that writes her answers; how hard
-  // the model thinks before it answers (low, medium or high); the most
-  // tokens one request to Anthropic may write, thinking included; and how
-  // many messages one pod may send in her own chat in one day (UTC).
+  // the model thinks before it answers (low, medium or high); and the
+  // most tokens one request to Anthropic may write, thinking included.
   // Her web search (spec section 32): the most web searches for one
-  // message; and from how many web searches in one day (UTC) a pod's
-  // further messages go out without web search. 0 in either switches
+  // message. 0 switches
   // web search off. Her
   // pictures (spec section 33): OpenAI's API key (without it Joy makes
-  // no picture); OpenAI's image model; the quality of a picture (low,
-  // medium or high), its width and height in pixels and its file format
-  // (jpeg, png or webp); and from how many pictures in one day (UTC) a
-  // pod's further messages go out without the picture tool. 0 switches
-  // pictures off. Who answers (spec section 36): the company whose model
+  // no picture); OpenAI's image model; and the quality of a picture
+  // (low, medium or high), its width and height in pixels and its file
+  // format (jpeg, png or webp). Who answers (spec section 36): the
+  // company whose model
   // writes her answers, anthropic or openai (anthropic when not set);
   // and for openai, whose key is the pictures' key, its model, how hard
   // that model thinks (low, medium or high) and the most tokens one
   // request to OpenAI may write, thinking included. With openai the
-  // first number of her web search is the most steps of OpenAI's search
-  // tool for one request. Pictures from a member (spec section 37): how
-  // many pictures one pod may send her in one day (UTC). 0 switches
-  // uploads off. The two keys are not Joy's alone: with Anthropic's a
+  // number of her web search is the most steps of OpenAI's search
+  // tool for one request. A picture that a member sends her (spec
+  // section 37) has no setting. How much a pod can ask of her is the
+  // total limit (costLimits, below). The two keys are not Joy's alone: with Anthropic's a
   // search by a sentence is translated and a tool's button asks the
   // small model, and with OpenAI's a tool's button asks the large model
   // (the comment of readJoy).
@@ -800,14 +877,12 @@ export const env = Object.freeze({
   // settings set, and the image scanner on: a tool's photos are on. None
   // of the seven set: they are off, and with them a picture of a tool's
   // own and the Word file of a document that has a photo; everything
-  // else of the anoTools works. And for a button that asks a model: how
-  // many questions an anoPod's tools ask the small model and the large
-  // model on one day (UTC), where 0 switches that model off for tools,
-  // and OpenAI's model that is the large one. A document's Word file and
+  // else of the anoTools works. And for a button that asks a model:
+  // OpenAI's model that is the large one. A document's Word file and
   // the check of a new layout are made by the AI server, at the image
   // scanner's address for it, and have no setting of their own. And for
   // the tool maker: OpenAI's model that makes the tools and how hard it
-  // thinks, how many messages an anoPod sends in it on one day (UTC),
+  // thinks,
   // how many tools an anoPod keeps in any 24 hours, and how many kept
   // tools it has at the most. The tool maker is on where OPENAI_API_KEY
   // is set.
@@ -856,6 +931,15 @@ export const env = Object.freeze({
   // and the quality of an edition's pictures. This server makes
   // editions where NEWS_SECRET_SHA256 and OPENAI_API_KEY are set.
   news: readNews(),
+
+  // The two limits by cost (src/cost-limits/): what the tools limit and
+  // the total limit each get added on a day of UTC and hold at the
+  // most, in whole US dollars; and the prices by which a request's cost
+  // is worked out: the four prices of each of the five models, the
+  // price of a web search at each of the two companies, and the price
+  // of a picture that Joy has made. All are handed on in millionths of
+  // a US dollar.
+  costLimits: readCostLimits(),
 });
 
 // WEB_ORIGIN is the list for every route that checks a passkey. With the

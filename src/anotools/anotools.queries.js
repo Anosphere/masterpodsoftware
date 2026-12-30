@@ -973,36 +973,29 @@ const QUESTIONS = Object.freeze({ small: 'small_questions', large: 'large_questi
 /**
  * Counts one question to `model`, 'small' or 'large', for the pod on
  * today's row of anotool_usage (the day in UTC, by the database's
- * clock), unless the row already holds `perDay` questions to that
- * model. One statement, so two questions at the same instant cannot both
- * take the last place. Returns { day, dayEnds }: the row's day as text
- * (YYYY-MM-DD), or null when the pod has asked its number; and the
- * moment at which that day ends, a Date, which is when the pod can ask
- * again.
+ * clock), with one statement. Returns the row's day as text
+ * (YYYY-MM-DD). The count is a record of what the pod's tools asked: no
+ * limit is read from it.
  */
-export async function countQuestion(anopodId, model, perDay) {
+export async function countQuestion(anopodId, model) {
   const column = QUESTIONS[model];
   const { rows } = await pool.query(
-    `WITH counted AS (
-       INSERT INTO anotool_usage (anopod_id, day, ${column}) VALUES ($1, (now() AT TIME ZONE 'UTC')::date, 1)
-       ON CONFLICT (anopod_id, day) DO UPDATE SET ${column} = anotool_usage.${column} + 1
-         WHERE anotool_usage.${column} < $2
-       RETURNING day::text AS day
-     )
-     SELECT (SELECT day FROM counted) AS day,
-            ((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC' AS day_ends`,
-    [anopodId, perDay],
+    `INSERT INTO anotool_usage (anopod_id, day, ${column}) VALUES ($1, (now() AT TIME ZONE 'UTC')::date, 1)
+     ON CONFLICT (anopod_id, day) DO UPDATE SET ${column} = anotool_usage.${column} + 1
+     RETURNING day::text AS day`,
+    [anopodId],
   );
-  return { day: rows[0].day, dayEnds: rows[0].day_ends };
+  return rows[0].day;
 }
 
 /**
  * Adds what a company counted for one question to the pod's row of
  * `day` (the text that countQuestion returned). `tokens` is { input,
  * cached, output, searches }, each a number of 0 or more: for the small
- * model the tokens in and out; for the large model the tokens in at the
- * full price, the tokens read from OpenAI's cache, the tokens out, and
- * the steps of its web search that were a search.
+ * model the tokens in and out; for the large model the tokens in
+ * without the ones read from OpenAI's cache (the ones that OpenAI wrote
+ * to its cache are among them), the tokens read from the cache, the
+ * tokens out, and the steps of its web search that were a search.
  */
 export async function addQuestionTokens(anopodId, day, model, tokens) {
   if (model === 'small') {
@@ -1028,28 +1021,20 @@ export async function addQuestionTokens(anopodId, day, model, tokens) {
 
 /**
  * Counts one message of the tool maker for the pod on today's row of
- * tool_maker_usage (the day in UTC, by the database's clock), unless
- * the row already holds `perDay` messages. One statement, so two
- * messages at the same instant cannot both take the last place. Returns
- * { day, dayEnds }: the row's day as text (YYYY-MM-DD), or null when
- * the pod has sent its number; and the moment at which that day ends, a
- * Date, which is when the pod can write in the tool maker again. A
+ * tool_maker_usage (the day in UTC, by the database's clock), with one
+ * statement. Returns the row's day as text (YYYY-MM-DD). A
  * message is counted in the transaction that takes it, on that
- * transaction's client (`db`).
+ * transaction's client (`db`). The count is a record of what the pod
+ * sent: no limit is read from it.
  */
-export async function countMakerMessage(anopodId, perDay, db = pool) {
+export async function countMakerMessage(anopodId, db = pool) {
   const { rows } = await db.query(
-    `WITH counted AS (
-       INSERT INTO tool_maker_usage (anopod_id, day, messages) VALUES ($1, (now() AT TIME ZONE 'UTC')::date, 1)
-       ON CONFLICT (anopod_id, day) DO UPDATE SET messages = tool_maker_usage.messages + 1
-         WHERE tool_maker_usage.messages < $2
-       RETURNING day::text AS day
-     )
-     SELECT (SELECT day FROM counted) AS day,
-            ((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC' AS day_ends`,
-    [anopodId, perDay],
+    `INSERT INTO tool_maker_usage (anopod_id, day, messages) VALUES ($1, (now() AT TIME ZONE 'UTC')::date, 1)
+     ON CONFLICT (anopod_id, day) DO UPDATE SET messages = tool_maker_usage.messages + 1
+     RETURNING day::text AS day`,
+    [anopodId],
   );
-  return { day: rows[0].day, dayEnds: rows[0].day_ends };
+  return rows[0].day;
 }
 
 /**

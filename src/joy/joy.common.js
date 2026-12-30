@@ -21,23 +21,20 @@ export const MAX_ROUNDS = 4;
 
 /**
  * What Joy is told when a request goes out without the web search tool,
- * by the reason: 'off' when web search is switched off by a setting,
- * 'used' when the pod has used its searches of the day.
+ * by the reason, of which there is one: 'off', web search is switched
+ * off by a setting.
  */
 const NO_SEARCH = Object.freeze({
   off: 'Web search is switched off right now, so you cannot look anything up. Say so if the member asks you to.',
-  used: 'This member has used the web searches of today, so you cannot look anything up for them until the day ends, by the clock of UTC. Say so if they ask you to.',
 });
 
 /**
  * What Joy is told when a request goes out without make_picture (spec
- * section 33), by the reason: 'off' when pictures are switched off (this
- * server holds no OPENAI_API_KEY, or JOY_DAILY_PICTURES is 0), 'used'
- * when the pod has made its pictures of the day.
+ * section 33), by the reason, of which there is one: 'off', pictures are
+ * switched off, because this server holds no OPENAI_API_KEY.
  */
 const NO_PICTURE = Object.freeze({
   off: 'Making pictures is switched off right now, so you cannot make one. Say so if the member asks you for a picture.',
-  used: 'This member has made the pictures of today, so you cannot make one for them until the day ends, by the clock of UTC. Say so if they ask you for a picture.',
 });
 
 /** The most sources one answer hands on. */
@@ -51,9 +48,9 @@ export const TITLE_MAX_CHARS = 200;
  * memory file. The date is the day alone, with no time, so this part
  * reads the same all day and the company's prompt cache can hold the
  * conversation that follows it. When the request goes out without the
- * web search tool (`search` is 'off' or 'used'), one sentence after the
+ * web search tool (`search` is 'off'), one sentence after the
  * date tells Joy so. When it goes out without make_picture (`picture`
- * is 'off' or 'used'), one more sentence tells her that, after the first.
+ * is 'off'), one more sentence tells her that, after the first.
  */
 export function memberPart(memory, search, picture) {
   const now = new Date();

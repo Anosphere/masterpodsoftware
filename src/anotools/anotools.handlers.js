@@ -30,10 +30,10 @@ const BEAT_MS = 10_000;
  * their reason. A pod that has saved its photos of 24 hours, a picture
  * of a tool's own among them, or its keepers of 24 hours, is told
  * `nextAt`, the moment at which it can save one more, and `perDay`, the
- * limit. A pod whose tools have asked a model its number of questions
- * of the day, a new layout among them, is told `nextAt`, the moment at
- * which the day ends, and `perDay`, the number. So is a pod that has
- * sent its messages of the day in the tool maker. A pod that has kept its
+ * limit. A pod that has nothing left of a limit by cost (src/cost-limits/),
+ * at a question to a model, at a new layout or at a message in the tool
+ * maker, is told `nextAt`, the moment at
+ * which the day of UTC ends, and no `perDay`. A pod that has kept its
  * tools of 24 hours is told `nextAt`, the moment at which it can keep
  * the next one, and `perDay`, the number. A pod that has its kept
  * tools in all is told `perPod`, that number. A pod whose tool is
@@ -73,7 +73,8 @@ function send(res, result) {
  * for Joy is. `answerOf` does the work: it is called with the calls
  * below, hands on what comes meanwhile through them, and returns the
  * last line, or null when nobody is left to tell. `record` is called
- * when the stream has ended, and writes what the company counted. The
+ * when the stream has ended, writes what the company counted and takes
+ * its cost off what the pod has left of its total limit. The
  * lines of a question:
  *
  *   { "text": "..." }      a piece of the answer, for a row whose answer

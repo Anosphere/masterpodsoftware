@@ -1,4 +1,5 @@
 import { env } from '../config/env.js';
+import { costOfQuestion, costLimitRefusal, takeCostOff } from '../cost-limits/cost-limits.service.js';
 import { decodeBytes } from '../crypto/bytes.js';
 import { HANDED_KEY_BYTES, openWithHandedKey } from '../crypto/handed-key.js';
 // The keepers' own list of a photo's three sizes, used as it is: the
@@ -41,20 +42,22 @@ import { addQuestionTokens, countQuestion, findEntryPhoto } from './anotools.que
  * A press of these two anoSkills carries no tool's key: a question reads
  * nothing that the tool's key opens.
  *
- * A pod's tools ask each model a number of questions a day, by the clock
- * of UTC, over all its tools: ANOTOOLS_SMALL_QUESTIONS_PER_DAY and
- * ANOTOOLS_LARGE_QUESTIONS_PER_DAY, counted on the pod's row of the day
- * in anotool_usage. A question is counted as the last of its checks,
- * right before it goes to the company: a refused question is not
+ * What a question costs counts toward the total limit of the pod that
+ * pressed the button, one of the two limits by cost (src/cost-limits/),
+ * over all the tools that the pod uses. The limit is looked at as the
+ * last of a question's checks, right before the question goes to the
+ * company, and a question that passed it is counted on the pod's row of
+ * the day in anotool_usage: a refused question is not
  * counted, and a question whose answer then fails is. So is a question
  * whose wallet went away while it was checked, which then goes to no
  * company. A message to Joy is not counted here, and a tool's question
  * and its web searches are not counted among Joy's.
  *
  * Past its checks, a question is answered as a stream of lines
- * (pressAnotoolButton in anotools.handlers.js writes them), and the
- * tokens that the company counted are added to the pod's row of the day
- * when the answer has ended.
+ * (pressAnotoolButton in anotools.handlers.js writes them). When the
+ * answer has ended, the tokens that the company counted are added to
+ * the pod's row of the day, and what they cost is taken off what the
+ * pod has left of its total limit.
  *
  * Nothing of a question is kept: the boxes' text, the photo and the
  * answer pass through this server's memory and are written nowhere, not
@@ -76,9 +79,8 @@ const PICTURE_MAX_SIDE = 1568;
 /** The 720-pixel picture among the sizes of a photo: the one size of a saved photo that goes to a model. */
 const MEDIUM = SIZES[1];
 
-/** What each model answers while it is off, and its number of questions for a day. */
+/** What each model answers while it is off. */
 const OFF_WORDS = Object.freeze({ small: 'small model is off', large: 'large model is off' });
-const perDayOf = (model) => (model === 'small' ? env.anotools.smallQuestionsPerDay : env.anotools.largeQuestionsPerDay);
 
 /**
  * The boxes that a press carries, `sent`, held against their form:
@@ -149,8 +151,7 @@ function readBoxes(sent) {
  *
  *   503 small model is off | large model is off
  *                                this server holds no key for the
- *                                model's company, or the model's number
- *                                for a day is 0
+ *                                model's company
  *   400 invalid values           no object of texts under boxes' names,
  *                                or more than 20 boxes
  *   400 question too long        the boxes' texts have more than 20,000
@@ -175,10 +176,9 @@ function readBoxes(sent) {
  *                                could start
  *   409 wrong photo key          the photo does not open with the key
  *                                that the press carried
- *   429 too many questions today the pod has asked this model its number
- *                                of questions on this day; with
- *                                `nextAt`, the moment at which the day
- *                                ends, and `perDay`, the number
+ *   429 total limit reached      the pod has nothing left of its total
+ *                                limit; with `nextAt`, the moment at
+ *                                which the day of UTC ends
  */
 async function ask(model, { anopod, tool, settings, savedBy, body, left, file }) {
   if (!modelIsOn(model)) return refuse(503, OFF_WORDS[model]);
@@ -230,11 +230,11 @@ async function ask(model, { anopod, tool, settings, savedBy, body, left, file })
 }
 
 /**
- * The last step of a question's checks: the question is counted on the
- * pod's row of the day, with one statement that adds 1 unless the row
- * has reached the model's number, so two questions at the same moment
- * cannot both take the last place. Returns the refusal of a pod that has
- * asked its number, or the question, for the handler.
+ * The last step of a question's checks: the pod's total limit is looked
+ * at (costLimitRefusal in src/cost-limits/cost-limits.service.js), and a
+ * question that passed it is counted on the pod's row of the day.
+ * Returns the refusal of a pod that has nothing left of its total
+ * limit, or the question, for the handler.
  */
 async function counted(model, { anopod, tool, settings, boxes, picture }) {
   // What the model is told and the form of its answer are made before
@@ -245,9 +245,9 @@ async function counted(model, { anopod, tool, settings, boxes, picture }) {
   const schema = answerSchema(fills, tool.fields);
   const message = boxesText(boxes);
 
-  const perDay = perDayOf(model);
-  const { day, dayEnds } = await countQuestion(anopod.anopodId, model, perDay);
-  if (day === null) return { ...refuse(429, 'too many questions today'), nextAt: dayEnds.toISOString(), perDay };
+  const refusal = await costLimitRefusal(anopod.anopodId);
+  if (refusal !== null) return refusal;
+  const day = await countQuestion(anopod.anopodId, model);
   return {
     ok: true,
     status: 200,
@@ -261,7 +261,7 @@ async function counted(model, { anopod, tool, settings, boxes, picture }) {
       search: model === 'large' && settings.web_search === true,
       anopodId: anopod.anopodId,
       day,
-      tokens: { input: 0, cached: 0, output: 0, searches: 0 },
+      tokens: { input: 0, cached: 0, written: 0, output: 0, searches: 0 },
     },
   };
 }
@@ -318,7 +318,9 @@ export async function answerQuestion(question, calls) {
 /**
  * Adds the tokens that the company counted for a question, and for the
  * large model the steps of its web search that were a search, to the
- * pod's row of the day on which the question was counted. Called when
+ * pod's row of the day on which the question was counted, and takes
+ * what they cost off what the pod has left of its total limit
+ * (src/cost-limits/). Called when
  * the answer's stream has ended, however it ended. Nothing is written
  * when the company named no count. A write that fails leaves one line in
  * the log, and the answer stands. Never throws.
@@ -331,4 +333,5 @@ export async function recordQuestion(question) {
   } catch (err) {
     console.log(`anotools: the tokens of a question were not written: ${typeof err?.code === 'string' && /^[0-9A-Z]{5}$/.test(err.code) ? `the database said ${err.code}` : (err?.name ?? 'Error')}`);
   }
+  await takeCostOff(question.anopodId, costOfQuestion(question.model, question.tokens));
 }
