@@ -108,6 +108,7 @@ One row for each kind of thing: how this server holds it, and who is handed it. 
 | Who changed an entry of an anoCloudTool last, and when | in the clear | the pods that are handed the entry |
 | A message in the tool maker, where a member has Joy make or change a tool: the chat's words and the member's memory file | they pass through in the clear and are stored nowhere | OpenAI, which also gets a hash of the pod's id |
 | How many messages a pod sent in the tool maker on a day, and how many tokens OpenAI counted for them | in the clear, with no text | nobody |
+| What a pod has left of its two limits by cost, the tools limit and the total limit, in millionths of a US dollar, and the day up to which the days' amounts are added | in the clear, with no text | nobody: a pod learns of a limit only when it is refused at it |
 | Where a pod's last message in the tool maker stands: whether it is about a new tool or which kept tool, whether Joy's work is under way and how it ended, and whether it wrote the draft | in the clear, until the pod's next message there and for 24 hours at the most | the pod itself |
 | Joy's answer to a pod's last message in the tool maker | this server encrypts it to the pod's own key when Joy's work has ended and writes ciphertext, which it cannot open; until the pod's next message there and for 24 hours at the most | the pod itself |
 | A draft, a tool that Joy made and that its member has not kept yet: its title, page, fields, buttons with their instructions, and layouts | in the clear, as every tool | the pod itself; OpenAI, when Joy reads it or hands it over; the AI server gets the layouts for their check, with the names of the tool's boxes, lists, fields and pictures |
@@ -757,6 +758,7 @@ The anoStore: tools that approved makers made, each one folder of files that `np
 | `anotool_drafts` | one draft, a tool that Joy made for a pod and that is not kept yet: which tool it is, which kept tool it changes, and the moment of Joy's last change. |
 | `anotool_keeps` | one tool that a pod kept in the last 24 hours: the day's count of kept tools is read from these rows. |
 | `tool_maker_usage` | one pod's messages in the tool maker on one day: how many it sent, and the tokens that OpenAI counted for them, with no text. |
+| `cost_limits` | one pod's two limits by cost: what it has left of its tools limit and of its total limit, and the day up to which the days' amounts are added. |
 | `tool_maker_messages` | one pod's last message in the tool maker: what it is about, where it stands, and Joy's answer as ciphertext; deleted 24 hours after the message came. |
 | `anotool_readable_copies` | one tool that is in use and has a readable copy of its entries: the hash of the key that it was made with, and when it was last used. |
 | `anotool_readable_entries` | one entry of such a tool, in the clear: its values, from which PostgreSQL makes the tool's lists; deleted five minutes after the tool was last used. |
@@ -855,23 +857,24 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `ALERT_REMOVE_MINUTES` | `43200` | How long an email or a phone that was taken off still gets every alert: a month. |
 | `VALIDATOR_KEYS_FILE` | `network/validators.json` | The file with the validators' public keys, for their reports of waiting transfers. |
 | `ANTHROPIC_API_KEY` | none | Anthropic's key. Without it Joy is off while `JOY_PROVIDER` is `anthropic`, a search by a sentence is taken as typed, and no tool's button asks the small model. |
+| `ANTHROPIC_SEARCH_PRICE` | `0.01` | What Anthropic charges for one web search, in US dollars. |
 | `JOY_MODEL` | `claude-haiku-5-5` | Anthropic's model that writes Joy's answers. |
 | `JOY_EFFORT` | `medium` | How hard Anthropic's model thinks before it answers: `low`, `medium` or `high`. |
 | `JOY_MAX_TOKENS` | `16000` | The most tokens that one request to Anthropic may write, the model's thinking among them. |
-| `JOY_DAILY_MESSAGES` | `300` | How many messages one pod may send Joy in her own chat in one day (UTC); a message in the tool maker is counted apart (`ANOTOOLS_MAKER_MESSAGES_PER_DAY`). |
+| `JOY_PRICES` | `0.1,0.5,0.01,0.125` | Anthropic's prices for a million tokens of `JOY_MODEL`, in US dollars: in, out, read from its cache, written to it. A request's cost is worked out with them. |
 | `JOY_MAX_SEARCHES` | `3` | The most web searches for one message to Joy; `0` switches web search off. |
-| `JOY_DAILY_SEARCHES` | `100` | From how many web searches in one day a pod's further messages go out without web search; `0` switches it off. |
 | `OPENAI_API_KEY` | none | OpenAI's key: without it Joy makes no picture and is off while `JOY_PROVIDER` is `openai`, no tool's button asks the large model, and the tool maker and the news are off. |
+| `OPENAI_SEARCH_PRICE` | `0.01` | What OpenAI charges for one web search, in US dollars. |
 | `JOY_PICTURE_MODEL` | `gpt-image-2.6-flare` | OpenAI's model that makes Joy's pictures. |
 | `JOY_PICTURE_QUALITY` | `low` | The quality of a picture that Joy has made: `low`, `medium` or `high`. |
 | `JOY_PICTURE_SIZE` | `1024x1024` | The width and the height of such a picture, in pixels. |
 | `JOY_PICTURE_FORMAT` | `jpeg` | The file format of such a picture: `jpeg`, `png` or `webp`. |
-| `JOY_DAILY_PICTURES` | `30` | From how many pictures in one day a pod's further messages go out without the picture tool; `0` switches pictures off. |
+| `JOY_PICTURE_PRICE` | `0.025` | What one picture that Joy has made costs, in US dollars: OpenAI's price for a picture of `JOY_PICTURE_MODEL` in that size and quality. |
 | `JOY_PROVIDER` | `anthropic` | The company whose model writes Joy's answers: `anthropic` or `openai`. |
 | `JOY_OPENAI_MODEL` | `gpt-6.2-sol` | OpenAI's model that writes Joy's answers while `JOY_PROVIDER` is `openai`. |
 | `JOY_OPENAI_EFFORT` | `medium` | How hard that model thinks before it answers: `low`, `medium` or `high`. |
 | `JOY_OPENAI_MAX_TOKENS` | `16000` | The most tokens that one request to OpenAI for an answer may write, the model's thinking among them. |
-| `JOY_DAILY_UPLOADS` | `50` | How many pictures one pod may send Joy in one day (UTC); `0` switches uploads off. |
+| `JOY_OPENAI_PRICES` | `2,10,0.1,2.5` | The four prices of `JOY_OPENAI_MODEL` at OpenAI, as `JOY_PRICES` has them. |
 | `PICTURE_REDRAW_URL` | none: the image scanner is off | Where the redraw server is called; set together with `PICTURE_CHECK_URL` or not at all. Keepers need the scanner on. |
 | `PICTURE_CHECK_URL` | none: the image scanner is off | Where the AI server is called, which judges a redrawn picture, works on keepers, and checks a layout and builds a Word file for the anoTools. |
 | `KEEPERS_PER_UPLOAD` | `4` | How many photos one upload of keepers takes; the wallet holds it. |
@@ -902,12 +905,12 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `ANOTOOLS_GOOGLE_BUCKET` | none | The name of the bucket of the tools' photos at Google, which holds a second copy of every file. |
 | `ANOTOOLS_GOOGLE_ACCESS_ID` | none | The id of this server's key for that bucket, which can add a file and delete one. |
 | `ANOTOOLS_GOOGLE_SECRET` | none | That key's secret. |
-| `ANOTOOLS_SMALL_QUESTIONS_PER_DAY` | `200` | How many questions one pod's anoTools ask the small model, Claude Haiku 5.5 at Anthropic, in one day (UTC); `0` switches it off for tools. |
-| `ANOTOOLS_LARGE_QUESTIONS_PER_DAY` | `50` | How many questions one pod's anoTools ask the large model in one day (UTC); `0` switches it off for tools. |
+| `ANOTOOLS_SMALL_PRICES` | `0.1,0.5,0.01,0.125` | The four prices of the small model that a tool's button asks, Claude Haiku 5.5 at Anthropic, as `JOY_PRICES` has them. |
 | `ANOTOOLS_LARGE_MODEL` | `gpt-6.2-sol` | OpenAI's model that a tool's button asks as the large model; its default is the default of `JOY_OPENAI_MODEL`. |
+| `ANOTOOLS_LARGE_PRICES` | `2,10,0.1,2.5` | The four prices of `ANOTOOLS_LARGE_MODEL`, as `JOY_PRICES` has them. |
 | `ANOTOOLS_MAKER_MODEL` | `gpt-6.3-astra` | OpenAI's model with which Joy makes and changes anoTools in the tool maker, under any `JOY_PROVIDER`. |
 | `ANOTOOLS_MAKER_EFFORT` | `high` | How hard that model thinks before it answers in the tool maker: `low`, `medium` or `high`. |
-| `ANOTOOLS_MAKER_MESSAGES_PER_DAY` | `10` | How many messages one pod sends in the tool maker in one day (UTC); they are not counted among its messages to Joy in her own chat. |
+| `ANOTOOLS_MAKER_PRICES` | `8,40,0.4,10` | The four prices of `ANOTOOLS_MAKER_MODEL`, as `JOY_PRICES` has them. |
 | `ANOTOOLS_TOOLS_PER_DAY` | `4` | How many anoTools one pod keeps in any 24 hours: a tool that Joy made in the tool maker counts when its member keeps it. |
 | `ANOTOOLS_TOOLS_PER_POD` | `200` | How many kept anoTools one pod has at the most, those that it added from the anoStore among them. |
 | `ANOSTORE_MINUTES_OPEN` | `60` | For how many minutes after its last use the records of an added tool stay rows that are not encrypted; then the timer of the anoStore makes them a blob. |
@@ -926,6 +929,10 @@ One env file, `.env`, holds everything that the process needs. `npm start` loads
 | `NEWS_PICTURE_MODEL` | `gpt-image-2.6-flare` | OpenAI's model that draws the pictures of an edition of the news. |
 | `NEWS_PICTURE_SIZE` | `1536x1024` | The width and the height of such a picture, in pixels. |
 | `NEWS_PICTURE_QUALITY` | `low` | The quality of such a picture: `low`, `medium` or `high`. |
+| `TOOLS_LIMIT_USD_PER_DAY` | `10` | The tools limit: how many US dollars a pod gets added on each day (UTC) for its messages in the tool maker, counted as what OpenAI charges for them. |
+| `TOOLS_LIMIT_USD_MOST` | `40` | How many US dollars the tools limit holds at the most: what a pod does not use on one day stays for the next, up to this. A pod starts with it. |
+| `TOTAL_LIMIT_USD_PER_DAY` | `20` | The total limit: how many US dollars a pod gets added on each day (UTC) for all that an AI model does for it: the tool maker, Joy's chat, its tools' questions. |
+| `TOTAL_LIMIT_USD_MOST` | `80` | How many US dollars the total limit holds at the most. A pod starts with it. |
 
 ## Genesis and appointments
 
@@ -991,6 +998,7 @@ src/
   dao/             DAO voting: proposals, supports and votes, the read of the stakes from a validator, the DAO clock
   alerts/          the security alerts: a pod's emails and phones, the validators' reports, the words of an alert, and the alert sender, which also sends the phones' notifications of the events
   analytics/       the analytics: the active daily users, counted with a list in each process's memory, the request for their numbers, and the timer that deletes the rows of older days
+  cost-limits/     the two limits by cost: what a request to a company's AI model costs at the prices of the settings, the look at a pod's row before a request, and the cost taken off after it
   news/            the news: a country's items from the news program, the edition that OpenAI's model puts together from them, its pictures, and the reads of a paper and of a picture
   appointments/    who holds a live appointment; the two scripts alone write it
 db/

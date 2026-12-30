@@ -13,6 +13,7 @@ import { whetherCallsAreOn } from './calls/calls.livekit.js';
 import { whetherChatPhotosAreChecked } from './chat/chat-photos.service.js';
 import { startCallsTimer, stopCallsTimer } from './calls/calls.timer.js';
 import { env } from './config/env.js';
+import { whatTheCostLimitsAre } from './cost-limits/cost-limits.service.js';
 import { startDaoClock, stopDaoClock } from './dao/dao-clock.js';
 import { closePool, query } from './db/pool.js';
 import { startHelpTimer, stopHelpTimer } from './help/help.timer.js';
@@ -99,14 +100,18 @@ function whenListening() {
   // (src/anotools/anotools.photos.js).
   console.log(whetherPhotosAreOn());
   // Whether each of the two models that a button of an anoTool can ask
-  // is on, and why not: with the company's key set and the model's
-  // number of questions for a day not 0 it is
+  // is on, and why not: with the company's key set it is
   // (src/anotools/anotools.models.js).
   console.log(whetherModelsAreOn());
   // Whether the tool maker of the anoTools is on, in which a member has
   // Joy make a tool, and why not: with OpenAI's key set it is
   // (src/anotools/anotools.maker.js).
   console.log(whetherToolMakerIsOn());
+  // The two limits by cost, on what an anoPod can have a company's AI
+  // model do: what the tools limit and the total limit each get added
+  // on a day of UTC and hold at the most
+  // (src/cost-limits/cost-limits.service.js).
+  console.log(whatTheCostLimitsAre());
   // The two names a passkey is checked under (src/auth/webauthn.js, spec
   // section 39): a personal anoPod's and a business pod's.
   console.log(`passkeys: ${env.rpId} for a personal anoPod, ${env.businessRpId} for a business pod`);

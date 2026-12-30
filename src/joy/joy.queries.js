@@ -35,24 +35,18 @@ export async function upsertMemory(anopodId, memoryBlob) {
 }
 
 /**
- * Counts one message for the pod on today's row (the day in UTC), unless
- * the row already holds `limit` messages. One statement, so two requests
- * at the same instant cannot both take the last place. Returns
- * { day, searches, pictures, uploads }: the row's day as text
- * (YYYY-MM-DD), and the web searches, the pictures that Joy had made and
- * the pictures that the pod sent her which the row holds, which are
- * those of the pod's earlier messages of the day (spec sections 32, 33
- * and 37); or null when the limit is reached.
+ * Counts one message for the pod on today's row (the day in UTC), with
+ * one statement. Returns the row's day as text (YYYY-MM-DD). The count
+ * is a record of what the pod sent: no limit is read from it.
  */
-export async function countMessage(anopodId, limit) {
+export async function countMessage(anopodId) {
   const { rows } = await query(
     `INSERT INTO joy_usage (anopod_id, day, messages) VALUES ($1, (now() AT TIME ZONE 'UTC')::date, 1)
      ON CONFLICT (anopod_id, day) DO UPDATE SET messages = joy_usage.messages + 1
-       WHERE joy_usage.messages < $2
-     RETURNING day::text AS day, searches, pictures, uploads`,
-    [anopodId, limit],
+     RETURNING day::text AS day`,
+    [anopodId],
   );
-  return rows.length === 0 ? null : { day: rows[0].day, searches: rows[0].searches, pictures: rows[0].pictures, uploads: rows[0].uploads };
+  return rows[0].day;
 }
 
 /**

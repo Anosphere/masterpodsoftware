@@ -113,15 +113,14 @@ function addSources(sources, content) {
  *             member sent a picture with it (spec section 37): the
  *             picture's type and its bytes as base64
  *   memory    the member's memory file as the wallet sent it
- *   search    whether Joy may search the web for this message: 'on';
- *             'off' when web search is switched off by a setting; 'used'
- *             when the pod has used its searches of the day. Only with
- *             'on' the web search tool is in the request; with the other
- *             two a sentence tells Joy why she cannot search
+ *   search    whether Joy may search the web for this message: 'on',
+ *             or 'off' when web search is switched off by a setting.
+ *             Only with 'on' the web search tool is in the request; with
+ *             'off' a sentence tells Joy that she cannot search
  *   picture   whether Joy may have a picture made for this message, in
- *             the same three words: 'on'; 'off' when pictures are
- *             switched off; 'used' when the pod has made its pictures of
- *             the day. Only with 'on' make_picture is in the request
+ *             the same two words: 'on', or 'off' when pictures are
+ *             switched off. Only with 'on' make_picture is in the
+ *             request
  *   anopodId  the pod's id, a Buffer. It is handed to makePicture(),
  *             which sends OpenAI its hash and nothing else of it
  *   tokens    { input, output, cacheRead, cacheWrite, searches,
@@ -163,7 +162,7 @@ export async function askAnthropic({ history, memory, search, picture, anopodId,
   // The same tools stand in every request of one message: Anthropic
   // refuses a request that goes on with a web search when the web
   // search tool is no longer in it. read_file is in every request: no
-  // setting and no daily number takes it out.
+  // setting takes it out.
   const tools = [...MEMORY_TOOLS, READ_FILE_TOOL, ...(search === 'on' ? [WEB_SEARCH_TOOL] : []), ...(picture === 'on' ? [MAKE_PICTURE_TOOL] : [])];
   // The conversation. A message goes as its words. The one message that
   // came with a picture goes as two parts, the picture first and then

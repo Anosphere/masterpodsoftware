@@ -1,4 +1,5 @@
 import { env } from '../config/env.js';
+import { costLimitRefusal } from '../cost-limits/cost-limits.service.js';
 import { isObject } from '../util/is-object.js';
 import { refuse } from '../util/result.js';
 import { TOOL_GONE } from './anocloudtools.access.js';
@@ -44,9 +45,10 @@ import { whenFree } from './anotools.readable.js';
  * that the person who presses may see, and no other.
  *
  * The press counts as one question to the large model on the pod's row
- * of the day, and is refused at the day's number
- * (ANOTOOLS_LARGE_QUESTIONS_PER_DAY). The second request is not counted
- * as a question; the tokens of both are added to the day's row.
+ * of the day, and is refused when the pod has nothing left of its total
+ * limit (src/cost-limits/). The second request is not counted
+ * as a question; the tokens of both are added to the day's row, and
+ * what both cost is taken off what the pod has left.
  *
  * Past its checks the press is answered as a stream of lines, as a
  * question is (streamAnswer in anotools.handlers.js): empty lines while
@@ -266,8 +268,7 @@ function toldAgain(told, html, css, problems) {
  * returns. The refusals, in the order of the checks, each answered as
  * every press answers one:
  *
- *   503 large model is off       this server holds no key for OpenAI, or
- *                                the large model's number for a day is 0
+ *   503 large model is off       this server holds no key for OpenAI
  *   503 documents are off        this server has no address for the AI
  *                                server
  *   400 invalid values           no description or one of more than
@@ -280,10 +281,9 @@ function toldAgain(told, html, css, problems) {
  *                                the name that came
  *   404 tool not found           the tool was deleted while the press
  *                                was on its way
- *   429 too many questions today the pod has asked the large model its
- *                                number of questions on this day; with
- *                                `nextAt`, the moment at which the day
- *                                ends, and `perDay`, the number
+ *   429 total limit reached      the pod has nothing left of its total
+ *                                limit; with `nextAt`, the moment at
+ *                                which the day of UTC ends
  *
  * The press is counted as the last of its checks, as a question is: a
  * refused press is not counted, and a press whose layout is then not
@@ -308,13 +308,13 @@ export async function makeLayout({ anopod, tool, body }) {
   const told = toldText({ title, fields: tool.fields, boxes: page.boxes, lists: page.lists, pictures }, typed.description);
   const names = { boxes: page.boxes, lists: page.lists, fields: tool.fields.map((field) => ({ name: field.name, kind: field.kind })), pictures };
 
-  const perDay = env.anotools.largeQuestionsPerDay;
-  const { day, dayEnds } = await countQuestion(anopod.anopodId, 'large', perDay);
-  if (day === null) return { ...refuse(429, 'too many questions today'), nextAt: dayEnds.toISOString(), perDay };
+  const refusal = await costLimitRefusal(anopod.anopodId);
+  if (refusal !== null) return refusal;
+  const day = await countQuestion(anopod.anopodId, 'large');
   return {
     ok: true,
     status: 200,
-    layout: { model: 'large', tool, anopodId: anopod.anopodId, name: typed.name, told, names, day, tokens: { input: 0, cached: 0, output: 0, searches: 0 } },
+    layout: { model: 'large', tool, anopodId: anopod.anopodId, name: typed.name, told, names, day, tokens: { input: 0, cached: 0, written: 0, output: 0, searches: 0 } },
   };
 }
 

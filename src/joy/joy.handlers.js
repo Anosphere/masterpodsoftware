@@ -1,6 +1,6 @@
 import { answer } from '../util/result.js';
 import { askJoy, describeFailure, failureOf } from './joy.answer.js';
-import { getJoyMemory, prepareAsk, recordTokens, setJoyMemory } from './joy.service.js';
+import { getJoyMemory, prepareAsk, recordCost, recordTokens, setJoyMemory } from './joy.service.js';
 
 /**
  * Route handlers for Joy (spec section 30). HTTP in and out only: the
@@ -29,7 +29,9 @@ export async function setJoyMemoryHandler(req, res) {
 
 /**
  * POST /ask-joy. A refusal of the checks is answered as every route
- * answers one, { error } with its status. Past the checks the answer is
+ * answers one, { error } with its status. The refusal of a pod that has
+ * nothing left of its total limit carries one field more, `nextAt`, the
+ * moment at which the day of UTC ends. Past the checks the answer is
  * a stream with status 200, lines of JSON with a line break after each
  * (application/x-ndjson):
  *
@@ -52,10 +54,16 @@ export async function setJoyMemoryHandler(req, res) {
  * When the wallet goes away before the end, the call to the company
  * that answers is stopped, and so is a request for a picture that is
  * under way. The tokens and the web searches that the company counted,
- * and a picture that OpenAI made, are written either way.
+ * and a picture that OpenAI made, are written either way, and what
+ * they cost is taken off what the pod has left of its total limit.
  */
 export async function askJoyHandler(req, res) {
   const prepared = await prepareAsk(req.anopod, req.body);
+  if (!prepared.ok && prepared.nextAt !== undefined) {
+    console.log('failed:', prepared.reason);
+    res.status(prepared.status).json({ error: prepared.reason, nextAt: prepared.nextAt });
+    return;
+  }
   if (!prepared.ok) return answer(res, prepared);
   const { history, memory, day, search, picture } = prepared.body;
 
@@ -114,4 +122,5 @@ export async function askJoyHandler(req, res) {
   } catch (err) {
     console.error('joy: the tokens, the web searches and the pictures of a message were not written:', err.message);
   }
+  await recordCost(req.anopod, tokens);
 }

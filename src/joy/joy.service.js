@@ -1,4 +1,5 @@
 import { env } from '../config/env.js';
+import { costOfJoyMessage, costLimitRefusal, takeCostOff } from '../cost-limits/cost-limits.service.js';
 import { decodeBytes } from '../crypto/bytes.js';
 import { toHex } from '../util/ids.js';
 import { decodeImage, pictureProblem } from '../util/images.js';
@@ -81,33 +82,23 @@ export async function setJoyMemory(anopod, body) {
 }
 
 /**
- * Whether a message may search the web (spec section 32), from the web
- * searches the pod's row of the day held when the message was counted:
- * 'off' when JOY_MAX_SEARCHES or JOY_DAILY_SEARCHES is 0; 'used' when
- * the row has reached JOY_DAILY_SEARCHES; 'on' otherwise. The row is
- * read before the message's own searches, so a pod can end a day over
- * the number: by up to 2 when one message may make 3 searches. With
- * OpenAI's model answering, by up to 11: the 3 are then the most steps
- * of its search tool for one request, and one message can take four
- * requests (spec 36.5).
+ * Whether a message may search the web (spec section 32): 'off' when
+ * JOY_MAX_SEARCHES is 0, 'on' otherwise. The web searches have no
+ * number of a day: what a search costs counts toward the pod's total
+ * limit, as the message's tokens do (src/cost-limits/).
  */
-function searchFor(searches) {
-  if (env.joy.maxSearches === 0 || env.joy.dailySearches === 0) return 'off';
-  return searches >= env.joy.dailySearches ? 'used' : 'on';
+function searchFor() {
+  return env.joy.maxSearches === 0 ? 'off' : 'on';
 }
 
 /**
- * Whether Joy may have a picture made for a message (spec section 33),
- * from the pictures the pod's row of the day held when the message was
- * counted: 'off' when this server holds no OPENAI_API_KEY or
- * JOY_DAILY_PICTURES is 0; 'used' when the row has reached
- * JOY_DAILY_PICTURES; 'on' otherwise. The row is read before the
- * message's own picture, so a pod that writes from two devices at the
- * same moment can end a day one over the number.
+ * Whether Joy may have a picture made for a message (spec section 33):
+ * 'off' when this server holds no OPENAI_API_KEY, 'on' otherwise. The
+ * pictures have no number of a day either: what a picture costs counts
+ * toward the pod's total limit.
  */
-function pictureFor(pictures) {
-  if (env.joy.openaiApiKey === null || env.joy.dailyPictures === 0) return 'off';
-  return pictures >= env.joy.dailyPictures ? 'used' : 'on';
+function pictureFor() {
+  return env.joy.openaiApiKey === null ? 'off' : 'on';
 }
 
 /**
@@ -127,22 +118,15 @@ function pictureFor(pictures) {
  * message carries one (one of the three types, base64 of at most
  * MAX_IMAGE_BYTES, bytes that begin as a picture of that type, at most
  * 1,568 pixels wide and high); the memory at most 10,240 bytes; Joy is
- * on; with a picture, uploads are on (JOY_DAILY_UPLOADS is not 0); the
- * pod's count of the day, which this call raises by one unless it has
- * reached JOY_DAILY_MESSAGES; and, with a picture, the pictures that the
- * pod's row of the day holds, which this call raises by one unless they
- * have reached JOY_DAILY_UPLOADS.
+ * on; and the pod has something left of its total limit
+ * (costLimitRefusal in src/cost-limits/cost-limits.service.js): a pod that
+ * has nothing left is refused `429 total limit reached`, and the
+ * refusal carries `nextAt`, the moment at which the day of UTC ends.
  *
- * The message is counted before the day's pictures are looked at. So a
- * message that is refused for the day's pictures has been counted as one
- * of the day's messages. The row's pictures are read before this
- * message's own picture is counted, which a statement of its own does,
- * so a pod that writes from two devices at the same moment can end a day
- * one over the number, and from more devices at the same moment further
- * over: the day's number of pictures is no hard stop, as the day's
- * number of messages is. A message with no picture is never refused for
- * the pictures: not when the row has reached the number, and not when
- * uploads are off.
+ * A message that passed the checks is counted on the pod's row of the
+ * day, and its picture with it when it carries one: a refused message
+ * is not counted, and a message whose answer then fails is. The counts
+ * are a record of what the pod sent, and no limit is read from them.
  *
  * Returns ok(200, { history, memory, day, search, picture }) for the
  * handler, which answers as a stream, or a refusal. `history` is the
@@ -150,8 +134,8 @@ function pictureFor(pictures) {
  * `upload`, { contentType, data }, when the member's new message came
  * with a picture: the bytes that were checked here, encoded anew as
  * base64. `day` is the row of joy_usage the message was counted on.
- * `search` is whether the message may search the web: 'on', 'off' or
- * 'used' (searchFor). It is never a refusal: a message that may not
+ * `search` is whether the message may search the web: 'on' or 'off'
+ * (searchFor). It is never a refusal: a message that may not
  * search is answered without searching. `picture` is the same for a
  * picture that Joy has made (pictureFor): a message that may not have
  * one made is answered without one.
@@ -188,20 +172,24 @@ export async function prepareAsk(anopod, body) {
   if (Buffer.byteLength(body.memory, 'utf8') > MEMORY_MAX_BYTES) return refuse(400, 'memory too long');
 
   if (!joyIsOn()) return refuse(503, 'joy is off');
-  if (upload !== null && env.joy.dailyUploads === 0) return refuse(503, 'uploads are off');
+  const refusal = await costLimitRefusal(anopod.anopodId);
+  if (refusal !== null) return refusal;
 
-  const counted = await countMessage(anopod.anopodId, env.joy.dailyMessages);
-  if (counted === null) return refuse(429, 'daily limit reached');
+  const day = await countMessage(anopod.anopodId);
   if (upload !== null) {
-    if (counted.uploads >= env.joy.dailyUploads) return refuse(429, 'daily upload limit reached');
-    await countUpload(anopod.anopodId, counted.day);
+    await countUpload(anopod.anopodId, day);
     history[history.length - 1].upload = { contentType: upload.contentType, data: upload.bytes.toString('base64') };
   }
-  return ok(200, { history, memory: body.memory, day: counted.day, search: searchFor(counted.searches), picture: pictureFor(counted.pictures) });
+  return ok(200, { history, memory: body.memory, day, search: searchFor(), picture: pictureFor() });
 }
 
 /** Writes the tokens, the web searches and the pictures of one message onto the pod's row of `day`. Nothing is written when the company that answers counted none and OpenAI made no picture. */
 export async function recordTokens(anopod, day, tokens) {
   if (tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite + tokens.searches + tokens.pictures === 0) return;
   await addTokens(anopod.anopodId, day, tokens);
+}
+
+/** Takes what one message cost off what the pod has left of its total limit (src/cost-limits/): the cost of its tokens, of its web searches and of its picture, as `tokens` holds them when the answer has ended, at the prices of the settings. Nothing is written for a message that cost nothing. Never throws. */
+export async function recordCost(anopod, tokens) {
+  await takeCostOff(anopod.anopodId, costOfJoyMessage(tokens));
 }
