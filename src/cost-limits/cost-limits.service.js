@@ -9,9 +9,10 @@ import { addDaysAndRead, takeOff } from './cost-limits.queries.js';
  *   the tools limit   every message in the tool maker counts toward it
  *   the total limit   everything counts toward it: a message in the tool
  *                     maker; a message to Joy in her own chat, with its
- *                     web searches and its picture; and a question that
- *                     a button of an anoTool asks a model, a new layout
- *                     among them
+ *                     web searches and its picture; a question that a
+ *                     button of an anoTool asks a model, a new layout
+ *                     among them; and a sentence that a member writes
+ *                     for an edit of anoCut
  *
  * Each limit gets an amount added on every day of UTC and holds an
  * amount at the most (src/config/env.js, readCostLimits): what a pod
@@ -28,6 +29,12 @@ import { addDaysAndRead, takeOff } from './cost-limits.queries.js';
  * when the next day's amount is added. When the answer has ended, what
  * it cost is worked out from what the company counted for it, at the
  * prices of the settings, and taken off the pod's row (takeCostOff).
+ *
+ * A fourth route asks here and asks no model itself: /start-anocut-edit,
+ * before it takes an edit with a sentence. The timer of anoCut sends the
+ * sentence to Google later, when the editing server has read the videos,
+ * and takes the cost of each of its requests off when Google has
+ * answered it (src/anocut/anocut.ask.js).
  *
  * A request's cost is known only when its answer has ended. So a pod
  * that has anything left, however little, has its next request
@@ -116,6 +123,20 @@ export function costOfQuestion(model, tokens) {
   const { prices } = env.costLimits;
   if (model === 'small') return costOfTokens(prices.small, { input: tokens.input, output: tokens.output });
   return costOfTokens(prices.large, { input: tokens.input - tokens.written, output: tokens.output, cacheRead: tokens.cached, cacheWrite: tokens.written }) + tokens.searches * prices.openaiSearch;
+}
+
+/**
+ * What one request to Google for an edit of anoCut cost, in millionths
+ * of a US dollar. `tier` is the tier that Google's answer names: the
+ * prices of the Flex tier for `flex`, and those of the standard tier
+ * for every other word, so that an answer which names no tier is not
+ * counted at the lower prices. `tokens` is { input, output }: Google's
+ * count of the tokens in, and of the tokens out with the tokens that
+ * the model thought, which Google charges as tokens out.
+ */
+export function costOfSentenceRequest(tier, tokens) {
+  const prices = env.costLimits.prices.anocut[tier === 'flex' ? 'flex' : 'standard'];
+  return costOfTokens({ input: prices.input, output: prices.output, cacheRead: 0, cacheWrite: 0 }, { input: tokens.input, output: tokens.output });
 }
 
 /**

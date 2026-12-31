@@ -2,6 +2,8 @@ import cluster from 'node:cluster';
 import { startAlertSender, stopAlertSender } from './alerts/alert-sender.js';
 import { whetherAnalyticsIsOn } from './analytics/analytics.service.js';
 import { startAnalyticsTimer, stopAnalyticsTimer } from './analytics/analytics.timer.js';
+import { whetherAnocutIsOn } from './anocut/anocut.service.js';
+import { startAnocutTimer, stopAnocutTimer } from './anocut/anocut.timer.js';
 import { whetherToolMakerIsOn } from './anotools/anotools.maker.js';
 import { whetherModelsAreOn } from './anotools/anotools.models.js';
 import { whetherPhotosAreOn } from './anotools/anotools.photos.js';
@@ -32,14 +34,14 @@ import { startVideosTimer, stopVideosTimer } from './videos/videos.timer.js';
  * (src/config/env.js) and Node.js's cluster module.
  *
  * WORKERS not set, or 0: one process does everything. It answers the
- * requests and runs the ten timers.
+ * requests and runs the eleven timers.
  *
  * WORKERS a number: the process that is started is the primary process. It
  * answers no request. It starts that many workers, each a process of this
  * same file with the settings that the primary process read at its own
  * start, and the cluster module has it hold the port and hand each
  * connection that comes in to a worker, each worker in its turn. It runs
- * the ten timers. When a worker has ended, it starts a new one
+ * the eleven timers. When a worker has ended, it starts a new one
  * WORKER_AGAIN_MS later.
  *
  * A worker answers requests and runs no timer. A security alert that one
@@ -173,6 +175,19 @@ function whenListening() {
   // and the plays whose time is over are deleted. With videos off it is
   // not started.
   startVideosTimer();
+  // Whether anoCut is on, the wallet's video editor, where the editing
+  // server is called, and whether an edit takes a sentence, which
+  // Google's model reads, and why not: with the editing server's address
+  // set anoCut is on, and with Google's key set an edit takes a sentence
+  // (src/anocut/anocut.service.js).
+  console.log(whetherAnocutIsOn());
+  // And the timer of anoCut (src/anocut/anocut.timer.js): once now, then
+  // every 10 seconds, each edit that is being made is asked of the
+  // editing server, a sentence is sent to Google when the editing server
+  // waits for its lines, and a finished video is written as ready; the
+  // plays whose time is over and the edits that nothing has used for 24
+  // hours are deleted. With anoCut off it is not started.
+  startAnocutTimer();
   // And the timer of the anoScore (src/anoscore/anoscore.timer.js): once
   // now, then every hour, every pod's anoScore and level are worked out
   // again from the points that are older than 48 hours.
@@ -263,6 +278,7 @@ async function shutdown(signal) {
   stopHelpTimer();
   stopCallsTimer();
   stopVideosTimer();
+  stopAnocutTimer();
   stopAnoscoreTimer();
   stopAnalyticsTimer();
   // One line for a shutdown, from the process that was started first.
