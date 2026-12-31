@@ -11,7 +11,7 @@ const MAX_LIMIT = 500;
 const MAX_MARK = 500;
 
 /**
- * The fifty-seven kinds of a notification: the names in the check on
+ * The fifty-nine kinds of a notification: the names in the check on
  * notifications.kind (db/schema.sql; spec section 6). `kinds` of
  * /list-notifications takes these names and no other. Three are a
  * business pod's (spec section 39), four are the business sites' (spec
@@ -38,11 +38,13 @@ const MAX_MARK = 500;
  * anoshareCommented; and for a video keeper that the pod shared, that
  * its check has ended and it is shared, anoshareVideoShared, that the
  * picture check stopped it, anoshareVideoStopped, or that it could not
- * be checked, anoshareVideoFailed, and the last three are those of the
+ * be checked, anoshareVideoFailed, three are those of the
  * events (src/events/), each for the members of an event room but the
  * event's creator: that the event has begun, eventBegun, that its
  * moment was changed, eventMoved, and that it was cancelled,
- * eventCancelled.
+ * eventCancelled, and the last two are those of anoCut
+ * (src/anocut/anocut.timer.js): that the video of a pod's edit is
+ * made, anocutReady, or could not be made, anocutFailed.
  */
 const KINDS = [
   'vouchRequest', 'vouchApproved', 'vouchDeclined', 'vouched',
@@ -68,6 +70,7 @@ const KINDS = [
   'anoshareShared', 'anoshareCommented',
   'anoshareVideoShared', 'anoshareVideoStopped', 'anoshareVideoFailed',
   'eventBegun', 'eventMoved', 'eventCancelled',
+  'anocutReady', 'anocutFailed',
 ];
 
 /** True when a body names a field: the value is there and not null. */
@@ -80,7 +83,7 @@ function isNumberFrom(value, min) {
   return Number.isSafeInteger(value) && value >= min;
 }
 
-/** True for the `kinds` of /list-notifications: a list of 1 to 57 of the kinds, each of them once. */
+/** True for the `kinds` of /list-notifications: a list of 1 to 59 of the kinds, each of them once. */
 function areKinds(value) {
   return (
     Array.isArray(value) &&

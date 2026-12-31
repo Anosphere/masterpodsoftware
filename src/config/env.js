@@ -613,6 +613,60 @@ function readNews() {
 }
 
 /**
+ * The settings of anoCut (src/anocut/), the wallet's video editor: one
+ * address, Google's key, a model and a number of minutes.
+ *
+ * ANOCUT_URL is where the editing server is called, on the private
+ * network: http:// or https://, a host and maybe a port, with no path; a
+ * trailing slash is dropped. With it set, anoCut is on. Not set: anoCut
+ * is off, and every route of anoCut answers so. An error names the
+ * variable and never its value.
+ *
+ * GEMINI_API_KEY is Google's key for its model Gemini, which reads the
+ * one sentence that a member may write for an edit. With it set, an edit
+ * takes a sentence. Not set: sentences are off, the wallet is told to
+ * show no box for one, and nothing is sent to Google. The key is taken
+ * as it stands when it holds no space and no character outside the
+ * plain ones of a keyboard. No error ever prints it.
+ *
+ * ANOCUT_MODEL is Google's model that reads a sentence. A request goes
+ * out on Google's Flex tier, which costs half and which Google refuses
+ * while it has no room for it. ANOCUT_FLEX_MINUTES is for how many
+ * minutes this server asks again on that tier before it asks once on
+ * the standard tier: a whole number from 1 to 1,440. The model's prices
+ * stand with the limits by cost (readCostLimits): a sentence counts
+ * toward the total limit.
+ *
+ * A video of an edit comes in parts, as every video does. The largest
+ * phone's file and the bytes of one part are the videos' own two
+ * settings, VIDEO_MAX_FILE_BYTES and VIDEO_PART_BYTES, with or without
+ * VIDEO_CONVERT_URL.
+ */
+function readAnocut() {
+  const value = optionalText('ANOCUT_URL');
+  let url = null;
+  if (value !== null) {
+    url = value.replace(/\/+$/, '');
+    // The value is never printed: an address with a name and a password in it would land in the log.
+    const wrong = new Error('ANOCUT_URL must be http:// or https://, a host and maybe a port, with no path');
+    if (!/^https?:\/\/[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$/.test(url)) throw wrong;
+    try {
+      if (new URL(url).port === '0') throw wrong;
+    } catch {
+      throw wrong;
+    }
+  }
+  const geminiApiKey = optionalText('GEMINI_API_KEY');
+  if (geminiApiKey !== null && !/^[\x21-\x7e]{1,512}$/.test(geminiApiKey)) throw new Error('GEMINI_API_KEY must hold no space and only plain characters');
+  return Object.freeze({
+    url,
+    geminiApiKey,
+    model: optionalText('ANOCUT_MODEL') ?? 'gemini-3.5-flash-lite',
+    flexMinutes: optionalIntegerAtMost('ANOCUT_FLEX_MINUTES', 10, 1440),
+  });
+}
+
+/**
  * A price in US dollars as a whole number of millionths of a dollar:
  * 0.125 is 125,000. A price is written in digits, at most four of them
  * before a point and at most six after it. Null for any other text. It
@@ -651,6 +705,25 @@ function optionalPrices(name, fallback) {
 }
 
 /**
+ * The optional prices of a model that its company answers on two tiers:
+ * four prices in US dollars for a million tokens, with a comma between
+ * two of them, in this order: the tokens in and the tokens out on the
+ * Flex tier, then the tokens in and the tokens out on the standard
+ * tier. `fallback`, the four as text, when the variable is not set.
+ * Returns { flex: { input, output }, standard: { input, output } }, each
+ * in millionths of a dollar for a million tokens.
+ */
+function optionalTierPrices(name, fallback) {
+  const value = optionalText(name);
+  const prices = (value ?? fallback).split(',').map((price) => millionthsOf(price.trim()));
+  if (prices.length !== 4 || prices.includes(null)) {
+    throw new Error(`${name} must be four prices in US dollars with a comma between two of them, such as 0.15,1.25,0.30,2.50, got "${value}"`);
+  }
+  const [flexIn, flexOut, standardIn, standardOut] = prices;
+  return Object.freeze({ flex: Object.freeze({ input: flexIn, output: flexOut }), standard: Object.freeze({ input: standardIn, output: standardOut }) });
+}
+
+/**
  * The settings of the two limits by cost (src/cost-limits/): how much an
  * anoPod can have a company's AI model do, counted as what the company
  * charges for it. Four numbers of whole US dollars, each with a
@@ -659,7 +732,8 @@ function optionalPrices(name, fallback) {
  * in the tool maker counts toward both limits. A message to Joy in her
  * own chat, with its web searches and its picture, and a question that
  * a button of an anoTool asks a model, a new layout among them, count
- * toward the total limit alone. What a day adds and a pod does not use
+ * toward the total limit alone, and so does a sentence that a member
+ * writes for an edit of anoCut. What a day adds and a pod does not use
  * stays, up to the most.
  *
  * And the prices by which a request's cost is worked out, each with a
@@ -674,7 +748,10 @@ function optionalPrices(name, fallback) {
  * web search at Anthropic, of one web search at OpenAI, and of one
  * picture that Joy has made, which is what OpenAI charges for a picture
  * of JOY_PICTURE_MODEL in the size and the quality of JOY_PICTURE_SIZE
- * and JOY_PICTURE_QUALITY.
+ * and JOY_PICTURE_QUALITY. And one is the prices of the model that reads
+ * a sentence of anoCut at Google (ANOCUT_MODEL), which has two tiers:
+ * the tokens in and the tokens out on the Flex tier, and the same two on
+ * the standard tier (optionalTierPrices).
  *
  * Everything is handed on in millionths of a US dollar, as whole
  * numbers.
@@ -695,6 +772,7 @@ function readCostLimits() {
       anthropicSearch: optionalPrice('ANTHROPIC_SEARCH_PRICE', '0.01'),
       openaiSearch: optionalPrice('OPENAI_SEARCH_PRICE', '0.01'),
       picture: optionalPrice('JOY_PICTURE_PRICE', '0.025'),
+      anocut: optionalTierPrices('ANOCUT_PRICES', '0.15,1.25,0.30,2.50'),
     }),
   });
 }
@@ -708,7 +786,7 @@ export const env = Object.freeze({
   // the process that is started is the primary process, which answers no
   // request itself. It starts that many workers with Node.js's cluster
   // module, hands them the connections that come in on PORT, and runs the
-  // ten timers. A worker has the settings of the primary process. Every
+  // eleven timers. A worker has the settings of the primary process. Every
   // one of those processes has a pool of its own (src/db/pool.js), so a
   // server holds up to ten database connections for each of them.
   workers: optionalCount('WORKERS', 0),
@@ -932,13 +1010,22 @@ export const env = Object.freeze({
   // editions where NEWS_SECRET_SHA256 and OPENAI_API_KEY are set.
   news: readNews(),
 
+  // anoCut (src/anocut/): where the editing server is called, Google's
+  // key for the model that reads a member's sentence, that model, and
+  // for how many minutes a request is asked again on Google's Flex tier
+  // before it is asked once on the standard tier. The address set:
+  // anoCut is on. Not set: it is off. Without the key an edit takes no
+  // sentence, and everything else of anoCut works.
+  anocut: readAnocut(),
+
   // The two limits by cost (src/cost-limits/): what the tools limit and
   // the total limit each get added on a day of UTC and hold at the
   // most, in whole US dollars; and the prices by which a request's cost
   // is worked out: the four prices of each of the five models, the
-  // price of a web search at each of the two companies, and the price
-  // of a picture that Joy has made. All are handed on in millionths of
-  // a US dollar.
+  // price of a web search at each of the two companies, the price of a
+  // picture that Joy has made, and the prices of the two tiers of the
+  // model that reads a sentence of anoCut. All are handed on in
+  // millionths of a US dollar.
   costLimits: readCostLimits(),
 });
 

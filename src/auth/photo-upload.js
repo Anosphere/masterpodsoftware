@@ -35,7 +35,9 @@ import { BAD_SHAPE } from './signed-request.js';
  * the most. takeVideoPart stands in front of the session middleware
  * there and does for that part what takePhotoUpload does for a photo;
  * the route holds the part against the number of bytes and the SHA-256
- * that its signed request names.
+ * that its signed request names. A fifth route takes one part of a
+ * video's file in the same way: /add-anocut-part, for a video of an
+ * edit of anoCut (src/anocut/).
  *
  * The body is read by the package multer, which is Express's own for
  * form uploads. When the part `photo` begins, the eight checks of a

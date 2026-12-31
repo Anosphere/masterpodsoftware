@@ -400,7 +400,8 @@ CREATE TABLE IF NOT EXISTS notifications (
                         'anoshareInvite', 'anoshareAccepted', 'anoshareDeclined',
                         'anoshareShared', 'anoshareCommented',
                         'anoshareVideoShared', 'anoshareVideoStopped', 'anoshareVideoFailed',
-                        'eventBegun', 'eventMoved', 'eventCancelled')),
+                        'eventBegun', 'eventMoved', 'eventCancelled',
+                        'anocutReady', 'anocutFailed')),
   reference_id        BYTEA       NOT NULL CHECK (octet_length(reference_id) = 32),
   read_at             TIMESTAMPTZ,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -419,8 +420,8 @@ CREATE OR REPLACE TRIGGER notifications_set_updated_at
 COMMENT ON TABLE  notifications                     IS 'One row per event a pod should hear about, written inside the transaction of the event it reports. Read, never deleted.';
 COMMENT ON COLUMN notifications.notification_number IS 'Random id, 32 raw bytes.';
 COMMENT ON COLUMN notifications.anopod_id           IS 'The pod notified.';
-COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected, or, for the comments of a site''s post (spec section 44), sitePostCommented or siteCommentAnswered, or, for a payment on a business site (spec section 45), sitePaymentReceived, or, for the entries of an anoTool that come within 30 days of their end, anotoolEntriesEnding, or, for a member whose help chat a moderator has started, helpChatStarted, or, for an anoCloudTool, anocloudtoolInvite, anocloudtoolAccepted, anocloudtoolDeclined, anocloudtoolRemoved or anocloudtoolDeleted, or, for a message in the tool maker that Joy answered, or made a tool for, after the wallet had gone, toolMakerAnswered, or, for a video (the videos block), videoKeeperSaved or videoKeeperRefused for a video keeper, and videoPostSaved or videoPostRefused for the video of a post on a site, or, for anoShare (the block of anoShare), anoshareInvite, anoshareAccepted, anoshareDeclined, anoshareShared, anoshareCommented, anoshareVideoShared, anoshareVideoStopped or anoshareVideoFailed, or, for an event (the events block), eventBegun, eventMoved or eventCancelled.';
-COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected), or, for the comments of a site''s post (spec section 44), the post_id of the site_posts row that has new comments (sitePostCommented), or the id of the pod whose site answered a comment (siteCommentAnswered), or, for a payment on a business site (spec section 45), the business pod''s own anopod_id (sitePaymentReceived), or, for the entries of an anoTool that come within 30 days of their end, the tool_id of the anotools row (anotoolEntriesEnding), or, for a help chat that a moderator has started, the help_request_id of the member''s help_requests row (helpChatStarted), or, for an anoCloudTool, the tool_id of its anotools row, which can be gone (the five kinds that begin with anocloudtool), or, for an answer of Joy''s in the tool maker, the pod''s own anopod_id (toolMakerAnswered), or, for a video, the upload_id of its video_uploads row, which is the video''s id (the four kinds that begin with video), or, for anoShare, the id of the member who invited the pod or who shared keepers with it (anoshareInvite, anoshareShared), the id of the pod that answered the invitation (anoshareAccepted, anoshareDeclined), the shared_id of the shared_keepers row that has new comments (anoshareCommented), or the keeper_id of the video keeper whose check ended (the three kinds that begin with anoshareVideo), or, for an event, the event_id of its events row (eventBegun, eventMoved, eventCancelled).';
+COMMENT ON COLUMN notifications.kind                IS 'What happened: vouchRequest, vouchApproved, vouchDeclined, vouched, chatInvite, inviteAccepted, inviteDeclined, joinRequest, joinApproved, joinDeclined, or, for an attestor case (spec 13.7), tradeCaseOpened, disputeCaseOpened, caseScheduled, caseDecided or caseDismissed, or, for a break-glass case (spec 14.7), recoveryCaseScheduled, or passkeyAdded (spec section 19), or, for a security alert (spec section 25), transferWaiting, recoveryMoveWaiting, recoveryCaseOpened or alertSettingsChanged, or, for a business pod (spec section 39), businessVouchApproved, businessVouchDeclined or businessPodApproved, or, for a business site (spec section 41), businessReportUpheld, businessReportDismissed, sitePostTakenDown or anoCheckRestarted, or, for a personal site (spec section 43), siteFollowRequest, siteFollowApproved or siteFollowRejected, or, for the comments of a site''s post (spec section 44), sitePostCommented or siteCommentAnswered, or, for a payment on a business site (spec section 45), sitePaymentReceived, or, for the entries of an anoTool that come within 30 days of their end, anotoolEntriesEnding, or, for a member whose help chat a moderator has started, helpChatStarted, or, for an anoCloudTool, anocloudtoolInvite, anocloudtoolAccepted, anocloudtoolDeclined, anocloudtoolRemoved or anocloudtoolDeleted, or, for a message in the tool maker that Joy answered, or made a tool for, after the wallet had gone, toolMakerAnswered, or, for a video (the videos block), videoKeeperSaved or videoKeeperRefused for a video keeper, and videoPostSaved or videoPostRefused for the video of a post on a site, or, for anoShare (the block of anoShare), anoshareInvite, anoshareAccepted, anoshareDeclined, anoshareShared, anoshareCommented, anoshareVideoShared, anoshareVideoStopped or anoshareVideoFailed, or, for an event (the events block), eventBegun, eventMoved or eventCancelled, or, for an edit of anoCut (the block of anoCut), anocutReady or anocutFailed.';
+COMMENT ON COLUMN notifications.reference_id        IS 'The thing the kind is about: a vouch_id_number, the pod''s own anopod_id (vouched), an invite_id, a chat_room_id, a join_request_id, or the case id of an assisted_trades, escrow_disputes or break_glass_cases row, or the passkey_id of an added_passkeys row, or, for a security alert (spec section 25), an account id (transferWaiting, recoveryMoveWaiting), a recovery case id (recoveryCaseOpened), or the pod''s own anopod_id (alertSettingsChanged), or, for a business pod (spec section 39), the pod''s own anopod_id (businessVouchApproved, businessVouchDeclined, businessPodApproved), or, for a business site (spec section 41), the id of the business pod that a report was about (businessReportUpheld, businessReportDismissed), the post_id of a site_posts row (sitePostTakenDown), or the pod''s own anopod_id (anoCheckRestarted), or, for a personal site (spec section 43), the id of the personal anoPod whose site it is: the pod''s own (siteFollowRequest), or the site that was asked (siteFollowApproved, siteFollowRejected), or, for the comments of a site''s post (spec section 44), the post_id of the site_posts row that has new comments (sitePostCommented), or the id of the pod whose site answered a comment (siteCommentAnswered), or, for a payment on a business site (spec section 45), the business pod''s own anopod_id (sitePaymentReceived), or, for the entries of an anoTool that come within 30 days of their end, the tool_id of the anotools row (anotoolEntriesEnding), or, for a help chat that a moderator has started, the help_request_id of the member''s help_requests row (helpChatStarted), or, for an anoCloudTool, the tool_id of its anotools row, which can be gone (the five kinds that begin with anocloudtool), or, for an answer of Joy''s in the tool maker, the pod''s own anopod_id (toolMakerAnswered), or, for a video, the upload_id of its video_uploads row, which is the video''s id (the four kinds that begin with video), or, for anoShare, the id of the member who invited the pod or who shared keepers with it (anoshareInvite, anoshareShared), the id of the pod that answered the invitation (anoshareAccepted, anoshareDeclined), the shared_id of the shared_keepers row that has new comments (anoshareCommented), or the keeper_id of the video keeper whose check ended (the three kinds that begin with anoshareVideo), or, for an event, the event_id of its events row (eventBegun, eventMoved, eventCancelled), or, for an edit of anoCut, the edit_id of the pod''s anocut_edits row, which can be another edit''s by the time the notification is read, or gone (anocutReady, anocutFailed).';
 COMMENT ON COLUMN notifications.read_at             IS 'When the phone marked it read; null while unread.';
 COMMENT ON COLUMN notifications.created_at          IS 'When the row was inserted. Set by default, never changed.';
 COMMENT ON COLUMN notifications.updated_at          IS 'When the row last changed. Maintained by the notifications_set_updated_at trigger.';
@@ -1111,6 +1112,8 @@ COMMENT ON COLUMN attestor_events.created_at IS 'When the row was inserted: the 
 -- videoPostRefused, which the timer of the videos writes (the videos
 -- block). And to the eight kinds of anoShare (the block of anoShare).
 -- And to eventBegun, eventMoved and eventCancelled (the events block).
+-- And to anocutReady and anocutFailed, which the timer of anoCut
+-- writes (the block of anoCut).
 -- Idempotent: a
 -- drop-and-add of the check under its one name, as the challenges check
 -- above.
@@ -1141,7 +1144,8 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check
                   'anoshareInvite', 'anoshareAccepted', 'anoshareDeclined',
                   'anoshareShared', 'anoshareCommented',
                   'anoshareVideoShared', 'anoshareVideoStopped', 'anoshareVideoFailed',
-                  'eventBegun', 'eventMoved', 'eventCancelled'));
+                  'eventBegun', 'eventMoved', 'eventCancelled',
+                  'anocutReady', 'anocutFailed'));
 
 
 -- The marketplace block (2026-11-06): chat_rooms.listing_id, the listing a
@@ -6391,8 +6395,10 @@ COMMENT ON COLUMN news_pictures.created_at IS 'When the row was inserted. Set by
 -- An anoPod has two limits. Every message in the tool maker counts
 -- toward the tools limit. Everything counts toward the total limit: a
 -- message in the tool maker; a message to Joy in her own chat, with its
--- web searches and its picture; and a question that a button of an
--- anoTool asks a model, a new layout among them. Each limit gets an
+-- web searches and its picture; a question that a button of an anoTool
+-- asks a model, a new layout among them; and a sentence that a member
+-- writes for an edit of anoCut, which the timer of anoCut sends to
+-- Google when the editing server has read the videos. Each limit gets an
 -- amount added on every day of UTC and holds an amount at the most, by
 -- four settings of this server (src/config/env.js, readCostLimits):
 -- what a pod does not use on one day stays for the next, up to the
@@ -6459,8 +6465,158 @@ CREATE TABLE IF NOT EXISTS cost_limits (
   added_on   DATE   NOT NULL
 );
 
-COMMENT ON TABLE  cost_limits            IS 'The two limits by cost, one row per pod: what the pod has left of its tools limit and of its total limit, in millionths of a US dollar, and the day of UTC up to which the days'' amounts are added. Written by the three routes that ask a company''s AI model, /ask-joy, /ask-tool-maker and /press-anotool-button (src/cost-limits/): the days'' amounts are added right before a request goes to a company, and what the request cost is taken off when its answer has ended. A pod with no row has the most of both limits. Holds no text and nothing else of a request. In the clear; handed to nobody. No row is deleted. It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON TABLE  cost_limits            IS 'The two limits by cost, one row per pod: what the pod has left of its tools limit and of its total limit, in millionths of a US dollar, and the day of UTC up to which the days'' amounts are added. Written by the three routes that ask a company''s AI model, /ask-joy, /ask-tool-maker and /press-anotool-button (src/cost-limits/): the days'' amounts are added right before a request goes to a company, and what the request cost is taken off when its answer has ended. And for a sentence of anoCut: /start-anocut-edit adds the days'' amounts before it takes an edit with a sentence, and the timer of anoCut takes off what each of its requests to Google cost. A pod with no row has the most of both limits. Holds no text and nothing else of a request. In the clear; handed to nobody. No row is deleted. It has no index by a statement of its own, no trigger and no times (the block''s head says why). Stand-alone; no foreign keys.';
 COMMENT ON COLUMN cost_limits.anopod_id  IS 'The pod: the session that sent the request, never a value of the request.';
 COMMENT ON COLUMN cost_limits.tools_left IS 'What the pod has left of its tools limit, in millionths of a US dollar. Every message in the tool maker counts toward it. It can be below 0: the last message before the limit can cost more than was left, and the next days'' amounts are added to it. A message in the tool maker is refused while it is 0 or less.';
-COMMENT ON COLUMN cost_limits.total_left IS 'What the pod has left of its total limit, in millionths of a US dollar. A message in the tool maker, a message to Joy in her own chat with its web searches and its picture, and a question of an anoTool to a model count toward it. It can be below 0, as tools_left can. Each of those requests is refused while it is 0 or less.';
+COMMENT ON COLUMN cost_limits.total_left IS 'What the pod has left of its total limit, in millionths of a US dollar. A message in the tool maker, a message to Joy in her own chat with its web searches and its picture, a question of an anoTool to a model, and a sentence of an edit of anoCut count toward it. It can be below 0, as tools_left can. Each of those requests is refused while it is 0 or less, and so is the start of an edit with a sentence.';
 COMMENT ON COLUMN cost_limits.added_on   IS 'The day of UTC, by the database''s clock, up to which the days'' amounts are added to the two columns: the day of the pod''s last request that asked whether it has something left.';
+
+-- ---------------------------------------------------------------------------
+-- The block of anoCut: the wallet's video editor, in two new tables,
+-- and two new kinds of notification. It alters one check of
+-- notifications.
+--
+-- A member picks up to five videos in the wallet, clicks common edits,
+-- may write one sentence for anything else, waits, and gets one edited
+-- video back. The wallet sends each video as the file that the phone
+-- hands its page, in parts, and this server passes each part on to the
+-- editing server (src/anocut/anocut.editing.js), a machine of its own
+-- that holds the files and makes the edited video. No part is written
+-- here, and neither is anything of the finished video: a play reads it
+-- from the editing server. Nothing of a video is encrypted there.
+--
+-- anocut_edits is one row for each anoPod that has an edit: a pod has
+-- one edit at the most. The row says whose the edit is, the edit's id,
+-- where it stands, the member's clicks and sentence, what Google's
+-- model said of the sentence, and, once the video is made, the editing
+-- server's own facts about it and the finished video's length. Which
+-- videos an edit has, and how far each has arrived, is in no column:
+-- the editing server says it at each request. All of the row is in the
+-- clear. The pod is handed its own row (/get-anocut-edit), and nobody
+-- else is handed anything of it.
+--
+-- A row is written with the first video of a pod's edit
+-- (/start-anocut-video). An edit with another id takes its place, and
+-- the old one's files are deleted on the editing server first.
+-- /delete-anocut-edit deletes it, and the timer of anoCut
+-- (src/anocut/anocut.timer.js) deletes an edit that nothing has used
+-- for 24 hours and that is not being made. So the table holds the pods
+-- that used anoCut in the last day, and the edits that are being made.
+--
+-- An edit with a sentence: when the editing server has read the videos
+-- it waits, and the timer sends the sentence to Google's model Gemini,
+-- with what is said in the videos, as text, and a small copy of the
+-- joined video without sound. The model writes lines for the list of
+-- edits, from which the editing server makes the video; no model edits
+-- anything. When the lines cannot be had, the edit fails: no video is
+-- made without them. Nothing of what is said in a video is written
+-- into this database, and nothing of the model's lines: the two
+-- sentences that the model writes about its list are (joy_did,
+-- joy_could_not). What Google charges counts toward the pod's total
+-- limit (the block of the limits by cost).
+--
+-- anocut_plays is one row for each play that is under way: a member
+-- watches or downloads the finished video, and this server sends it, a
+-- range at a time, as it reads it from the editing server. The row is
+-- the play's address: whoever names the row's 32 random bytes is sent
+-- the video. The row is deleted when the wallet says that the play is
+-- over (/end-anocut-play), and by the timer five minutes after the last
+-- request of the play and thirty minutes after its start, whichever
+-- comes first. It is UNLOGGED, as video_plays is: an address that lets
+-- a request in reaches neither the other two database servers nor a
+-- backup, and after a crash of PostgreSQL the table is empty, so that a
+-- play that was under way ends there and the member's next tap starts
+-- a new one. Never a table that has to survive a crash may be tied to
+-- it. It holds no key: a finished video is not encrypted.
+--
+-- What the two tables do not have, and why: no index by a statement of
+-- its own, no trigger and no updated_at. Each of those would make this
+-- file lock the table against writers at every update. The indexes are
+-- made with the tables, by the primary keys and by one UNIQUE:
+-- anocut_edits (anopod_id) is a pod's edit, and (edit_id) holds that no
+-- two pods have an edit of one id: the editing server knows an edit by
+-- its id alone. The timer's own reads go through the whole of
+-- both tables, which are small.
+--
+-- The locks. Every statement on these two tables names them alone, but
+-- one: the timer's write of how an edit ended takes the edit's row and
+-- then writes the pod's notification, in one transaction. A run of this
+-- file never locks one of the two tables against a reader or a writer:
+-- it makes each once and writes the comments, which lets writers
+-- through. So no two of them wait for each other in a ring, and none
+-- with a run of this file.
+--
+-- The check on notifications.kind is widened by two kinds: anocutReady
+-- tells a pod that the video of its edit is made, and anocutFailed
+-- that it could not be made. Both are written by the timer of anoCut.
+-- They are also in the one drop-and-add above and in the CREATE TABLE.
+--
+-- The code of before this block reads neither of the two tables, so it
+-- runs on a database that has the block. The code of this block reads
+-- anocut_edits at every request of anoCut, so the block goes onto a
+-- database before that code runs. Stand-alone: no foreign keys.
+-- Idempotent: IF NOT EXISTS.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS anocut_edits (
+  anopod_id     BYTEA       PRIMARY KEY CHECK (octet_length(anopod_id) = 32),
+  edit_id       BYTEA       NOT NULL CHECK (octet_length(edit_id) = 32),
+  state         TEXT        NOT NULL DEFAULT 'uploading' CHECK (state IN ('uploading', 'working', 'ready', 'failed')),
+  clicks        JSONB,
+  sentence      TEXT        NOT NULL DEFAULT '' CHECK (char_length(sentence) <= 1000),
+  joy_did       TEXT        CHECK (char_length(joy_did) <= 1000),
+  joy_could_not TEXT        CHECK (char_length(joy_could_not) <= 1000),
+  lines_sent    BOOLEAN     NOT NULL DEFAULT false,
+  asked_since   TIMESTAMPTZ,
+  made          JSONB,
+  video_bytes   BIGINT      CHECK (video_bytes > 0),
+  video_ms      INTEGER     CHECK (video_ms > 0),
+  video_width   INTEGER     CHECK (video_width > 0),
+  video_height  INTEGER     CHECK (video_height > 0),
+  why           TEXT        CHECK (why IN ('failed', 'gone')),
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  started_at    TIMESTAMPTZ,
+  used_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  due_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT anocut_edits_edit_id_key UNIQUE (edit_id),
+  CONSTRAINT anocut_edits_ready_check CHECK ((state = 'ready') = (made IS NOT NULL) AND num_nonnulls(made, video_bytes, video_ms, video_width, video_height) IN (0, 5)),
+  CONSTRAINT anocut_edits_failed_check CHECK ((state = 'failed') = (why IS NOT NULL)),
+  CONSTRAINT anocut_edits_joy_check CHECK (lines_sent OR (joy_did IS NULL AND joy_could_not IS NULL)),
+  CONSTRAINT anocut_edits_asked_check CHECK (asked_since IS NULL OR state = 'working')
+);
+
+COMMENT ON TABLE  anocut_edits               IS 'The edits of anoCut, the wallet''s video editor, one row per pod that has one: up to five videos that a member has edited into one. Written by /start-anocut-video with the first video; /start-anocut-edit writes the clicks and the sentence and that the edit is being made; the timer of anoCut (src/anocut/anocut.timer.js) writes what Google''s model said of the sentence and how the edit ended. No video is here and none is written anywhere on this server: each part of a phone''s file is passed on to the editing server, which holds the videos and the finished video, not encrypted, and says at each request which videos an edit has. In the clear. /get-anocut-edit hands a pod its own row, and nobody else is handed anything of it. An edit with another id takes the row''s place, /delete-anocut-edit deletes it, and the timer deletes an edit that nothing has used for 24 hours and that is not being made, each with the edit''s files on the editing server. It has no index by a statement of its own, no trigger and no updated_at (the block''s head says why). Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anocut_edits.anopod_id     IS 'The pod whose edit it is: the session that sent /start-anocut-video, never a value of the request. A pod has one edit at the most (the primary key).';
+COMMENT ON COLUMN anocut_edits.edit_id       IS 'The edit''s id: 32 random bytes that the pod''s wallet makes before it sends the first video. The editing server knows the edit by it and by nothing else, so no two pods have an edit of one id (anocut_edits_edit_id_key). The reference of the two notifications of anoCut.';
+COMMENT ON COLUMN anocut_edits.state         IS 'Where the edit stands. uploading: videos can be sent and taken out, and the edit can be started. working: it is started and the editing server makes the video; nothing of it can be changed. ready: the video is made, and the pod can play and download it. failed: the video could not be made, and why says why. An edit that is ready or failed is uploading again when a video of it is sent or taken out, and working again when it is started anew.';
+COMMENT ON COLUMN anocut_edits.clicks        IS 'The member''s clicks of the last start, as JSON: { pauses, noise, captions, music, face }, whether the pauses in the speech are cut out, whether the background noise is removed, whether what is said is shown as captions, the ids of 0 to 3 music categories of the library, and the id of a face effect of the library or null. In the clear. Null before the first start.';
+COMMENT ON COLUMN anocut_edits.sentence      IS 'The member''s sentence of the last start, 0 to 1000 characters, in the clear: what the member wants done beyond the clicks, in their own words. Empty for an edit of clicks alone. The timer sends it to Google''s model when the editing server has read the videos.';
+COMMENT ON COLUMN anocut_edits.joy_did       IS 'What Google''s model wrote about its list of edits for the sentence: one short sentence that says what the list does, in the language of the sentence, in the clear. Null until the lines are sent, for an edit of clicks alone, and when the model wrote none.';
+COMMENT ON COLUMN anocut_edits.joy_could_not IS 'What Google''s model wrote about the part of the sentence that could not be done, and about a wanted picture that the library has nothing like: a short text in the language of the sentence, in the clear. Null when everything could be done, and where joy_did is null for the first two reasons.';
+COMMENT ON COLUMN anocut_edits.lines_sent    IS 'True once the lines of the list of edits are sent to the editing server for an edit with a sentence: the two columns before this one say then what the model said. False for an edit of clicks alone, and for one whose lines could not be had. The two are null while it is false (anocut_edits_joy_check).';
+COMMENT ON COLUMN anocut_edits.asked_since   IS 'From when on Google is asked about this start of the edit, by the database''s clock: written when a timer first finds that the editing server waits for the lines. A request goes out on Google''s Flex tier until ANOCUT_FLEX_MINUTES have passed since this moment, and on the standard tier from then on. Null before, and again once the lines are sent or the edit has ended (anocut_edits_asked_check).';
+COMMENT ON COLUMN anocut_edits.made          IS 'The editing server''s own facts about the finished video, as JSON: how long the videos were together and how long the finished video is, how many pauses were cut out and their seconds, the stretches that were cut because of the sentence, whether the noise was removed, whether a track was found and which of the asked music categories it lacks, how many face effects, stickers, overlays, texts, captions, looks, changes of speed and changes between videos it has, and each edit that was asked for and not made, with why. Numbers and fixed words, and no word of the member''s or of a video. Set for a ready edit and for no other (anocut_edits_ready_check).';
+COMMENT ON COLUMN anocut_edits.video_bytes   IS 'How many bytes the finished video has, as the editing server names it: what a player is told as the video''s length. Set and null with made.';
+COMMENT ON COLUMN anocut_edits.video_ms      IS 'How long the finished video is, in thousandths of a second. Set and null with made.';
+COMMENT ON COLUMN anocut_edits.video_width   IS 'The width of the finished video''s picture in pixels. Set and null with made.';
+COMMENT ON COLUMN anocut_edits.video_height  IS 'The height of the finished video''s picture in pixels. Set and null with made.';
+COMMENT ON COLUMN anocut_edits.why           IS 'Why the pod has no video of the edit; set for a failed edit and for no other (anocut_edits_failed_check). failed: the editing server could not make it, or the lines of the edit''s sentence could not be had. gone: the editing server has the edit''s files no more, which the timer finds for an edit that is being made, and /get-anocut and /get-anocut-edit for one that was ready.';
+COMMENT ON COLUMN anocut_edits.created_at    IS 'When the row was written: when the pod sent the start of the edit''s first video, by this server''s clock. Set by default, never changed.';
+COMMENT ON COLUMN anocut_edits.started_at    IS 'When the edit was last started, by this server''s clock. Null before the first start.';
+COMMENT ON COLUMN anocut_edits.used_at       IS 'When the edit was last used: a signed request of the pod about the edit other than a part of a video, written no more often than once a minute, and the moment at which the timer wrote that the video is made or could not be made. The timer deletes an edit 24 hours after it, unless the edit is being made.';
+COMMENT ON COLUMN anocut_edits.due_at        IS 'From when on the timer takes the edit, while it is being made: the timer of the server that takes it sets the moment ahead in the same statement, so that the timers of the other two servers pass the row over, and far enough ahead for the work that it begins.';
+
+CREATE UNLOGGED TABLE IF NOT EXISTS anocut_plays (
+  play_id    BYTEA       PRIMARY KEY CHECK (octet_length(play_id) = 32),
+  edit_id    BYTEA       NOT NULL CHECK (octet_length(edit_id) = 32),
+  anopod_id  BYTEA       NOT NULL CHECK (octet_length(anopod_id) = 32),
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  used_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+COMMENT ON TABLE  anocut_plays            IS 'The plays of anoCut that are under way, one row per play: a member watches or downloads the finished video of their edit, and this server sends it, a range at a time, as it reads it from the editing server. Written by /start-anocut-play, which ends the pod''s other plays of an edit first, so that a pod has one. GET /anocut-play reads the row at every request of the member''s player, which names the play in a header. Deleted by /end-anocut-play, by the timer of anoCut five minutes after the play''s last request and thirty minutes after its start, whichever comes first, and with the edit when it is deleted, started anew or uploading again. UNLOGGED: on the leading database server alone, in no backup, and empty after a crash (the block''s head says more). Handed to nobody. It has no index by a statement of its own, no trigger and no updated_at. Stand-alone; no foreign keys.';
+COMMENT ON COLUMN anocut_plays.play_id    IS 'The play''s address: 32 random bytes that this server makes for the play and hands to the wallet that started it. A request that names them is sent the finished video, with no other check: the player that is built into a browser can send no signature.';
+COMMENT ON COLUMN anocut_plays.edit_id    IS 'The edit whose finished video is played: anocut_edits.edit_id. A play is handed nothing once that edit is not ready any more.';
+COMMENT ON COLUMN anocut_plays.anopod_id  IS 'The pod whose wallet started the play: the session that sent /start-anocut-play, whose edit it is. Only that pod ends the play with /end-anocut-play.';
+COMMENT ON COLUMN anocut_plays.started_at IS 'When the play was started, by this server''s clock. A play ends thirty minutes after it at the latest.';
+COMMENT ON COLUMN anocut_plays.used_at    IS 'When the play was last used, by this server''s clock: when it was started, or a request of the player since, written no more often than every 30 seconds. A play ends five minutes after it.';
